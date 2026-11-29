@@ -277,7 +277,7 @@ async function processCompetitorResearchJob() {
     let failedProfiles = 0;
     for (const competitor of competitors) {
       const progress = 40 + Math.round((completed / Math.max(competitors.length, 1)) * 55);
-      await prisma.competitorResearchJob.update({ where: { id: queued.id }, data: { stage: `Collecting and analyzing ${competitor.name}`, progress } });
+      await prisma.competitorResearchJob.update({ where: { id: queued.id }, data: { stage: `Collecting and analyzing ${competitor.name}`.slice(0, 80), progress } });
       try {
         const result = await collectAndAnalyzeCompetitor(queued.workspaceId, brand, competitor);
         warnings.push(...result.warnings.map((warning) => `${competitor.name}: ${warning}`));

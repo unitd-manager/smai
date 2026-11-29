@@ -466,7 +466,7 @@ router.post("/generate", requireWritableWorkspace, async (req, res, next) => {
         items.push({ ...content, designs });
       }
       return { limitReached: false as const, used: currentUsage + generated.length, items };
-    });
+    }, { maxWait: 10_000, timeout: 30_000 });
     if (saved.limitReached) {
       if (generationLimit === null) throw new Error("Unrestricted trial generation was incorrectly limited.");
       res.status(403).json({
