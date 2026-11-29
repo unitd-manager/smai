@@ -16,6 +16,7 @@ import {
   getStoredObject,
   inspectStoredObject,
   isObjectStorageConfigured,
+  putStoredObject,
   readObjectPrefix,
   toObjectStorageKey,
 } from "../services/object-storage.js";
@@ -23,7 +24,7 @@ import {
 const router = Router();
 const megabyte = 1024 * 1024;
 const maxUploadBytes = 100 * megabyte;
-const maxLargeUploadBytes = 500 * megabyte;
+const maxLargeUploadBytes = 5_000_000_000;
 const supportedTypes = new Set(["image/jpeg", "image/png", "image/webp", "video/mp4", "application/pdf", "audio/mpeg", "audio/wav"]);
 const largeUploadIssuer = "united-technologies-large-media-upload";
 const largeUploadClaimsSchema = z.object({
@@ -94,7 +95,7 @@ router.get("/uploads", async (req, res, next) => {
       assets: assets.map((asset) => ({
         ...asset,
         sizeBytes: asset.sizeBytes.toString(),
-        canUseMagicHour: asset.storageKey === "database-upload" && asset.sizeBytes <= BigInt(50 * 1024 * 1024),
+        canUseMagicHour: asset.sizeBytes <= BigInt(50 * 1024 * 1024),
         contentId: asset.metadata && typeof asset.metadata === "object" &&
           !Array.isArray(asset.metadata) && "contentId" in asset.metadata &&
           typeof asset.metadata.contentId === "string" ? asset.metadata.contentId : null,
@@ -143,65 +144,83 @@ router.post(
       }
 
       const contentFormat = mimeType.startsWith("image/") ? "post" : mimeType === "video/mp4" ? "video" : null;
-      const result = await prisma.$transaction(async (tx) => {
-        const asset = await tx.mediaAsset.create({
-          data: {
-            workspaceId: req.workspace!.id,
-            resellerId: req.workspace!.resellerId,
-            brandId: brand.id,
-            ownerId: req.auth!.userId,
-            inGallery,
-            fileName,
-            storageKey: "database-upload",
-            mimeType,
-            sizeBytes: BigInt(req.body.length),
-          },
-          select: { id: true, fileName: true, mimeType: true, sizeBytes: true, brandId: true, metadata: true, createdAt: true },
+      const objectKey = isObjectStorageConfigured()
+        ? `workspaces/${req.workspace!.id}/media/${randomUUID()}`
+        : null;
+      if (objectKey) {
+        await putStoredObject(objectKey, req.body, mimeType, {
+          workspaceid: req.workspace!.id,
+          ownerid: req.auth!.userId,
         });
-        // Store the complete upload in one binary column update. MariaDB's
-        // max_allowed_packet must be configured above the upload limit.
-        await tx.mediaAsset.update({
-          where: { id: asset.id },
-          data: { fileData: req.body },
-          select: { id: true },
-        });
-        const storedFile = await tx.mediaAsset.findUnique({
-          where: { id: asset.id },
-          select: { fileData: true },
-        });
-        if (!storedFile?.fileData || storedFile.fileData.byteLength !== req.body.length) {
-          throw new Error("The database did not store the complete upload. Increase MariaDB max_allowed_packet and restart MySQL before retrying.");
-        }
-        const content = contentFormat
-          ? await tx.generatedContent.create({
+      }
+      const result = await (async () => {
+        try {
+          return await prisma.$transaction(async (tx) => {
+            const asset = await tx.mediaAsset.create({
               data: {
                 workspaceId: req.workspace!.id,
                 resellerId: req.workspace!.resellerId,
                 brandId: brand.id,
-                request: `Imported media: ${fileName}`,
-                contentJson: {
-                  format: contentFormat,
-                  title: fileName.replace(/\.[^.]+$/, ""),
-                  caption: "",
-                  hashtags: [],
-                  platforms: ["Instagram"],
-                  importedMediaAssetId: asset.id,
-                } satisfies Prisma.InputJsonObject,
-                provider: "media-upload",
-                status: "COMPLETED",
+                ownerId: req.auth!.userId,
+                inGallery,
+                fileName,
+                storageKey: objectKey ? toObjectStorageKey(objectKey) : "database-upload",
+                mimeType,
+                sizeBytes: BigInt(req.body.length),
               },
-              select: { id: true },
-            })
-          : null;
-        const updatedAsset = content
-          ? await tx.mediaAsset.update({
-              where: { id: asset.id },
-              data: { metadata: { contentId: content.id } satisfies Prisma.InputJsonObject },
               select: { id: true, fileName: true, mimeType: true, sizeBytes: true, brandId: true, metadata: true, createdAt: true },
-            })
-          : asset;
-        return { asset: updatedAsset, content };
-      });
+            });
+            if (!objectKey) {
+              await tx.mediaAsset.update({
+                where: { id: asset.id },
+                data: { fileData: req.body },
+                select: { id: true },
+              });
+              const storedFile = await tx.mediaAsset.findUnique({
+                where: { id: asset.id },
+                select: { fileData: true },
+              });
+              if (!storedFile?.fileData || storedFile.fileData.byteLength !== req.body.length) {
+                throw new Error("The database did not store the complete upload. Increase MariaDB max_allowed_packet and restart MySQL before retrying.");
+              }
+            }
+            const content = contentFormat
+              ? await tx.generatedContent.create({
+                  data: {
+                    workspaceId: req.workspace!.id,
+                    resellerId: req.workspace!.resellerId,
+                    brandId: brand.id,
+                    request: `Imported media: ${fileName}`,
+                    contentJson: {
+                      format: contentFormat,
+                      title: fileName.replace(/\.[^.]+$/, ""),
+                      caption: "",
+                      hashtags: [],
+                      platforms: ["Instagram"],
+                      importedMediaAssetId: asset.id,
+                    } satisfies Prisma.InputJsonObject,
+                    provider: "media-upload",
+                    status: "COMPLETED",
+                  },
+                  select: { id: true },
+                })
+              : null;
+            const updatedAsset = content
+              ? await tx.mediaAsset.update({
+                  where: { id: asset.id },
+                  data: { metadata: { contentId: content.id } satisfies Prisma.InputJsonObject },
+                  select: { id: true, fileName: true, mimeType: true, sizeBytes: true, brandId: true, metadata: true, createdAt: true },
+                })
+              : asset;
+            return { asset: updatedAsset, content };
+          });
+        } catch (error) {
+          if (objectKey) {
+            console.error(`Upload metadata could not be confirmed for object ${objectKey}; the object was retained to avoid deleting data after an ambiguous database result.`, error);
+          }
+          throw error;
+        }
+      })();
       res.status(201).json({
         asset: {
           ...result.asset,

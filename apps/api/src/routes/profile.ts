@@ -211,7 +211,17 @@ async function getInstagramAutopilotStatus(workspaceId: string, brandId?: string
   }
   const videoBlockers: string[] = [];
   if (!env.MAGIC_HOUR_API_KEY) videoBlockers.push("Configure MAGIC_HOUR_API_KEY in apps/api/.env to generate product demonstration and avatar videos.");
-  const galleryImageCount = await prisma.mediaAsset.count({ where: { workspaceId, mimeType: { startsWith: "image/" }, fileData: { not: null }, sizeBytes: { lte: BigInt(50 * 1024 * 1024) }, OR: [{ brandId: brand.id }, { brandId: null }] } });
+  const galleryImageCount = await prisma.mediaAsset.count({
+    where: {
+      workspaceId,
+      mimeType: { startsWith: "image/" },
+      sizeBytes: { lte: BigInt(50 * 1024 * 1024) },
+      AND: [
+        { OR: [{ fileData: { not: null } }, { storageKey: { startsWith: "s3://" } }] },
+        { OR: [{ brandId: brand.id }, { brandId: null }] },
+      ],
+    },
+  });
   if (!galleryImageCount) videoBlockers.push("Add at least one image to Gallery for Magic Hour product and avatar videos.");
   if (!ownerExists) blockers.push("This workspace needs an owner account to receive approval emails.");
 

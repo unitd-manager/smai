@@ -15,6 +15,7 @@ import { env } from "../env.js";
 import { selectTtsProvider, type PiperVoiceSelection } from "./video-tts.js";
 import { type VideoPlan } from "./video-plan.js";
 import { prisma } from "../db.js";
+import { readStoredBytes } from "./object-storage.js";
 
 const execFileAsync = promisify(execFile);
 const apiRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -486,16 +487,18 @@ async function prepareLogo(logoUrl: string | null, publicDir: string, workspaceI
       where: {
         id: mediaMatch[1],
         workspaceId,
-        storageKey: "database-upload",
+        OR: [{ storageKey: "database-upload" }, { storageKey: { startsWith: "s3://" } }],
         mimeType: { in: ["image/jpeg", "image/png", "image/webp"] },
       },
-      select: { fileData: true, mimeType: true, sizeBytes: true },
+      select: { fileData: true, storageKey: true, mimeType: true, sizeBytes: true },
     });
-    if (!asset?.fileData || asset.sizeBytes > 4n * 1024n * 1024n) {
+    if (!asset || asset.sizeBytes > 4n * 1024n * 1024n) {
       throw new Error("The selected brand logo is unavailable or exceeds the 4 MB limit.");
     }
+    const bytes = await readStoredBytes(asset.storageKey, asset.fileData);
+    if (!bytes) throw new Error("The selected brand logo is unavailable or exceeds the 4 MB limit.");
     const extension = asset.mimeType === "image/jpeg" ? "jpg" : asset.mimeType === "image/png" ? "png" : "webp";
-    await writeFile(path.join(publicDir, `brand-logo.${extension}`), Buffer.from(asset.fileData));
+    await writeFile(path.join(publicDir, `brand-logo.${extension}`), bytes);
     return `brand-logo.${extension}`;
   }
   const webLogo = path.join(repoRoot, "apps", "web", "public", "brand", "logo.svg");

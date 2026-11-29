@@ -1,4 +1,6 @@
 import { Router } from "express";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { existsSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -17,6 +19,7 @@ import { VIDEO_SIZES } from "../video/types.js";
 import { getAiGenerationLimit } from "../services/plan-limits.js";
 import { cloudflareAiConfigured, env } from "../env.js";
 import { deleteMagicHourAudioProject, deleteMagicHourVideoProject, getMagicHourAccount, getMagicHourVoices, magicHourAccounts, MagicHourError } from "../services/magic-hour.js";
+import { deleteStoredObject, fromObjectStorageKey, getStoredObject, readStoredBytes } from "../services/object-storage.js";
 
 const router = Router();
 const apiRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -273,29 +276,37 @@ router.post("/magic-hour/generate", requireWritableWorkspace, async (req, res, n
     if (sourceAssetId) {
       const source = await prisma.mediaAsset.findFirst({
         where: { id: sourceAssetId, workspaceId: req.workspace!.id },
-        select: { id: true, mimeType: true, sizeBytes: true, fileData: true },
+        select: { id: true, mimeType: true, sizeBytes: true, fileData: true, storageKey: true },
       });
       const expectedType = input.generationType === "lip-sync" ? "video/" : "image/";
       if (!source || !source.mimeType.startsWith(expectedType)) {
         res.status(400).json({ error: input.generationType === "lip-sync" ? "Choose an MP4 video from this workspace." : "Choose an image from this workspace." });
         return;
       }
-      if (!source.fileData || source.sizeBytes > BigInt(50 * 1024 * 1024)) {
-        res.status(413).json({ error: "This asset is stored in large-file storage and cannot be sent to Magic Hour from this workspace. Re-upload a file smaller than 50 MB." });
+      if (source.sizeBytes > BigInt(50 * 1024 * 1024)) {
+        res.status(413).json({ error: "Magic Hour accepts source images and videos up to 50 MB. Choose a smaller file." });
+        return;
+      }
+      if (!await readStoredBytes(source.storageKey, source.fileData)) {
+        res.status(404).json({ error: "The selected source file is no longer available. Upload it again and retry." });
         return;
       }
     }
     if (input.voiceSampleAssetId) {
       const sample = await prisma.mediaAsset.findFirst({
         where: { id: input.voiceSampleAssetId, workspaceId: req.workspace!.id },
-        select: { mimeType: true, sizeBytes: true, fileData: true },
+        select: { mimeType: true, sizeBytes: true, fileData: true, storageKey: true },
       });
       if (!sample || !["audio/mpeg", "audio/wav"].includes(sample.mimeType)) {
         res.status(400).json({ error: "Choose an MP3 or WAV voice sample from this workspace." });
         return;
       }
-      if (!sample.fileData || sample.sizeBytes > BigInt(20 * 1024 * 1024)) {
-        res.status(413).json({ error: "The voice sample must be stored in this workspace and smaller than 20 MB." });
+      if (sample.sizeBytes > BigInt(20 * 1024 * 1024)) {
+        res.status(413).json({ error: "Magic Hour voice samples must be 20 MB or smaller." });
+        return;
+      }
+      if (!await readStoredBytes(sample.storageKey, sample.fileData)) {
+        res.status(404).json({ error: "The voice sample is no longer available. Upload it again and retry." });
         return;
       }
     }
@@ -887,14 +898,20 @@ router.delete("/jobs/:id", requireWritableWorkspace, async (req, res, next) => {
       }
     }
 
-    const outputRoot = path.resolve(apiRoot, "assets", "rendered");
-    const outputPath = job.outputKey ? path.resolve(outputRoot, job.outputKey) : undefined;
-    if (outputPath && !outputPath.startsWith(`${outputRoot}${path.sep}`)) {
-      res.status(400).json({ error: "The saved video path is invalid." });
-      return;
+    const objectKey = job.outputKey ? fromObjectStorageKey(job.outputKey) : null;
+    if (objectKey) {
+      await deleteStoredObject(objectKey);
+      await deleteStoredObject(objectKey.replace(/\.mp4$/i, ".jpg"));
+    } else {
+      const outputRoot = path.resolve(apiRoot, "assets", "rendered");
+      const outputPath = job.outputKey ? path.resolve(outputRoot, job.outputKey) : undefined;
+      if (outputPath && !outputPath.startsWith(`${outputRoot}${path.sep}`)) {
+        res.status(400).json({ error: "The saved video path is invalid." });
+        return;
+      }
+      if (outputPath) await rm(outputPath, { force: true });
+      if (outputPath) await rm(outputPath.replace(/\.mp4$/i, ".jpg"), { force: true });
     }
-    if (outputPath) await rm(outputPath, { force: true });
-    if (outputPath) await rm(outputPath.replace(/\.mp4$/i, ".jpg"), { force: true });
     await prisma.$transaction(async (tx) => {
       const deleted = await tx.videoRenderJob.deleteMany({
         where: { id, workspaceId: req.workspace!.id, status: { in: ["SUCCEEDED", "FAILED", "CANCELLED", "TIMED_OUT"] } },
@@ -947,6 +964,31 @@ router.get("/jobs/:id/file", async (req, res, next) => {
       res.status(404).json({ error: "The rendered video is not available." });
       return;
     }
+    const objectKey = fromObjectStorageKey(job.outputKey);
+    if (objectKey) {
+      const input = job.inputJson as Prisma.JsonObject;
+      const title = typeof input.title === "string" ? input.title.replace(/[^\w.-]+/g, "-").slice(0, 80) : `video-${id}`;
+      res.type("video/mp4");
+      res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+      res.setHeader("Content-Disposition", `${req.query.download === "true" ? "attachment" : "inline"}; filename="${title}.mp4"`);
+      const range = req.header("range");
+      if (range && !/^bytes=\d*-\d*$/.test(range)) {
+        res.status(416).setHeader("Content-Range", "bytes */*");
+        res.end();
+        return;
+      }
+      const object = await getStoredObject(objectKey, range);
+      if (!object.Body) {
+        res.status(404).json({ error: "The rendered video is not available." });
+        return;
+      }
+      res.setHeader("Accept-Ranges", "bytes");
+      if (object.ContentLength !== undefined) res.setHeader("Content-Length", object.ContentLength);
+      if (object.ContentRange) res.setHeader("Content-Range", object.ContentRange);
+      if (object.$metadata.httpStatusCode) res.status(object.$metadata.httpStatusCode);
+      await pipeline(Readable.from(object.Body.transformToWebStream() as AsyncIterable<Uint8Array>), res);
+      return;
+    }
     const root = path.resolve(apiRoot, "assets", "rendered");
     const file = path.resolve(root, job.outputKey);
     if (!file.startsWith(`${root}${path.sep}`)) {
@@ -973,6 +1015,19 @@ router.get("/jobs/:id/thumbnail", async (req, res, next) => {
     });
     if (!job?.outputKey) {
       res.status(404).json({ error: "The video thumbnail is not available." });
+      return;
+    }
+    const objectKey = fromObjectStorageKey(job.outputKey);
+    if (objectKey) {
+      const object = await getStoredObject(objectKey.replace(/\.mp4$/i, ".jpg"));
+      if (!object.Body) {
+        res.status(404).json({ error: "The video thumbnail is not available." });
+        return;
+      }
+      res.type("image/jpeg");
+      res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+      if (object.ContentLength !== undefined) res.setHeader("Content-Length", object.ContentLength);
+      await pipeline(Readable.from(object.Body.transformToWebStream() as AsyncIterable<Uint8Array>), res);
       return;
     }
     const root = path.resolve(apiRoot, "assets", "rendered");

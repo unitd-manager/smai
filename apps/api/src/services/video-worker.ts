@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { prisma } from "../db.js";
 import { env } from "../env.js";
+import { isObjectStorageConfigured, putStoredFile, toObjectStorageKey } from "./object-storage.js";
 import {
   maxVideoRenderAttempts,
   staleVideoHeartbeatMs,
@@ -181,6 +182,7 @@ async function processVideoJob(job: {
   }, videoHeartbeatIntervalMs);
 
   let outputPath: string | undefined;
+  let uploadedObjectKey: string | undefined;
   try {
     if (!isRenderInput(job.inputJson)) throw new Error("Video render job has invalid input data.");
     const data = job.inputJson;
@@ -240,7 +242,13 @@ async function processVideoJob(job: {
       },
     });
     outputPath = result.outputPath;
-    const outputKey = result.outputKey.replaceAll("\\", "/");
+    let outputKey = result.outputKey.replaceAll("\\", "/");
+    if (isObjectStorageConfigured()) {
+      uploadedObjectKey = `workspaces/${job.workspaceId}/videos/${job.id}.mp4`;
+      await putStoredFile(uploadedObjectKey, result.outputPath, "video/mp4", { workspaceid: job.workspaceId });
+      await putStoredFile(uploadedObjectKey.replace(/\.mp4$/i, ".jpg"), result.outputPath.replace(/\.mp4$/i, ".jpg"), "image/jpeg", { workspaceid: job.workspaceId });
+      outputKey = toObjectStorageKey(uploadedObjectKey);
+    }
     const fileName = `${safeFileName(input.title)}.mp4`;
     await prisma.$transaction(async (tx) => {
       const completed = await tx.videoRenderJob.updateMany({
@@ -260,6 +268,14 @@ async function processVideoJob(job: {
         },
       });
     });
+    if (uploadedObjectKey) {
+      await Promise.all([
+        rm(result.outputPath, { force: true }),
+        rm(result.outputPath.replace(/\.mp4$/i, ".jpg"), { force: true }),
+      ].map((cleanup) => cleanup.catch((error: unknown) => {
+        console.error(`Could not remove temporary local video output for job ${job.id}.`, error);
+      })));
+    }
   } catch (error) {
     const current = await prisma.videoRenderJob.findUnique({
       where: { id: job.id },
@@ -268,6 +284,9 @@ async function processVideoJob(job: {
     if (outputPath && current?.status !== "SUCCEEDED") {
       await rm(outputPath, { force: true });
       await rm(outputPath.replace(/\.mp4$/i, ".jpg"), { force: true });
+    }
+    if (uploadedObjectKey && current?.status !== "SUCCEEDED") {
+      console.error(`Stored video output for job ${job.id} was retained after completion could not be confirmed.`);
     }
     if (current?.status === "PROCESSING") {
       const retry = attempt < maxVideoRenderAttempts && !cancelled;

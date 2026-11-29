@@ -1,5 +1,7 @@
 import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { createReadStream } from "node:fs";
+import { stat } from "node:fs/promises";
 import { env } from "../env.js";
 
 const s3ObjectPrefix = "s3://";
@@ -87,6 +89,48 @@ export async function readObjectPrefix(key: string) {
   const result = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key, Range: "bytes=0-15" }));
   if (!result.Body) throw new Error("The uploaded object has no readable content.");
   return Buffer.from(await result.Body.transformToByteArray());
+}
+
+export async function readStoredBytes(storageKey: string, fileData: Uint8Array | null) {
+  const key = fromObjectStorageKey(storageKey);
+  if (!key) return fileData ? Buffer.from(fileData) : null;
+  const object = await getStoredObject(key);
+  if (!object.Body) return null;
+  return Buffer.from(await object.Body.transformToByteArray());
+}
+
+export async function putStoredObject(
+  key: string,
+  body: Uint8Array,
+  mimeType: string,
+  metadata?: Record<string, string>,
+) {
+  const { client: s3, bucket } = getClient();
+  await s3.send(new PutObjectCommand({
+    Bucket: bucket,
+    Key: key,
+    Body: body,
+    ContentType: mimeType,
+    ...(metadata ? { Metadata: metadata } : {}),
+  }));
+}
+
+export async function putStoredFile(
+  key: string,
+  filePath: string,
+  mimeType: string,
+  metadata?: Record<string, string>,
+) {
+  const { client: s3, bucket } = getClient();
+  const file = await stat(filePath);
+  await s3.send(new PutObjectCommand({
+    Bucket: bucket,
+    Key: key,
+    Body: createReadStream(filePath),
+    ContentLength: file.size,
+    ContentType: mimeType,
+    ...(metadata ? { Metadata: metadata } : {}),
+  }));
 }
 
 export async function getStoredObject(key: string, range?: string) {

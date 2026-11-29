@@ -256,8 +256,8 @@ export function MediaLibraryClient({ importMode = false, galleryMode = false }: 
     setError("");
     setCanRetryLoad(false);
     setNotice("");
-    if (file.size === 0 || file.size > 500 * 1024 * 1024) {
-      setError("Choose a non-empty file no larger than 500 MB.");
+    if (file.size === 0 || file.size > 5_000_000_000) {
+      setError("Choose a non-empty file no larger than 5 GB.");
       return;
     }
     const extension = file.name.split(".").at(-1)?.toLowerCase() ?? "";
@@ -466,8 +466,8 @@ export function MediaLibraryClient({ importMode = false, galleryMode = false }: 
         </div>
       </header>
       {galleryMode
-          ? <p className="media-upload-note"><Images size={15} aria-hidden="true" /> Images, MP4 video, and PDFs · 500 MB per file</p>
-           : <div className="media-upload-panel"><div><strong>Import from your device</strong><small>Images, MP4 videos, and PDFs up to 500 MB per file. Files over 100 MB use configured S3-compatible storage.</small></div>{uploadControl}</div>}
+          ? <p className="media-upload-note"><Images size={15} aria-hidden="true" /> Images, MP4 video, and PDFs · 5 GB per file</p>
+           : <div className="media-upload-panel"><div><strong>Import from your device</strong><small>Images, MP4 videos, and PDFs up to 5 GB per file. Files over 100 MB require S3-compatible storage.</small></div>{uploadControl}</div>}
       {uploading && uploadProgress !== null && <div className="media-upload-progress" role="status" aria-live="polite">
            <span>Uploading large file… {uploadProgress}%</span>
            <progress value={uploadProgress} max={100} aria-label="Large-file upload progress" />

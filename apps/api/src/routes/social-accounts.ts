@@ -163,6 +163,26 @@ router.get("/instagram-media/:targetId", async (req, res, next) => {
         res.status(404).json({ error: "The rendered video is no longer available." });
         return;
       }
+      const objectKey = fromObjectStorageKey(media.storageKey);
+      if (objectKey) {
+        const range = req.header("range");
+        if (range && !/^bytes=\d*-\d*$/.test(range)) {
+          res.status(416).setHeader("Content-Range", "bytes */*");
+          res.end();
+          return;
+        }
+        const object = await getStoredObject(objectKey, range);
+        if (!object.Body) {
+          res.status(404).json({ error: "The rendered video is no longer available." });
+          return;
+        }
+        res.set({ "Cache-Control": "no-store", "Content-Type": "video/mp4", "X-Content-Type-Options": "nosniff", "Accept-Ranges": "bytes" });
+        if (object.ContentLength !== undefined) res.setHeader("Content-Length", object.ContentLength);
+        if (object.ContentRange) res.setHeader("Content-Range", object.ContentRange);
+        if (object.$metadata.httpStatusCode) res.status(object.$metadata.httpStatusCode);
+        await pipeline(Readable.from(object.Body.transformToWebStream() as AsyncIterable<Uint8Array>), res);
+        return;
+      }
       const root = path.resolve(apiRoot, "assets", "rendered");
       const file = path.resolve(root, media.storageKey);
       if (!file.startsWith(`${root}${path.sep}`)) {

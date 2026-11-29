@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { Prisma } from "@prisma/client";
 import sharp from "sharp";
 import { prisma } from "../db.js";
+import { isObjectStorageConfigured, putStoredFile, readStoredBytes, toObjectStorageKey } from "./object-storage.js";
 import {
   getMagicHourAudioProject,
   getMagicHourVideoProject,
@@ -50,9 +51,11 @@ function message(error: unknown) {
 }
 
 async function sourceAsset(workspaceId: string, id: string, expected: "image/" | "video/") {
-  const asset = await prisma.mediaAsset.findFirst({ where: { id, workspaceId }, select: { fileName: true, mimeType: true, fileData: true } });
-  if (!asset || !asset.fileData || !asset.mimeType.startsWith(expected)) throw new Error("The selected source file is no longer available. Upload it again and retry.");
-  return { bytes: Buffer.from(asset.fileData), fileName: asset.fileName, mimeType: asset.mimeType };
+  const asset = await prisma.mediaAsset.findFirst({ where: { id, workspaceId }, select: { fileName: true, mimeType: true, fileData: true, storageKey: true } });
+  if (!asset || !asset.mimeType.startsWith(expected)) throw new Error("The selected source file is no longer available. Upload it again and retry.");
+  const bytes = await readStoredBytes(asset.storageKey, asset.fileData);
+  if (!bytes) throw new Error("The selected source file is no longer available. Upload it again and retry.");
+  return { bytes, fileName: asset.fileName, mimeType: asset.mimeType };
 }
 async function prepareImage(bytes: Buffer, aspectRatio: string) {
   const [width, height] = aspectRatio === "16:9" ? [854, 480] : aspectRatio === "1:1" ? [480, 480] : [480, 854];
@@ -65,10 +68,12 @@ async function watermarkVideo(job: Job, videoPath: string) {
   if (!assetId) return;
   const asset = await prisma.mediaAsset.findFirst({
     where: { id: assetId, workspaceId: job.workspaceId, OR: [{ brandId: job.brandId }, { brandId: null }], mimeType: { in: ["image/jpeg", "image/png", "image/webp"] } },
-    select: { fileData: true },
+    select: { fileData: true, storageKey: true },
   });
-  if (!asset?.fileData) return;
-  const mark = await sharp(Buffer.from(asset.fileData)).rotate().resize(100, 60, { fit: "contain", background: { r: 255, g: 255, b: 255, alpha: 0 } }).png().toBuffer();
+  if (!asset) return;
+  const bytes = await readStoredBytes(asset.storageKey, asset.fileData);
+  if (!bytes) return;
+  const mark = await sharp(bytes).rotate().resize(100, 60, { fit: "contain", background: { r: 255, g: 255, b: 255, alpha: 0 } }).png().toBuffer();
   const badgePath = videoPath.replace(/\.mp4$/i, ".brand-mark.png");
   const outputPath = videoPath.replace(/\.mp4$/i, ".watermarked.mp4");
   await sharp({ create: { width: 120, height: 80, channels: 4, background: { r: 255, g: 255, b: 255, alpha: 0.94 } } })
@@ -100,10 +105,12 @@ async function createSpeech(job: Job, input: Input) {
   let body: Record<string, unknown>;
   if (customVoice) {
     const sampleId = str(input, "voiceSampleAssetId");
-    const sample = await prisma.mediaAsset.findFirst({ where: { id: sampleId, workspaceId: job.workspaceId }, select: { fileName: true, mimeType: true, fileData: true } });
-    if (!sample?.fileData || !["audio/mpeg", "audio/wav"].includes(sample.mimeType)) throw new Error("The custom voice sample is unavailable. Upload an MP3 or WAV sample and retry.");
+    const sample = await prisma.mediaAsset.findFirst({ where: { id: sampleId, workspaceId: job.workspaceId }, select: { fileName: true, mimeType: true, fileData: true, storageKey: true } });
+    if (!sample || !["audio/mpeg", "audio/wav"].includes(sample.mimeType)) throw new Error("The custom voice sample is unavailable. Upload an MP3 or WAV sample and retry.");
+    const sampleBytes = await readStoredBytes(sample.storageKey, sample.fileData);
+    if (!sampleBytes) throw new Error("The custom voice sample is unavailable. Upload an MP3 or WAV sample and retry.");
     const isWav = sample.mimeType === "audio/wav";
-    const samplePath = await uploadMagicHourAsset({ bytes: Buffer.from(sample.fileData), extension: isWav ? "wav" : "mp3", type: "audio", contentType: sample.mimeType, slot });
+    const samplePath = await uploadMagicHourAsset({ bytes: sampleBytes, extension: isWav ? "wav" : "mp3", type: "audio", contentType: sample.mimeType, slot });
     endpoint = "/ai-voice-cloner";
     body = {
       name: `${str(input, "title", "Video")} custom voice`,
@@ -301,18 +308,41 @@ async function finish(job: Job, input: Input, project: Record<string, unknown>) 
   const voiceCredits = optionalNum(input, "magicHourVoiceCreditsCharged");
   const credits = videoCredits !== undefined && voiceCredits !== undefined ? videoCredits + voiceCredits : undefined;
   const duration = num(input, "durationSeconds", 5);
-  await prisma.$transaction(async (tx) => {
-    const updated = await tx.videoRenderJob.updateMany({
-      where: { id: job.id, status: "PROCESSING" },
-      data: { status: "SUCCEEDED", progress: 100, outputKey: file.key, inputJson: updateInput(input, { magicHourStage: "Complete", magicHourCreditsCharged: credits ?? null, magicHourVideoCreditsCharged: videoCredits ?? null }), lockedAt: null, heartbeatAt: null, timeoutAt: null, error: null },
+  let outputKey = file.key;
+  let uploadedObjectKey: string | undefined;
+  if (isObjectStorageConfigured()) {
+    uploadedObjectKey = `workspaces/${job.workspaceId}/videos/${job.id}.mp4`;
+    await putStoredFile(uploadedObjectKey, file.fullPath, "video/mp4", { workspaceid: job.workspaceId });
+    await putStoredFile(uploadedObjectKey.replace(/\.mp4$/i, ".jpg"), thumbnailPath, "image/jpeg", { workspaceid: job.workspaceId });
+    outputKey = toObjectStorageKey(uploadedObjectKey);
+  }
+  try {
+    await prisma.$transaction(async (tx) => {
+      const updated = await tx.videoRenderJob.updateMany({
+        where: { id: job.id, status: "PROCESSING" },
+        data: { status: "SUCCEEDED", progress: 100, outputKey, inputJson: updateInput(input, { magicHourStage: "Complete", magicHourCreditsCharged: credits ?? null, magicHourVideoCreditsCharged: videoCredits ?? null }), lockedAt: null, heartbeatAt: null, timeoutAt: null, error: null },
+      });
+      if (updated.count !== 1) throw new Error("This video job was canceled before completion.");
+      await tx.mediaAsset.create({ data: {
+        workspaceId: job.workspaceId, brandId: job.brandId, fileName: `${str(input, "title", "Magic Hour video")}.mp4`,
+        storageKey: outputKey, mimeType: "video/mp4", sizeBytes: BigInt(file.size), inGallery: true,
+        metadata: { kind: "video", jobId: job.id, durationSeconds: duration, provider: "magic-hour", projectId: str(input, "magicHourProjectId"), ...(credits !== undefined ? { creditsCharged: credits } : {}) },
+      } });
     });
-    if (updated.count !== 1) throw new Error("This video job was canceled before completion.");
-    await tx.mediaAsset.create({ data: {
-      workspaceId: job.workspaceId, brandId: job.brandId, fileName: `${str(input, "title", "Magic Hour video")}.mp4`,
-      storageKey: file.key, mimeType: "video/mp4", sizeBytes: BigInt(file.size), inGallery: true,
-      metadata: { kind: "video", jobId: job.id, durationSeconds: duration, provider: "magic-hour", projectId: str(input, "magicHourProjectId"), ...(credits !== undefined ? { creditsCharged: credits } : {}) },
-    } });
-  });
+  } catch (error) {
+    if (uploadedObjectKey) {
+      console.error(`Stored Magic Hour video output for job ${job.id} was retained after completion could not be confirmed.`, error);
+    }
+    throw error;
+  }
+  if (uploadedObjectKey) {
+    await Promise.all([
+      unlink(file.fullPath),
+      unlink(thumbnailPath),
+    ].map((cleanup) => cleanup.catch((error: unknown) => {
+      console.error(`Could not remove temporary local Magic Hour video output for job ${job.id}.`, error);
+    })));
+  }
 }
 
 async function process(job: Job) {

@@ -301,7 +301,18 @@ async function verifyPrerequisites(brand: BrandContext, settings = defaultInstag
   if (!account) throw new Error("Connect an Instagram Professional account to this workspace before generating a publishing batch.");
   if (settings.counts["video-product-demo"] + settings.counts["video-avatar"] > 0) {
     if (!env.MAGIC_HOUR_API_KEY) throw new Error("Add MAGIC_HOUR_API_KEY to apps/api/.env before selecting Magic Hour video formats.");
-    const images = await prisma.mediaAsset.count({ where: { workspaceId: brand.workspaceId, inGallery: true, mimeType: { startsWith: "image/" }, fileData: { not: null }, sizeBytes: { lte: BigInt(50 * 1024 * 1024) }, OR: [{ brandId: brand.id }, { brandId: null }] } });
+    const images = await prisma.mediaAsset.count({
+      where: {
+        workspaceId: brand.workspaceId,
+        inGallery: true,
+        mimeType: { startsWith: "image/" },
+        sizeBytes: { lte: BigInt(50 * 1024 * 1024) },
+        AND: [
+          { OR: [{ fileData: { not: null } }, { storageKey: { startsWith: "s3://" } }] },
+          { OR: [{ brandId: brand.id }, { brandId: null }] },
+        ],
+      },
+    });
     if (!images) throw new Error("Add at least one image to Gallery before selecting Magic Hour video formats.");
   }
 }
@@ -378,9 +389,11 @@ async function generateMagicHourVideo(
     where: {
       workspaceId: brand.workspaceId,
       mimeType: { startsWith: "image/" },
-      fileData: { not: null },
       sizeBytes: { lte: BigInt(50 * 1024 * 1024) },
-      OR: [{ brandId: brand.id }, { brandId: null }],
+      AND: [
+        { OR: [{ fileData: { not: null } }, { storageKey: { startsWith: "s3://" } }] },
+        { OR: [{ brandId: brand.id }, { brandId: null }] },
+      ],
     },
     orderBy: { createdAt: "desc" },
     take: 20,
