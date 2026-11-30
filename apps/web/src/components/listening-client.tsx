@@ -145,7 +145,13 @@ export function ListeningClient() {
                     <summary>Comments {post.commentsCount === null ? "" : `(${post.commentsCount})`}</summary>
                     {post.commentError ? <p className="listening-permission-note">{post.commentError} <Link href="/dashboard/social-accounts/instagram">Reconnect account</Link></p> : post.comments.length ? (
                       <ul>{post.comments.map((comment) => <li key={comment.id}><div><strong>{comment.username ? `@${comment.username}` : "Instagram user"}</strong><time>{date(comment.timestamp)}</time></div><p>{comment.text || "(No text)"}</p></li>)}</ul>
-                    ) : <p>{post.commentsAvailable ? "No comments on this post." : "Comments could not be loaded."}</p>}
+                    ) : post.commentsCount !== null && post.commentsCount > 0 ? (
+                      <p>Instagram reports {count(post.commentsCount)} comments, but did not return their text. Open the post on Instagram to view them.</p>
+                    ) : post.commentsAvailable && post.commentsCount === 0 ? (
+                      <p>No comments on this post.</p>
+                    ) : (
+                      <p>{post.commentsAvailable ? "Instagram returned no comment details for this post." : "Comments could not be loaded."}</p>
+                    )}
                   </details>
                 </article>
               ))}
