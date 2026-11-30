@@ -1,5 +1,4 @@
 import { SettingsPageClient } from "@/components/settings-page-client";
-import { Logo } from "@/components/logo";
 import { notFound } from "next/navigation";
 
 const sections = ["publishing", "appearance", "account"];
@@ -15,5 +14,5 @@ export default async function SettingsSectionPage({
 }) {
   const { section } = await params;
   if (!sections.includes(section)) notFound();
-  return <SettingsPageClient section={section} logo={<Logo markOnly />} />;
+  return <SettingsPageClient section={section} />;
 }

@@ -1,8 +1,6 @@
 import { Suspense } from "react";
 import { AppSectionPage } from "@/components/workspace-shell";
 import { appNavItems } from "@/config/navigation";
-import { Logo } from "@/components/logo";
-import { WorkspaceShell } from "@/components/workspace-shell";
 
 export function generateStaticParams() {
   return appNavItems
@@ -40,7 +38,7 @@ export function generateStaticParams() {
 export default function DashboardSectionPage() {
   return (
     <Suspense fallback={<section className="dashboard-content"><p className="loading-label">Opening your workspace…</p></section>}>
-      <WorkspaceShell logo={<Logo markOnly />}><AppSectionPage /></WorkspaceShell>
+      <AppSectionPage />
     </Suspense>
   );
 }

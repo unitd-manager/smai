@@ -64,9 +64,11 @@ type NotificationItem = { id: string; kind: string; title: string; body: string;
 export function WorkspaceShell({
   logo,
   children,
+  enableInstagramMediaSync = true,
 }: {
   logo: ReactNode;
   children: ReactNode;
+  enableInstagramMediaSync?: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -318,7 +320,7 @@ export function WorkspaceShell({
   }, []);
 
   useEffect(() => {
-    if (!activeWorkspaceId || pathname === "/onboarding" || profileGateChecking) return;
+    if (!activeWorkspaceId || !enableInstagramMediaSync || profileGateChecking) return;
     let active = true;
     let syncing = false;
     async function syncInstagramMedia() {
@@ -347,7 +349,7 @@ export function WorkspaceShell({
       active = false;
       window.clearInterval(timer);
     };
-  }, [activeWorkspaceId, pathname, profileGateChecking]);
+  }, [activeWorkspaceId, enableInstagramMediaSync, profileGateChecking]);
 
   useEffect(() => {
     if (!activeWorkspaceId) return;

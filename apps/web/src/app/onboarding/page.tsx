@@ -4,7 +4,7 @@ import { WorkspaceShell } from "@/components/workspace-shell";
 
 export default function OnboardingPage() {
   return (
-    <WorkspaceShell logo={<Logo markOnly />}>
+    <WorkspaceShell logo={<Logo markOnly />} enableInstagramMediaSync={false}>
       <OnboardingClient />
     </WorkspaceShell>
   );

@@ -2,12 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
 import { ArrowRight, Building2, CalendarClock, KeyRound, Palette, Settings2, UsersRound } from "lucide-react";
 import { AccountSettingsPanel } from "@/components/account-settings-panel";
 import { PublishingSettingsPanel } from "@/components/publishing-settings-panel";
 import { ThemeSettingsPanel } from "@/components/theme-settings-panel";
-import { WorkspaceShell } from "@/components/workspace-shell";
 
 const settingsSections = [
   { id: "general", label: "General", description: "Workspace details and brand profile", href: "/dashboard/settings", icon: Settings2 },
@@ -50,49 +48,47 @@ function SettingsOverview() {
   );
 }
 
-export function SettingsPageClient({ section = "general", logo }: { section?: string; logo: ReactNode }) {
+export function SettingsPageClient({ section = "general" }: { section?: string }) {
   const pathname = usePathname();
   const activeSection = settingsSections.find((item) => item.id === section) ?? settingsSections[0];
 
   return (
-    <WorkspaceShell logo={logo}>
-      <section className="dashboard-content settings-page">
-        <header className="settings-page-heading">
-          <div>
-            <p className="eyebrow">WORKSPACE PREFERENCES</p>
-            <h1>Settings</h1>
-            <p className="dashboard-lead">The controls you need to run your workspace, organized in one place.</p>
-          </div>
-        </header>
-        <div className="settings-layout">
-          <nav className="settings-navigation" aria-label="Settings sections">
-            <p>Settings</p>
-            {settingsSections.map((item) => {
-              const active = activeSection.id === item.id;
-              return (
-                <Link
-                  key={item.id}
-                  href={item.href}
-                  className={`settings-navigation-item${active ? " active" : ""}`}
-                  aria-current={active ? "page" : undefined}
-                  onClick={() => {
-                    if (pathname === item.href) window.scrollTo({ top: 0, behavior: "smooth" });
-                  }}
-                >
-                  <item.icon size={18} strokeWidth={1.9} aria-hidden="true" />
-                  <span><strong>{item.label}</strong><small>{item.description}</small></span>
-                </Link>
-              );
-            })}
-          </nav>
-          <div className="settings-main-content" key={activeSection.id}>
-            {activeSection.id === "general" && <SettingsOverview />}
-            {activeSection.id === "publishing" && <PublishingSettingsPanel />}
-            {activeSection.id === "appearance" && <ThemeSettingsPanel />}
-            {activeSection.id === "account" && <AccountSettingsPanel />}
-          </div>
+    <section className="dashboard-content settings-page">
+      <header className="settings-page-heading">
+        <div>
+          <p className="eyebrow">WORKSPACE PREFERENCES</p>
+          <h1>Settings</h1>
+          <p className="dashboard-lead">The controls you need to run your workspace, organized in one place.</p>
         </div>
-      </section>
-    </WorkspaceShell>
+      </header>
+      <div className="settings-layout">
+        <nav className="settings-navigation" aria-label="Settings sections">
+          <p>Settings</p>
+          {settingsSections.map((item) => {
+            const active = activeSection.id === item.id;
+            return (
+              <Link
+                key={item.id}
+                href={item.href}
+                className={`settings-navigation-item${active ? " active" : ""}`}
+                aria-current={active ? "page" : undefined}
+                onClick={() => {
+                  if (pathname === item.href) window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+              >
+                <item.icon size={18} strokeWidth={1.9} aria-hidden="true" />
+                <span><strong>{item.label}</strong><small>{item.description}</small></span>
+              </Link>
+            );
+          })}
+        </nav>
+        <div className="settings-main-content" key={activeSection.id}>
+          {activeSection.id === "general" && <SettingsOverview />}
+          {activeSection.id === "publishing" && <PublishingSettingsPanel />}
+          {activeSection.id === "appearance" && <ThemeSettingsPanel />}
+          {activeSection.id === "account" && <AccountSettingsPanel />}
+        </div>
+      </div>
+    </section>
   );
 }
