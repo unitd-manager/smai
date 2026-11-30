@@ -1,6 +1,8 @@
 import { SettingsPageClient } from "@/components/settings-page-client";
 import { notFound } from "next/navigation";
 
+export const instant = false;
+
 const sections = ["publishing", "appearance", "account"];
 
 export function generateStaticParams() {

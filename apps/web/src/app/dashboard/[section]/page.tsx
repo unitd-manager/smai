@@ -2,6 +2,8 @@ import { Suspense } from "react";
 import { AppSectionPage } from "@/components/workspace-shell";
 import { appNavItems } from "@/config/navigation";
 
+export const instant = false;
+
 export function generateStaticParams() {
   return appNavItems
     .filter((item) =>
