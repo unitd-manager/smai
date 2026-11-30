@@ -144,7 +144,7 @@ export function MediaLibraryClient({ importMode = false, galleryMode = false }: 
     try {
       const library = galleryMode ? "gallery" : "media";
       const results = await Promise.allSettled([
-        apiRequest<{ designs: DesignAsset[] }>(`/api/designs?brandId=all&library=${library}`),
+        apiRequest<{ designs: DesignAsset[] }>(`/api/designs?brandId=all&library=${library}&summary=true`),
         apiRequest<{ items: ContentAsset[] }>(`/api/content?brandId=all&library=${library}`),
         apiRequest<{ jobs: RenderedVideoAsset[] }>(`/api/videos/jobs?library=${library}`),
         apiRequest<{ assets: UploadedFileAsset[] }>(`/api/media/uploads?library=${library}`),
@@ -345,6 +345,24 @@ export function MediaLibraryClient({ importMode = false, galleryMode = false }: 
     } catch (requestError) {
       setCanRetryLoad(false);
       setError(requestError instanceof Error ? requestError.message : "Could not duplicate this asset.");
+    }
+  }
+
+  async function loadDesignDocument(asset: Extract<MediaAsset, { kind: "design" }>) {
+    setError("");
+    setCanRetryLoad(false);
+    try {
+      const response = await apiRequest<{ design: DesignAsset }>(`/api/designs/${encodeURIComponent(asset.id)}`);
+      setAssets((current) => current.map((item) => item.kind === "design"
+        ? {
+            ...item,
+            document: item.id === asset.id ? response.design.designJson?.document : undefined,
+            previewUrl: item.id === asset.id ? response.design.previewUrl : item.previewUrl,
+          }
+        : item));
+      setNotice("Design preview loaded.");
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Could not load this design preview.");
     }
   }
 
@@ -557,6 +575,7 @@ export function MediaLibraryClient({ importMode = false, galleryMode = false }: 
                           {error && <p className="form-error" role="alert">{error}</p>}
                         </>}
                         modalActions={<>
+                          {!asset.document && <button type="button" role="menuitem" onClick={() => void loadDesignDocument(asset)}>Load full design</button>}
                           <button type="button" role="menuitem" onClick={() => void moveAsset(asset)}>{galleryMode ? "Move to Media Library" : "Move to Gallery"}</button>
                           {asset.generatedContentId && <Link href={`/dashboard/create?importedContentId=${encodeURIComponent(asset.generatedContentId)}`} role="menuitem">Prepare post</Link>}
                           {asset.generatedContentId && <Link href={`/dashboard/content?edit=${encodeURIComponent(asset.generatedContentId)}`} role="menuitem">Edit content</Link>}
@@ -564,9 +583,13 @@ export function MediaLibraryClient({ importMode = false, galleryMode = false }: 
                           <button type="button" role="menuitem" onClick={() => void deleteAsset(asset)}>Delete design</button>
                         </>}
                       />
+                  : asset.kind === "design"
+                    ? <button type="button" className="media-asset-open-trigger media-asset-preview-copy" onClick={() => void loadDesignDocument(asset)} aria-label={`Load ${asset.title} preview`}>
+                        <span className="media-asset-copy-preview"><strong>{asset.title}</strong><span>Load design preview</span></span>
+                      </button>
                   : asset.kind === "content"
                     ? <button type="button" className="media-asset-open-trigger media-asset-preview-copy" onClick={() => setDetailAsset(asset)} aria-label={`Open ${asset.title}`}><span className="media-asset-copy-preview"><strong>{asset.title}</strong><span>{asset.description}</span></span></button>
-                  : <div className="media-asset-copy-preview"><strong>{asset.title}</strong><span>{asset.description}</span></div>}
+                    : null}
                 {galleryMode && <span className="media-asset-kind-badge">{mediaAssetType(asset)}</span>}
                 {galleryMode && <label className="gallery-asset-select">
                   <input type="checkbox" aria-label={`Select ${asset.title}`} checked={selectedIds.includes(mediaAssetKey(asset))} disabled={bulkBusy} onChange={(event) => setSelectedIds((current) => event.target.checked

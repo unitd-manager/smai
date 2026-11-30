@@ -148,7 +148,9 @@ export function DesignsClient() {
   const loadDesigns = useCallback(async (selectedBrand = brandFilter) => {
     setLoading(true);
     try {
-      const filter = selectedBrand === "active" ? "" : `?brandId=${encodeURIComponent(selectedBrand)}`;
+      const params = new URLSearchParams({ summary: "true" });
+      if (selectedBrand !== "active") params.set("brandId", selectedBrand);
+      const filter = `?${params}`;
       const [designResponse, contentResponse] = await Promise.all([
         apiRequest<{ designs: Design[] }>(`/api/designs${filter}`),
         apiRequest<{ items: GeneratedContent[] }>(`/api/content${filter}`),
@@ -232,6 +234,23 @@ export function DesignsClient() {
       setDesignVersions(response.versions);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not load design version history.");
+    }
+  }
+
+  async function loadDesignDocument(design: Design) {
+    setBusyId(design.id);
+    setError("");
+    setNotice("");
+    try {
+      const response = await apiRequest<{ design: Design }>(`/api/designs/${encodeURIComponent(design.id)}`);
+      setDesigns((current) => current.map((item) => item.id === design.id
+        ? response.design
+        : { ...item, designJson: { ...item.designJson, document: undefined } }));
+      setNotice("Design preview loaded. Open it again to edit the artwork text.");
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Could not load this design preview.");
+    } finally {
+      setBusyId("");
     }
   }
 
@@ -529,13 +548,17 @@ export function DesignsClient() {
                         {scheduleForm}
                         {content?.request && <div className="design-source-brief"><strong>Original creation brief</strong><p>{content.request}</p></div>}
                       </>} modalActions={<>
+                        <button type="button" role="menuitem" disabled={busy} onClick={() => void loadDesignDocument(selectedDesign)}>Load artwork for editing</button>
                         {generatedContentId && content && <button type="button" role="menuitem" disabled={busy} onClick={toggleScheduleForm}>{schedulingDesignId === selectedDesign.id ? "Close schedule" : "Schedule post"}</button>}
                         {generatedContentId && <Link href={`/dashboard/content?edit=${encodeURIComponent(generatedContentId)}`} role="menuitem">Edit content</Link>}
                         <button type="button" role="menuitem" disabled={busy} onClick={() => void duplicate(selectedDesign)}>Duplicate design</button>
                         <button type="button" role="menuitem" onClick={() => toggleFavorite(set.id)}>{favorites.includes(set.id) ? "Remove favorite" : "Add favorite"}</button>
                         <button type="button" role="menuitem" disabled={busy} onClick={() => void remove(set)}>Delete design set</button>
                       </>} />
-                    : <div className="design-preview-unavailable">Preview unavailable<span>Design details remain available</span></div>}
+                    : <div className="design-preview-unavailable">
+                        <span>Preview not loaded</span>
+                        <button type="button" disabled={busy} onClick={() => void loadDesignDocument(selectedDesign)}>{busy ? "Loading…" : "Load design preview"}</button>
+                      </div>}
                 <span className="design-card-status">{selectedDesign.status}</span>
                 <button type="button" className={`design-favorite ${favorites.includes(set.id) ? "is-favorite" : ""}`} aria-label={favorites.includes(set.id) ? `Remove ${set.title} from favorites` : `Add ${set.title} to favorites`} aria-pressed={favorites.includes(set.id)} onClick={() => toggleFavorite(set.id)}><Star size={16} fill={favorites.includes(set.id) ? "currentColor" : "none"} aria-hidden="true" /></button>
               </div>

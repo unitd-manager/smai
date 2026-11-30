@@ -305,6 +305,9 @@ function campaignErrorSummary(message: string) {
   if (/\b(429|503)\b|high demand|rate limit|temporarily unavailable/i.test(message)) {
     return "The configured AI providers are busy or temporarily unavailable. Try again shortly.";
   }
+  if (/platformCaptions|platform captions|invalid content twice/i.test(message)) {
+    return "The AI returned channel captions in an unsupported format. Assets already saved are preserved; continue generation to retry the remaining drafts.";
+  }
   if (/invalid_type|invalid input|expected (array|number|string)|schema/i.test(message)) {
     return "The generated response could not be used. Try again; if it keeps happening, review the technical details.";
   }
@@ -324,6 +327,7 @@ function downloadCampaign(campaign: PersistedCampaign) {
 export function CampaignsClient() {
   const automaticRunStarted = useRef(false);
   const automaticRunRef = useRef<(input: CampaignRunInput) => void>(() => undefined);
+  const campaignOpenInFlight = useRef(false);
   const [name, setName] = useState("");
   const [objective, setObjective] = useState<(typeof campaignObjectives)[number]>("Brand Awareness");
   const [goal, setGoal] = useState("");
@@ -351,6 +355,8 @@ export function CampaignsClient() {
   const [generationProgress, setGenerationProgress] = useState(0);
   const [showAllDays, setShowAllDays] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [deletingCampaignId, setDeletingCampaignId] = useState("");
+  const [openingCampaignId, setOpeningCampaignId] = useState("");
   const [savingStrategy, setSavingStrategy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -378,6 +384,9 @@ export function CampaignsClient() {
         const market = { country: profile?.country ?? "", industry: profile?.industry ?? "" };
         setBrandMarket(market);
         const params = new URLSearchParams(window.location.search);
+        const requestedName = params.get("name")?.trim() || "";
+        const requestedGoal = params.get("goal")?.trim() || "";
+        if (!requestedName && !requestedGoal) return;
         const savedGoals = Array.isArray(profile?.goals)
           ? profile.goals.filter((value): value is string => typeof value === "string" && value.trim().length > 0)
           : [];
@@ -390,10 +399,10 @@ export function CampaignsClient() {
           : [];
         const audience = profile?.audience?.trim() ?? "";
         const industry = profile?.industry?.trim() || "your industry";
-        const goal = params.get("goal")?.trim() || savedGoals[0] ||
+        const goal = requestedGoal || savedGoals[0] ||
           `Build awareness of ${brand.name}'s confirmed ${industry} services with useful, human content for ${audience || "the audience saved in Brand Profile"}. Use only verified brand details and the latest Marketing Brain and competitor guidance.`;
         const automaticInput: CampaignRunInput = {
-          name: params.get("name")?.trim() || `${brand.name} campaign`,
+          name: requestedName || `${brand.name} campaign`,
           objective: "Brand Awareness",
           goal,
           audience,
@@ -415,8 +424,8 @@ export function CampaignsClient() {
       .catch((requestError: unknown) => {
         setBrandMarket({ country: "", industry: "" });
         setError(requestError instanceof Error
-          ? `Automatic campaign could not start because Brand Profile could not be loaded: ${requestError.message}`
-          : "Automatic campaign could not start because Brand Profile could not be loaded.");
+          ? `Could not load Brand Profile: ${requestError.message}`
+          : "Could not load Brand Profile.");
       });
     apiRequest<{ campaigns: PersistedCampaign[] }>("/api/campaigns")
       .then(({ campaigns }) => {
@@ -796,7 +805,32 @@ export function CampaignsClient() {
     }
   }
 
+  async function deleteCampaign(campaign: PersistedCampaign) {
+    if (!window.confirm(`Delete "${campaign.name}" from Campaign history? The campaign plan will be removed; generated posts and assets will remain in Content.`)) return;
+    setHistoryError("");
+    setNotice("");
+    setDeletingCampaignId(campaign.id);
+    try {
+      await apiRequest<void>(`/api/campaigns/${encodeURIComponent(campaign.id)}`, { method: "DELETE" });
+      setCampaignHistory((history) => history.filter((item) => item.id !== campaign.id));
+      if (campaignId === campaign.id) {
+        setCampaignId("");
+        setCampaignLifecycle("");
+        setApprovalQueuedCampaignId("");
+        setSavedPlan(null);
+      }
+      setNotice(`Removed "${campaign.name}". Generated posts and assets remain in Content.`);
+    } catch (requestError) {
+      setHistoryError(requestError instanceof Error ? requestError.message : "Could not delete this campaign.");
+    } finally {
+      setDeletingCampaignId("");
+    }
+  }
+
   async function openCampaign(campaign: PersistedCampaign) {
+    if (campaignOpenInFlight.current) return;
+    campaignOpenInFlight.current = true;
+    setOpeningCampaignId(campaign.id);
     setError("");
     setNotice("");
     try {
@@ -827,15 +861,18 @@ export function CampaignsClient() {
       setNotice(`Loaded ${result.campaign.name}. Continue editing, generate remaining assets, or review its saved drafts.`);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not load this campaign.");
+    } finally {
+      campaignOpenInFlight.current = false;
+      setOpeningCampaignId("");
     }
   }
 
   return (
     <section className="dashboard-content campaign-page">
       <header className="campaign-page-heading">
-        <p className="eyebrow">YOUR STUDIO · CAMPAIGNS</p>
-        <h1>Campaign intelligence</h1>
-        <p className="dashboard-lead">Turn a marketing goal into a sequenced, reviewable content plan.</p>
+        <p className="eyebrow">Campaign planning</p>
+        <h1>Campaigns</h1>
+        <p className="dashboard-lead">Build a dated campaign from your brief, then review its strategy and drafts.</p>
       </header>
       {configurationLoaded && !aiConfigured && <div className="notice notice-error" role="alert">{configurationError || <>AI generation is unavailable. Add <code>CLOUDFLARE_ACCOUNT_ID</code> and <code>CLOUDFLARE_API_TOKEN</code>, <code>GROQ_API_KEY</code>, or <code>OPENAI_API_KEY</code> to <code>apps/api/.env</code>, then restart the API.</>}</div>}
       <details className="campaign-capability-note">
@@ -845,7 +882,7 @@ export function CampaignsClient() {
         <p>Instagram and Facebook Page posts can enter Post Approvals when the accounts are connected. They remain drafts until approved; other selected channels are saved as content drafts. No campaign performance is estimated.</p>
       </details>
       <section className="campaign-moments" aria-label="Upcoming campaign ideas">
-        <div className="campaign-moments-heading"><div><p className="eyebrow">BRAND CALENDAR</p><h2>Campaign ideas coming up</h2><p>Ideas use your saved industry and country. Outcomes are goals, not guaranteed results.</p></div><span>{brandMarket.country || "Global dates"}</span></div>
+        <div className="campaign-moments-heading"><div><p className="eyebrow">Brand calendar</p><h2>Campaign ideas coming up</h2><p>Ideas use your saved industry and country. Outcomes are goals, not guaranteed results.</p></div><span>{brandMarket.country || "Global dates"}</span></div>
         <div className="campaign-moments-grid">{upcomingCampaignMoments(brandMarket.country, brandMarket.industry).map((moment) => <article className="campaign-moment-card" key={`${moment.title}-${moment.date.toISOString()}`}><time dateTime={moment.date.toISOString()}>{new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(moment.date)}</time><h3>{moment.title}</h3><p>{moment.angle}</p><small>Goal: {moment.outcome}</small><button type="button" className="button button-outline" onClick={() => applyCampaignMoment(moment)}>Use this idea</button></article>)}</div>
       </section>
       {publisherCapabilities && <div className="campaign-capability-note" role="status">
@@ -853,6 +890,9 @@ export function CampaignsClient() {
         {publisherCapabilities.otherSelectedPlatformsAreDraftOnly.length > 0 && ` Draft-only channels: ${publisherCapabilities.otherSelectedPlatformsAreDraftOnly.join(", ")}.`}
       </div>}
       <form className="create-form campaign-form" onSubmit={(event) => void createCampaign(event)}>
+        <div className="campaign-form-heading">
+          <div><p className="card-kicker">Campaign brief</p><h2>Set up your campaign</h2><p>Choose an objective, content mix, channels, and dates.</p></div>
+        </div>
         <fieldset className="campaign-fields" disabled={creating || savingStrategy || Boolean(campaignId && !savedPlan)}>
           <label className="create-idea-field">Primary campaign objective
             <CompactSelect aria-label="Primary campaign objective" value={objective} onChange={(event) => {
@@ -939,18 +979,19 @@ export function CampaignsClient() {
         {error && <div className="campaign-error-panel" role="alert">
           <strong>{strategy ? "Campaign assets could not be generated" : /AI provider|cloudflare|workers ai|groq|openai|high demand|rate limit/i.test(error) ? "Strategy could not be generated" : "Campaign action could not be completed"}</strong>
           <p>{campaignErrorSummary(error)}</p>
+          {strategy && campaignId && generated && generated.items.length < durationDays && <button className="button button-outline" type="button" onClick={() => void generateAssets(true)} disabled={creating || savingStrategy}>{creating ? `Generating day ${Math.min(generationProgress + 1, durationDays)} of ${durationDays}…` : `Continue remaining assets (${generated.items.length}/${durationDays})`}</button>}
           {error.length > 240 && <details><summary>Technical details</summary><pre>{error}</pre></details>}
         </div>}
         {notice && <p className="form-success" role="status">{notice}{savedPlan && <> <Link href="/dashboard/content-plans">Open Content Plans</Link></>}</p>}
         <button type="submit" className="button button-gold" disabled={creating || formats.length === 0 || selectedPlatforms.length === 0 || !primaryTarget.trim()}>
-          {creating ? strategy ? `Generating campaign assets · ${Math.min(generationProgress + 1, durationDays)} of ${durationDays}` : "Preparing campaign strategy…" : "Run campaign"}
+          {creating ? strategy ? `Generating campaign assets · ${Math.min(generationProgress + 1, durationDays)} of ${durationDays}` : "Preparing campaign strategy…" : campaignId ? "Start a new campaign" : "Run campaign"}
         </button>
       </form>
 
       {strategy && campaignId && (
         <section className="campaign-results campaign-intelligence-workspace" aria-label="Campaign strategy workspace">
           <div className="created-results-heading">
-          <div><p className="card-kicker">CAMPAIGN WORKSPACE · {campaignLifecycle.replaceAll("_", " ")}</p><h2>{savedPlan?.name ?? (name || goal)}</h2><p>{objective} · {primaryKpi}: {primaryTarget} · {durationDays} days</p></div>
+          <div><p className="card-kicker">Campaign · {campaignLifecycle.toLocaleLowerCase().replaceAll("_", " ")}</p><h2>{savedPlan?.name ?? (name || goal)}</h2><p>{objective} · {primaryKpi}: {primaryTarget} · {durationDays} days</p></div>
             <button className="button button-outline" type="button" onClick={() => {
               const campaign = campaignHistory.find((item) => item.id === campaignId);
               if (campaign) downloadCampaign(campaign);
@@ -958,7 +999,7 @@ export function CampaignsClient() {
           </div>
 
           <section className="campaign-strategy-section">
-            <div className="campaign-section-heading"><div><p className="card-kicker">1 · STRATEGIC CONCEPTS</p><h2>Choose the direction</h2><p>Scores are AI assessments, not market research or guaranteed outcomes.</p></div></div>
+            <div className="campaign-section-heading"><div><p className="card-kicker">1 · Strategic concepts</p><h2>Choose the direction</h2><p>Scores are AI assessments, not market research or guaranteed outcomes.</p></div></div>
             <div className="campaign-concept-grid">
               {strategy.concepts.map((concept) => (
                 <label className={`campaign-concept-card${strategy.recommendedConcept === concept.name ? " is-selected" : ""}`} key={concept.name}>
@@ -972,7 +1013,7 @@ export function CampaignsClient() {
           </section>
 
           <section className="campaign-strategy-section">
-            <div className="campaign-section-heading"><div><p className="card-kicker">2 · AUDIENCE INTELLIGENCE</p><h2>Audience and journey</h2></div></div>
+            <div className="campaign-section-heading"><div><p className="card-kicker">2 · Audience</p><h2>Audience and journey</h2></div></div>
             <article className="campaign-insight-card">
               <h3>Ideal customer profile</h3><p>{strategy.audience.idealCustomerProfile}</p>
               {strategy.audience.demographics && <p><strong>Demographics (hypothesis):</strong> {strategy.audience.demographics}</p>}
@@ -986,7 +1027,7 @@ export function CampaignsClient() {
           </section>
 
           <section className="campaign-strategy-section">
-            <div className="campaign-section-heading"><div><p className="card-kicker">3 · POSITIONING AND CREATIVE DIRECTION</p><h2>Review and edit the strategy</h2></div></div>
+            <div className="campaign-section-heading"><div><p className="card-kicker">3 · Positioning and creative direction</p><h2>Review and edit the strategy</h2></div></div>
             <div className="campaign-strategy-edit-grid">
               <label>Core message<textarea rows={3} value={strategy.positioning.coreMessage} onChange={(event) => setStrategy({ ...strategy, positioning: { ...strategy.positioning, coreMessage: event.target.value } })} /></label>
               <label>Unique value proposition<textarea rows={3} value={strategy.positioning.valueProposition} onChange={(event) => setStrategy({ ...strategy, positioning: { ...strategy.positioning, valueProposition: event.target.value } })} /></label>
@@ -1001,26 +1042,26 @@ export function CampaignsClient() {
           </section>
 
           <section className="campaign-strategy-section">
-            <div className="campaign-section-heading"><div><p className="card-kicker">4 · CHANNEL AND FUNNEL PLAN</p><h2>Recommended distribution</h2></div></div>
+            <div className="campaign-section-heading"><div><p className="card-kicker">4 · Channel and funnel plan</p><h2>Recommended distribution</h2></div></div>
             <div className="campaign-channel-grid">{strategy.channelStrategy.map((channel) => <article className="campaign-insight-card" key={channel.platform}><h3>{channel.platform}</h3><p>{channel.reason}</p><p><strong>Role:</strong> {channel.role}</p><p><strong>Format/frequency:</strong> {channel.format} · {channel.frequency}</p><p><strong>Distribution:</strong> {channel.distribution}</p><small>{channel.paidApproach === "organic" ? "Organic recommendation" : "Optional paid test recommendation; no ad account is connected here."}</small></article>)}</div>
             <div className="campaign-funnel-grid">{strategy.funnel.map((stage) => <article key={stage.stage}><strong>{stage.stage}</strong><p>{stage.purpose}</p><small>{stage.contentApproach}</small><p><strong>CTA:</strong> {stage.callToAction}</p></article>)}</div>
           </section>
 
           <section className="campaign-strategy-section">
-            <div className="campaign-section-heading"><div><p className="card-kicker">5 · TIMELINE AND CALENDAR</p><h2>Sequenced campaign plan</h2><p>Recommended dates are drafts only. They are not queued or published.</p></div></div>
+            <div className="campaign-section-heading"><div><p className="card-kicker">5 · Timeline and calendar</p><h2>Sequenced campaign plan</h2><p>Recommended dates are drafts only. They are not queued or published.</p></div></div>
             <div className="campaign-timeline">{strategy.timeline.map((phase) => <article key={`${phase.phase}-${phase.startDay}`}><span>Days {phase.startDay}–{phase.endDay}</span><strong>{phase.phase}</strong><p>{phase.objective}</p></article>)}</div>
             <div className="campaign-sequence-list">{strategy.contentSequence.map((item) => <article key={item.day}><span>Day {item.day} · {item.funnelStage}</span><strong>{item.topic}</strong><p>{item.phase} · {item.pillar}</p><small>{item.hook} · CTA: {item.callToAction}</small></article>)}</div>
           </section>
 
           <section className="campaign-strategy-section">
-            <div className="campaign-section-heading"><div><p className="card-kicker">6 · EXECUTION AND EXPERIMENTS</p><h2>Tasks and testing plan</h2></div></div>
+            <div className="campaign-section-heading"><div><p className="card-kicker">6 · Execution and experiments</p><h2>Tasks and testing plan</h2></div></div>
             {teamError && <p className="campaign-caution-note" role="status">Team assignments are unavailable: {teamError}</p>}
             <div className="campaign-task-list">{tasks.map((task, index) => <article key={`${index}-${task.title}`}><div><strong>{task.title}</strong><p>{task.description}</p><small>Due by day {task.dueDay} · {task.priority} priority{task.dependsOn.length ? ` · Depends on: ${task.dependsOn.join(", ")}` : ""}</small><label className="campaign-task-assignee">Assigned to<CompactSelect aria-label={`Assignee for ${task.title}`} value={task.assignee ?? ""} onChange={(event) => void updateTask(index, task.status, event.target.value)}><option value="">Unassigned</option>{teamMembers.map((member) => <option value={member.id} key={member.id}>{member.name} ({member.email})</option>)}</CompactSelect></label></div><CompactSelect aria-label={`Status for ${task.title}`} value={task.status} onChange={(event) => void updateTask(index, event.target.value as CampaignTask["status"], task.assignee)}><option value="NOT_STARTED">Not started</option><option value="IN_PROGRESS">In progress</option><option value="DONE">Done</option><option value="BLOCKED">Blocked</option></CompactSelect></article>)}</div>
             <div className="campaign-insight-grid"><article className="campaign-insight-card"><h3>Optional paid media</h3><p>{strategy.paidMedia.rationale}</p><p><strong>Low-budget test:</strong> {strategy.paidMedia.lowBudgetTest}</p><p><strong>Balanced:</strong> {strategy.paidMedia.balanced}</p><p><strong>Scale option:</strong> {strategy.paidMedia.scaleOption}</p><small>Recommendations only. Ad campaigns are not launched by this app.</small></article><article className="campaign-insight-card"><h3>Experiments</h3>{strategy.experiments.map((experiment) => <p key={experiment.variable}><strong>{experiment.variable}:</strong> {experiment.hypothesis} Metric: {experiment.metric}. {experiment.duration}. Decide: {experiment.decisionRule}</p>)}</article></div>
           </section>
 
           <section className="campaign-strategy-section">
-            <div className="campaign-section-heading"><div><p className="card-kicker">7 · READINESS AND APPROVAL</p><h2>Launch readiness</h2></div><strong className="campaign-readiness-score">{readiness?.score ?? 0}%</strong></div>
+            <div className="campaign-section-heading"><div><p className="card-kicker">7 · Readiness and approval</p><h2>Launch readiness</h2></div><strong className="campaign-readiness-score">{readiness?.score ?? 0}%</strong></div>
             <ul className="campaign-readiness-list">{readiness?.checks.map((check) => <li className={check.complete ? "is-complete" : "is-incomplete"} key={check.key}>{check.complete ? "Complete" : check.critical ? "Required" : "Recommended"} · {check.label}</li>)}</ul>
             {readiness?.blockers.length ? <p className="campaign-caution-note">Before approval: {readiness.blockers.join("; ")}</p> : null}
             <p className="campaign-caution-note">Tracking suggestions: {strategy.trackingRecommendations.join(" · ")}</p>
@@ -1045,7 +1086,7 @@ export function CampaignsClient() {
 
       {generated && (
         <section className="campaign-results" aria-label="Generated campaign drafts">
-          <div className="created-results-heading"><div><p className="card-kicker">CAMPAIGN CALENDAR · {generated.items.length}/{durationDays}</p><h2>{savedPlan?.name ?? (name || goal)}</h2><p>These are editable saved drafts. Review content in the library and publish through the existing approvals workflow.</p></div><Link href="/dashboard/content">Review drafts</Link></div>
+          <div className="created-results-heading"><div><p className="card-kicker">Campaign calendar · {generated.items.length}/{durationDays}</p><h2>{savedPlan?.name ?? (name || goal)}</h2><p>These are editable saved drafts. Review content in the library and publish through the existing approvals workflow.</p></div><Link href="/dashboard/content">Review drafts</Link></div>
           <div className="campaign-draft-list">
             {(showAllDays ? generated.items : generated.items.slice(0, 6)).map((item, index) => {
               const scheduledDate = new Date(`${startDate}T09:00:00`);
@@ -1054,7 +1095,7 @@ export function CampaignsClient() {
               const sequence = strategy?.contentSequence[index];
               return (
                 <article className="campaign-draft-card" key={item.id}>
-                  <header><span>DAY {String(index + 1).padStart(2, "0")}</span><time dateTime={scheduledDate.toISOString()}>{scheduledDate.toLocaleDateString(undefined, { month: "short", day: "numeric" })}</time></header>
+                  <header><span>Day {String(index + 1).padStart(2, "0")}</span><time dateTime={scheduledDate.toISOString()}>{scheduledDate.toLocaleDateString(undefined, { month: "short", day: "numeric" })}</time></header>
                   {sequence && <small>{sequence.funnelStage} · {sequence.phase}</small>}
                   {document && <div className="campaign-draft-visual"><DesignDocumentPreview document={document} title={item.contentJson.title} compact /></div>}
                   <div className="campaign-draft-copy"><span>{item.contentJson.format.replaceAll("-", " ")}</span><h3>{item.contentJson.title}</h3></div>
@@ -1072,12 +1113,12 @@ export function CampaignsClient() {
       )}
 
       <section className="campaign-history-section">
-        <div className="created-results-heading"><div><p className="card-kicker">SAVED CAMPAIGNS</p><h2>Campaign history</h2><p>Strategies and planning data are persisted in the workspace. Duplicate to reuse strategy without copying campaign assets.</p></div><button className="button button-outline" type="button" onClick={() => void refreshHistory()}>Refresh</button></div>
+        <div className="created-results-heading"><div><p className="card-kicker">Saved campaigns</p><h2>Campaign history</h2><p>Strategies and planning data are persisted in the workspace. Duplicate to reuse strategy without copying campaign assets.</p></div><button className="button button-outline" type="button" onClick={() => void refreshHistory()}>Refresh</button></div>
         {historyError && <p className="form-error" role="alert">{historyError}</p>}
         {campaignHistory.length === 0 ? <p className="campaign-history-empty">Saved campaigns will appear here after a strategy is generated.</p> : <div className="campaign-history-list">{campaignHistory.map((campaign) => (
           <article className="campaign-history-card" key={campaign.id}>
             <div><span>{campaign.campaign.lifecycle.replaceAll("_", " ")}</span><h3>{campaign.name}</h3><p>{campaign.campaign.objective} · {campaign.campaign.primaryKpi.metric}: {campaign.campaign.primaryKpi.target}</p><small>{campaign.itemCount} assets · readiness {campaign.readiness.score}% · {new Date(campaign.startsAt).toLocaleDateString()}–{new Date(campaign.endsAt).toLocaleDateString()}</small></div>
-            <div className="campaign-history-actions"><button className="button button-outline" type="button" onClick={() => void openCampaign(campaign)}>Open</button><button className="button button-outline" type="button" onClick={() => downloadCampaign(campaign)}>Export</button><button className="button button-outline" type="button" onClick={() => void duplicateCampaign(campaign)}>Duplicate</button><Link className="button button-outline" href="/dashboard/content-plans">Open plans</Link></div>
+            <div className="campaign-history-actions"><button className="button button-outline" type="button" onClick={() => void openCampaign(campaign)} disabled={Boolean(openingCampaignId)}>{openingCampaignId === campaign.id ? "Opening…" : "Open"}</button><button className="button button-outline" type="button" onClick={() => downloadCampaign(campaign)}>Export</button><button className="button button-outline" type="button" onClick={() => void duplicateCampaign(campaign)}>Duplicate</button><Link className="button button-outline" href="/dashboard/content-plans">Open plans</Link><button className="button button-outline" type="button" onClick={() => void deleteCampaign(campaign)} disabled={deletingCampaignId === campaign.id || openingCampaignId === campaign.id}>{deletingCampaignId === campaign.id ? "Deleting…" : "Delete"}</button></div>
             <details className="campaign-history-details"><summary>View strategy summary</summary><p>{campaign.campaign.strategy.positioning.coreMessage}</p><p><strong>Recommended concept:</strong> {campaign.campaign.strategy.recommendedConcept}</p><p><strong>Audience:</strong> {campaign.campaign.strategy.audience.idealCustomerProfile}</p><small>Provider: {campaign.campaign.provider} · External research {campaign.campaign.research.externalResearchConnected ? "connected" : "not connected"}</small></details>
           </article>
         ))}</div>}

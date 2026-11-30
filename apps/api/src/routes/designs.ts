@@ -18,6 +18,7 @@ const filterSchema = z.object({
   status: z.string().trim().min(1).optional(),
   brandId: z.string().trim().min(1).optional(),
   library: z.enum(["media", "gallery"]).optional(),
+  summary: z.enum(["true"]).optional(),
 });
 const editSchema = z.object({
   title: z.string().trim().min(2).max(160).optional(),
@@ -37,6 +38,42 @@ const aiDesignSchema = z.object({
 
 function isJsonRecord(value: Prisma.JsonValue): value is Prisma.JsonObject {
   return value !== null && !Array.isArray(value) && typeof value === "object";
+}
+
+function stringArray(value: unknown): string[] {
+  if (Array.isArray(value)) return value.filter((item): item is string => typeof item === "string");
+  if (typeof value !== "string") return [];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+async function compactPreviewUrl(designId: string, previewUrl: string | null, maxSourceLength = 1_000_000): Promise<string | null> {
+  if (!previewUrl || previewUrl.length > maxSourceLength) return null;
+  if (previewUrl.length <= 100_000) return previewUrl;
+  const commaIndex = previewUrl.indexOf(",");
+  if (!previewUrl.startsWith("data:image/") || commaIndex < 0) return null;
+  try {
+    const header = previewUrl.slice(0, commaIndex);
+    const payload = previewUrl.slice(commaIndex + 1);
+    const image = header.endsWith(";base64")
+      ? Buffer.from(payload, "base64")
+      : Buffer.from(decodeURIComponent(payload), "utf8");
+    const thumbnail = await sharp(image, { limitInputPixels: 25_000_000 })
+      .resize({ width: 480, height: 480, fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 76 })
+      .toBuffer();
+    return `data:image/webp;base64,${thumbnail.toString("base64")}`;
+  } catch (error) {
+    console.warn("Could not create a compact saved design preview", {
+      designId,
+      detail: error instanceof Error ? error.message : "Unknown image error",
+    });
+    return null;
+  }
 }
 
 router.use(requireAuth, requireWorkspace, requireCompleteBrandProfile);
@@ -195,6 +232,7 @@ router.post(
         model: generated.model,
       });
       const previewUrl = renderDesignPageSvg(document, 0);
+      const storedPreviewUrl = await compactPreviewUrl(designId, previewUrl, 5_000_000);
       const generatedContentJson: Prisma.InputJsonObject = {
         format: input.format,
         title,
@@ -241,7 +279,7 @@ router.post(
             brandId: brand.id,
             title,
             designJson: { format: input.format, prompt: input.prompt, generatedContentId: content.id, document } as unknown as Prisma.InputJsonValue,
-            previewUrl: null,
+            previewUrl: storedPreviewUrl,
             status: "DRAFT",
             inGallery: true,
           },
@@ -249,7 +287,7 @@ router.post(
         });
         await recordDesignVersion(tx, {
           workspaceId: req.workspace!.id, designId: design.id, createdById: req.auth!.userId,
-          snapshot: { title: design.title, designJson: { format: input.format, prompt: input.prompt, generatedContentId: content.id, document }, previewUrl: null, status: design.status },
+          snapshot: { title: design.title, designJson: { format: input.format, prompt: input.prompt, generatedContentId: content.id, document }, previewUrl: storedPreviewUrl, status: design.status },
           note: "Created with AI artwork",
         });
         await tx.auditLog.create({
@@ -280,6 +318,66 @@ router.get("/", async (req, res, next) => {
   try {
     const filter = filterSchema.parse(req.query);
     const brandId = filter.brandId === "all" ? undefined : filter.brandId ?? req.header("x-brand-id") ?? undefined;
+    if (filter.summary === "true") {
+      const conditions = [Prisma.sql`d.workspaceId = ${req.workspace!.id}`];
+      if (filter.library) conditions.push(Prisma.sql`d.inGallery = ${filter.library === "gallery"}`);
+      if (brandId) conditions.push(Prisma.sql`d.brandId = ${brandId}`);
+      if (filter.status) conditions.push(Prisma.sql`d.status = ${filter.status.toUpperCase()}`);
+      const rows = await prisma.$queryRaw<Array<{
+        id: string;
+        brandId: string;
+        templateId: string | null;
+        title: string;
+        previewUrl: string | null;
+        status: string;
+        createdAt: Date;
+        brandName: string;
+        timezone: string;
+        format: string | null;
+        generatedContentId: string | null;
+        variant: number | bigint | null;
+        platforms: unknown;
+        demo: boolean | number | string | null;
+      }>>(Prisma.sql`
+        SELECT d.id, d.brandId, d.templateId, d.title,
+          CASE WHEN CHAR_LENGTH(d.previewUrl) <= 1000000 THEN d.previewUrl ELSE NULL END AS previewUrl,
+          d.status, d.createdAt, b.name AS brandName, b.timezone,
+          JSON_UNQUOTE(JSON_EXTRACT(d.designJson, '$.format')) AS format,
+          JSON_UNQUOTE(JSON_EXTRACT(d.designJson, '$.generatedContentId')) AS generatedContentId,
+          CAST(JSON_UNQUOTE(JSON_EXTRACT(d.designJson, '$.variant')) AS SIGNED) AS variant,
+          JSON_EXTRACT(d.designJson, '$.platforms') AS platforms,
+          JSON_EXTRACT(d.designJson, '$.demo') AS demo
+        FROM Design d
+        INNER JOIN Brand b ON b.id = d.brandId
+        WHERE ${Prisma.join(conditions, " AND ")}
+        ORDER BY d.createdAt DESC, d.id DESC
+        LIMIT 100
+      `);
+      const designs = [];
+      for (const design of rows) {
+        designs.push({
+          id: design.id,
+          brandId: design.brandId,
+          templateId: design.templateId,
+          title: design.title,
+          previewUrl: await compactPreviewUrl(design.id, design.previewUrl),
+          status: design.status,
+          createdAt: design.createdAt,
+          brand: { name: design.brandName, timezone: design.timezone },
+          designJson: {
+            ...(design.format ? { format: design.format } : {}),
+            ...(design.generatedContentId ? { generatedContentId: design.generatedContentId } : {}),
+            ...(design.variant !== null ? { variant: Number(design.variant) } : {}),
+            platforms: stringArray(design.platforms),
+            ...(design.demo === true || design.demo === 1 || design.demo === "true" ? { demo: true } : {}),
+          },
+        });
+      }
+      res.json({
+        designs,
+      });
+      return;
+    }
     const designs = await prisma.design.findMany({
       where: {
         workspaceId: req.workspace!.id,
@@ -309,7 +407,7 @@ router.get("/", async (req, res, next) => {
       const format = typeof designJson.format === "string" ? designJson.format : "post";
       const document = getLegacyDesignDocument(design.designJson, design.title, colors, format);
       if (!document) throw new Error(`Saved design "${design.id}" has no compatible design document.`);
-      return { ...design, designJson: { ...designJson, document }, previewUrl: renderDesignPageSvg(document) };
+      return { ...design, designJson: { ...designJson, document } };
     });
     res.json({ designs: compatibleDesigns });
   } catch (error) {
@@ -335,6 +433,45 @@ router.get("/:id/versions", async (req, res, next) => {
       select: { id: true, version: true, snapshot: true, note: true, createdAt: true },
     });
     res.json({ versions });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get("/:id", async (req, res, next) => {
+  try {
+    const designId = z.string().min(1).parse(req.params.id);
+    const design = await prisma.design.findFirst({
+      where: { id: designId, workspaceId: req.workspace!.id },
+      select: {
+        id: true,
+        brandId: true,
+        templateId: true,
+        title: true,
+        designJson: true,
+        previewUrl: true,
+        status: true,
+        createdAt: true,
+        brand: { select: { name: true, timezone: true, kit: { select: { colors: true } } } },
+      },
+    });
+    if (!design) {
+      res.status(404).json({ error: "Design not found." });
+      return;
+    }
+    const colors = Array.isArray(design.brand.kit?.colors)
+      ? design.brand.kit.colors.filter((color): color is string => typeof color === "string")
+      : [];
+    const designJson = isJsonRecord(design.designJson) ? design.designJson : {};
+    const format = typeof designJson.format === "string" ? designJson.format : "post";
+    const document = getLegacyDesignDocument(design.designJson, design.title, colors, format);
+    if (!document) throw new Error(`Saved design "${design.id}" has no compatible design document.`);
+    res.json({
+      design: {
+        ...design,
+        designJson: { ...designJson, document },
+      },
+    });
   } catch (error) {
     next(error);
   }

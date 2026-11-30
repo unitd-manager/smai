@@ -425,8 +425,19 @@ router.get("/:id", async (req, res, next) => {
         designs,
       }];
     });
+    const storedPlan = isJsonObject(plan.planJson) ? plan.planJson : {};
     res.json({
-      campaign: { ...plan, planJson: plan.planJson, campaign, itemCount: items.length, readiness: readiness(campaign, items.length) },
+      campaign: {
+        ...plan,
+        planJson: {
+          ...(typeof storedPlan.goal === "string" ? { goal: storedPlan.goal } : {}),
+          ...(typeof storedPlan.audience === "string" ? { audience: storedPlan.audience } : {}),
+          platforms: jsonStrings(storedPlan.platforms),
+        },
+        campaign,
+        itemCount: items.length,
+        readiness: readiness(campaign, items.length),
+      },
       items: contentItems,
       publisherCapabilities: {
         instagramConnected: Boolean(instagramAccount),
@@ -438,6 +449,30 @@ router.get("/:id", async (req, res, next) => {
           : [],
       },
     });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.delete("/:id", requireWritableWorkspace, async (req, res, next) => {
+  try {
+    const id = z.string().trim().min(1).parse(req.params.id);
+    const campaign = await prisma.contentPlan.findFirst({
+      where: { id, workspaceId: req.workspace!.id },
+      select: { id: true, planJson: true },
+    });
+    if (!campaign || !campaignFromPlan(campaign.planJson)) {
+      res.status(404).json({ error: "Campaign not found in this workspace." });
+      return;
+    }
+    const deleted = await prisma.contentPlan.deleteMany({
+      where: { id: campaign.id, workspaceId: req.workspace!.id },
+    });
+    if (!deleted.count) {
+      res.status(404).json({ error: "Campaign not found in this workspace." });
+      return;
+    }
+    res.status(204).end();
   } catch (error) {
     next(error);
   }

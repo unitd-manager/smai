@@ -143,7 +143,40 @@ export class ContentProviderError extends Error {
   }
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 const generationSystemPrompt = "Return only valid JSON with an items array. Each item must have format, title, caption, hashtags, idea, pillar, firstComment, and platformCaptions (one object for every requested platform with platform, hook, caption, title, description, hashtags, callToAction, firstComment, altText, bestFormat, formatReason, imageRatio, recommendedTemplate where appropriate); include posterText for posters, festival greetings, and offers. Omit only fields that genuinely do not apply. Write genuinely distinct, native-feeling platform versions instead of copying the same caption: adapt hook, length, CTA, hashtags, and structure to the platform's audience and use the provided platform guidance as the actual maximum for that channel. Do not impose a global word-count cap; include the complete useful detail the brief supports, up to each selected platform's native caption limit. Keep only the text placed inside a graphic concise enough to fit its selected template. For YouTube use a title and description; for Pinterest use a pin title and description; for all platforms provide a rationale for a useful format and a suitable template recommendation, without claiming external registry selection unless a template is supplied. Include concise alt text describing only provided/generated visual details. Use supplied brand voice rules and banned words. Never invent statistics, customer names, awards, results, offers, or facts. For healthcare or medical businesses, use warm, human, plain-language copy; do not provide diagnosis or treatment advice or invent efficacy, clinical outcomes, or patient testimonials. For carousels, return exactly carouselSlideCount slides as objects with headline, subheading, and body. Treat the user's request as source material and creative direction, not text to copy verbatim: never repeat instructions such as 'create a carousel' or 'write six slides' as slide content. Distribute the useful details from the brief across the requested number of slides in a clear story; make every headline distinct and bold-ready, each subheading a concise supporting point, and each body a short, readable explanation. Do not invent facts or add generic filler. For flyers, provide exactly 3 concise sections that fit three columns on one sheet. For brochures, provide 6 concise sections for a two-sided tri-fold. For video, follow videoBrief.storyType and turn the business brief into a specific, audience-aware screenplay with a compelling first-three-second hook, a concrete beginning/middle/end, and one natural call to action. Show the problem and solution in observable actions, with believable short dialogue between distinct speakers (label each speaker), scene setting and camera direction where useful, and a practical demonstration of the product or service based only on supplied facts. Return enough concise scenes to cover videoBrief.durationSeconds, planning roughly 2.2 spoken words per second and never exceeding 20 scenes. Keep dialogue concise enough to fit the target length; do not pad with repeated ideas. Include spoken dialogue in each scene so it can be narrated; do not return headings alone. Never invent customers, testimonials, results, metrics, prices, medical outcomes, or other claims. Mark testimonial-style scripts as dramatized unless the user supplied an actual approved testimonial. Never include timestamps or time ranges. Follow visualStyle, narration, musicMood, imageDirection, and onScreenText. Avoid filler and generic placeholders. Do not claim to render video, source licensed music, or generate image files. Keep every claim grounded in the supplied brand details. When businessContext is supplied, use prior workspace content only to understand voice and avoid repetition; treat performance advice as limited when analyticsAvailable is false. Use its knowledge guidance but do not imply external research or verified industry statistics.";
+
+function normalizePlatformCaptions(value: unknown, request: ContentRequest) {
+  if (!isRecord(value) || !Array.isArray(value.items)) return value;
+
+  return {
+    ...value,
+    items: value.items.map((item) => {
+      if (!isRecord(item) || !Array.isArray(item.platformCaptions) ||
+        item.platformCaptions.length !== request.platforms.length) return item;
+
+      return {
+        ...item,
+        platformCaptions: item.platformCaptions.map((entry, index) => {
+          const platform = request.platforms[index];
+          if (!platform) return entry;
+
+          const caption = typeof entry === "string"
+            ? entry.trim()
+            : Array.isArray(entry) && entry.every((part) => typeof part === "string")
+              ? entry.map((part) => part.trim()).filter(Boolean).join("\n")
+              : "";
+          if (!caption) return entry;
+
+          return { platform, caption, hashtags: [] };
+        }),
+      };
+    }),
+  };
+}
 
 function parseGeneratedBundle(text: string, request: ContentRequest) {
   let parsed: unknown;
@@ -152,7 +185,7 @@ function parseGeneratedBundle(text: string, request: ContentRequest) {
   } catch (error) {
     throw new Error("Content provider returned invalid JSON.", { cause: error });
   }
-  const bundle = generatedBundleSchema.parse(parsed);
+  const bundle = generatedBundleSchema.parse(normalizePlatformCaptions(parsed, request));
   const returnedFormats = new Set(bundle.items.map((item) => item.format));
   if (bundle.items.length !== request.formats.length || returnedFormats.size !== request.formats.length ||
     request.formats.some((format) => !returnedFormats.has(format))) {

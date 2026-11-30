@@ -307,6 +307,44 @@ test("Groq retries a carousel missing slides and requests the exact carousel sch
   }
 });
 
+test("Groq normalizes string and string-array platform captions in requested order", async () => {
+  const provider = new GroqContentProvider("gsk-test", "openai/gpt-oss-120b");
+  const platforms = ["Instagram", "Facebook", "LinkedIn", "Pinterest", "YouTube"];
+  const multiPlatformRequest: ContentRequest = { ...request, platforms };
+  const malformedAsset = {
+    ...validAsset,
+    platformCaptions: [
+      validAsset.platformCaptions[0],
+      "A Facebook version of the campaign caption.",
+      "A LinkedIn version of the campaign caption.",
+      "A Pinterest version of the campaign caption.",
+      ["A YouTube opening line.", "A YouTube description."],
+    ],
+  };
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return new Response(JSON.stringify({
+      choices: [{ message: { content: JSON.stringify({ items: [malformedAsset] }) } }],
+    }), { status: 200 });
+  };
+
+  try {
+    const generated = await provider.generate(multiPlatformRequest);
+    assert.equal(calls, 1);
+    assert.deepEqual(generated[0]?.platformCaptions.map((entry) => entry.platform), platforms);
+    assert.deepEqual(generated[0]?.platformCaptions.slice(1).map((entry) => entry.caption), [
+      "A Facebook version of the campaign caption.",
+      "A LinkedIn version of the campaign caption.",
+      "A Pinterest version of the campaign caption.",
+      "A YouTube opening line.\nA YouTube description.",
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("Groq uses the supported default model and reports unavailable model IDs clearly", async () => {
   const defaultProvider = selectContentProvider({ groqApiKey: "gsk-test" });
   assert.ok(defaultProvider instanceof GroqContentProvider);
