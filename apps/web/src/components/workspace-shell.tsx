@@ -13,7 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { appNavigation, appNavItems, workspaceNavigation } from "@/config/navigation";
-import { ApiError, apiConnectionEvent, apiRequest, postsUpdatedEvent } from "@/lib/api";
+import { ApiError, apiConnectionEvent, apiRequest, authSessionExpiredEvent, postsUpdatedEvent } from "@/lib/api";
 import {
   applyThemeSettings,
   defaultThemeSettings,
@@ -93,10 +93,26 @@ export function WorkspaceShell({
   const [connectionOffline, setConnectionOffline] = useState(false);
   const theme = useSyncExternalStore(subscribeToTheme, getThemeSnapshot, getServerThemeSnapshot);
   const verifiedProfileWorkspaceId = useRef("");
+  const redirectingAfterSessionExpiry = useRef(false);
   const navigationRef = useRef<HTMLElement>(null);
   const navigationThumbRef = useRef<HTMLDivElement>(null);
   const navigationDragStart = useRef<{ pointerY: number; scrollTop: number } | null>(null);
   const [navigationMetrics, setNavigationMetrics] = useState({ scrollTop: 0, scrollHeight: 0, clientHeight: 0 });
+
+  useEffect(() => {
+    const handleSessionExpired = () => {
+      if (redirectingAfterSessionExpiry.current) return;
+      redirectingAfterSessionExpiry.current = true;
+      window.localStorage.removeItem("united-technologies.workspaceId");
+      window.localStorage.removeItem("united-technologies.brandId");
+      setUser(null);
+      setWorkspaces([]);
+      setActiveWorkspaceId("");
+      router.replace("/login");
+    };
+    window.addEventListener(authSessionExpiredEvent, handleSessionExpired);
+    return () => window.removeEventListener(authSessionExpiredEvent, handleSessionExpired);
+  }, [router]);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {

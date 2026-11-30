@@ -5,6 +5,7 @@ import { brand } from "@/config/brand";
 export const apiBaseUrl = "";
 export const postsUpdatedEvent = "united-technologies-posts-updated";
 export const apiConnectionEvent = "united-technologies-api-connection";
+export const authSessionExpiredEvent = "united-technologies-auth-session-expired";
 
 const requestTimeoutMs = 120_000;
 const maxReadRetries = 2;
@@ -23,7 +24,9 @@ type ApiRequestOptions = {
   timeoutMs?: number;
 };
 
-let refreshRequest: Promise<boolean> | null = null;
+type SessionRefreshResult = { status: number; error?: string };
+
+let refreshRequest: Promise<SessionRefreshResult> | null = null;
 
 function reportConnection(online: boolean) {
   if (typeof window !== "undefined") {
@@ -31,19 +34,30 @@ function reportConnection(online: boolean) {
   }
 }
 
+async function performSessionRefresh(): Promise<SessionRefreshResult> {
+  const response = await fetch("/api/auth/refresh", {
+    method: "POST",
+    credentials: "include",
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (response.ok) return { status: response.status };
+  const body = await response.json().catch(() => null) as { error?: string; message?: string } | null;
+  return { status: response.status, error: body?.error ?? body?.message };
+}
+
 function refreshSession() {
-  if (!refreshRequest) {
-    refreshRequest = fetch("/api/auth/refresh", {
-      method: "POST",
-      credentials: "include",
-      signal: AbortSignal.timeout(15_000),
-    })
-      .then((response) => response.ok)
-      .finally(() => {
-        refreshRequest = null;
-      });
-  }
-  return refreshRequest;
+  if (refreshRequest) return refreshRequest;
+  const request = typeof navigator !== "undefined" && navigator.locks
+    ? navigator.locks.request<Promise<SessionRefreshResult>>(
+      "united-technologies-auth-refresh",
+      performSessionRefresh,
+    ).then((result) => result)
+    : performSessionRefresh();
+  const pendingRequest = request.finally(() => {
+    refreshRequest = null;
+  });
+  refreshRequest = pendingRequest;
+  return pendingRequest;
 }
 
 function retryDelay(response: Response | undefined, attempt: number) {
@@ -78,6 +92,7 @@ export async function apiRequest<T>(
   const method = (init.method ?? "GET").toUpperCase();
   const canRetry = method === "GET" || method === "HEAD";
   let response: Response | undefined;
+  let refreshError: ApiError | undefined;
   let timedOut = false;
   let networkError: unknown;
   const timeoutMs = isBlobBody ? 5 * 60_000 : options.timeoutMs ?? requestTimeoutMs;
@@ -100,12 +115,27 @@ export async function apiRequest<T>(
       });
       response = await fetch(request);
       if (response.status === 401 && path.startsWith("/api/") && !path.startsWith("/api/auth/")) {
-        if (await refreshSession()) response = await fetch(new Request(new URL(path, window.location.origin), {
-          ...init,
-          credentials: "include",
-          headers: requestHeaders,
-          signal,
-        }));
+        const refreshResult = await refreshSession();
+        if (refreshResult.status >= 200 && refreshResult.status < 300) {
+          response = await fetch(new Request(new URL(path, window.location.origin), {
+            ...init,
+            credentials: "include",
+            headers: requestHeaders,
+            signal,
+          }));
+          if (response.status === 401) window.dispatchEvent(new Event(authSessionExpiredEvent));
+        } else {
+          const expired = refreshResult.status === 401;
+          if (expired) window.dispatchEvent(new Event(authSessionExpiredEvent));
+          reportConnection(true);
+          refreshError = new ApiError(
+            expired
+              ? "Your session has expired. Please sign in again."
+              : refreshResult.error ?? `Could not refresh your session (HTTP ${refreshResult.status}). Try again.`,
+            refreshResult.status,
+          );
+          break;
+        }
       }
       if (canRetry && [408, 429, 502, 503, 504].includes(response.status) && attempt < maxReadRetries) {
         const delay = retryDelay(response, attempt);
@@ -130,6 +160,7 @@ export async function apiRequest<T>(
     }
   }
 
+  if (refreshError) throw refreshError;
   if (!response) {
     reportConnection(false);
     throw new Error(networkError instanceof Error
