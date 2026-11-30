@@ -34,6 +34,7 @@ export function createRecommendationSuggestions(input: {
   goals: unknown;
   analyticsAvailable: boolean;
   seasonalMoments?: Array<{ id: string; name: string; date: string; region: string[]; source: string }>;
+  competitorInsights?: Array<{ name: string; observedAt: Date; opportunities: string[] }>;
 }) {
   const thirtyDaysAgo = new Date(input.now.getTime() - 30 * 24 * 60 * 60 * 1000);
   const latestPostDate = input.posts
@@ -111,6 +112,22 @@ export function createRecommendationSuggestions(input: {
       metadata: { limitedData: !input.analyticsAvailable },
     });
   }
+  const competitorSignal = input.competitorInsights?.find((item) => item.opportunities.length > 0);
+  const competitorOpportunity = competitorSignal?.opportunities[0];
+  if (competitorSignal && competitorOpportunity) {
+    const observedDate = competitorSignal.observedAt.toISOString().slice(0, 10);
+    const campaignGoal = `Use this saved competitor-analysis opportunity as a hypothesis, not a proven audience need: ${competitorOpportunity}. Create a distinct campaign for our confirmed products and audience; do not copy ${competitorSignal.name}.`;
+    suggestions.push({
+      key: "competitor-opportunity",
+      fingerprint: `${competitorSignal.name}-${observedDate}-${stableFingerprint(competitorOpportunity)}`,
+      title: `Test a distinct angle on ${competitorOpportunity}`,
+      explanation: `The saved public analysis of ${competitorSignal.name} identified this opportunity on ${observedDate}. Treat it as a hypothesis and test an original angle with your audience.`,
+      actionLabel: "Build a campaign",
+      actionHref: `/dashboard/campaigns?goal=${encodeURIComponent(campaignGoal)}&name=${encodeURIComponent("Competitor-informed campaign")}`,
+      kind: "competitor",
+      metadata: { competitorName: competitorSignal.name, observedAt: observedDate, evidenceLimited: true },
+    });
+  }
   for (const moment of input.seasonalMoments ?? []) {
     suggestions.push({
       key: `seasonal-${moment.id}`,
@@ -129,7 +146,7 @@ export function createRecommendationSuggestions(input: {
 export async function refreshMarketingRecommendations(workspaceId: string, brandId: string) {
   const now = new Date();
   const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-  const [brand, posts, generated, analytics] = await Promise.all([
+  const [brand, posts, generated, analytics, competitorRecords] = await Promise.all([
     prisma.brand.findFirst({
       where: { id: brandId, workspaceId },
       select: { id: true, profile: { select: { goals: true, preferredPlatforms: true, country: true } } },
@@ -148,9 +165,31 @@ export async function refreshMarketingRecommendations(workspaceId: string, brand
     prisma.analyticsSnapshot.count({
       where: { workspaceId, post: { brandId } },
     }),
+    prisma.competitor.findMany({
+      where: { workspaceId, brandId },
+      orderBy: { updatedAt: "desc" },
+      take: 12,
+      select: {
+        name: true,
+        snapshots: {
+          orderBy: { observedAt: "desc" },
+          take: 4,
+          select: { observedAt: true, analysisJson: true },
+        },
+      },
+    }),
   ]);
   if (!brand) throw new Error("The requested brand does not belong to this workspace.");
 
+  const competitorInsights = competitorRecords.flatMap((competitor) => {
+    const snapshot = competitor.snapshots.find((item) => isJsonRecord(item.analysisJson));
+    if (!snapshot || !isJsonRecord(snapshot.analysisJson)) return [];
+    const values: unknown = snapshot.analysisJson.opportunities;
+    const opportunities = Array.isArray(values)
+      ? values.flatMap((value) => isJsonRecord(value) && typeof value.title === "string" ? [value.title] : []).slice(0, 3)
+      : [];
+    return opportunities.length ? [{ name: competitor.name, observedAt: snapshot.observedAt, opportunities }] : [];
+  });
   const suggestions = createRecommendationSuggestions({
     now,
     posts,
@@ -158,6 +197,7 @@ export async function refreshMarketingRecommendations(workspaceId: string, brand
     goals: brand.profile?.goals,
     analyticsAvailable: analytics > 0,
     seasonalMoments: getUpcomingSeasonalMoments(now, brand.profile?.country ?? null),
+    competitorInsights,
   });
 
   for (const suggestion of suggestions) {
@@ -268,18 +308,18 @@ export async function getMarketingIntelligence(workspaceId: string, brandId: str
     !analytics ? "Connect available platform analytics to measure results" : null,
   ].filter((item): item is string => Boolean(item));
   const healthSignalDetails = [
-    { key: "industry", label: "Industry defined", active: Boolean(profile?.industry) },
-    { key: "audience", label: "Target audience defined", active: Boolean(profile?.audience) },
-    { key: "offer", label: "Products or offers added", active: Boolean(profile?.products || profile?.offers) },
-    { key: "goals", label: "Marketing goals set", active: goals.length > 0 },
-    { key: "platforms", label: "Preferred platforms selected", active: platforms.length > 0 },
-    { key: "publishing", label: "At least four recent posts", active: recentPosts >= 4 },
-    { key: "campaigns", label: "Campaign plan created", active: plans.length > 0 },
-    { key: "analytics", label: "Platform analytics available", active: analytics > 0 },
-  ];
+    { key: "industry", label: "Industry in Brand Profile", active: Boolean(profile?.industry), evidence: profile?.industry || "Add an industry to Brand Profile." },
+    { key: "audience", label: "Target audience in Brand Profile", active: Boolean(profile?.audience), evidence: profile?.audience ? "Audience details are saved." : "Add a target audience to Brand Profile." },
+    { key: "offer", label: "Products or offers in Brand Profile", active: Boolean(profile?.products || profile?.offers), evidence: profile?.products || profile?.offers ? "Product, service, or offer details are saved." : "Add confirmed products, services, or offers." },
+    { key: "goals", label: "Marketing goals in Brand Profile", active: goals.length > 0, evidence: goals.length ? `${goals.length} saved goal${goals.length === 1 ? "" : "s"}.` : "Add at least one marketing goal." },
+    { key: "platforms", label: "Preferred platforms in Brand Profile", active: platforms.length > 0, evidence: platforms.length ? `Selected: ${platforms.join(", ")}.` : "Choose preferred platforms." },
+    { key: "publishing", label: "Four or more recent posts", active: recentPosts >= 4, evidence: `${recentPosts} published, scheduled, or processing posts created in the last 30 days.` },
+    { key: "campaigns", label: "A non-archived campaign plan exists", active: plans.length > 0, evidence: plans.length ? "A saved campaign plan is available." : "Create and save a campaign plan." },
+    { key: "analytics", label: "Recent analytics snapshots exist", active: analytics > 0, evidence: analytics ? `${analytics} analytics snapshot${analytics === 1 ? "" : "s"} in the last 30 days.` : "No analytics snapshots were recorded in the last 30 days." },
+  ].map((signal) => ({ ...signal, points: 12.5 }));
   const healthSignals = healthSignalDetails.map((signal) => signal.active);
-  const healthScore = Math.round(healthSignals.filter(Boolean).length / healthSignals.length * 100);
-  const healthLabel = healthScore >= 75 ? "Strong foundation" : healthScore >= 45 ? "Building momentum" : "Needs attention";
+  const healthScore = healthSignals.filter(Boolean).length * 12.5;
+  const healthLabel = healthScore >= 75 ? "Ready to act" : healthScore >= 45 ? "In progress" : "Needs setup";
   const strategy = [
     goals.length ? `Primary goals: ${goals.join(", ")}.` : "Set a measurable marketing goal in Brand Profile.",
     profile?.audience ? `Audience focus: ${profile.audience}.` : "Audience is not defined yet.",

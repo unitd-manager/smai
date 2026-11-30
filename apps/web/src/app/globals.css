@@ -1286,7 +1286,7 @@ html[data-app-theme="dark"] .analytics-empty-chart { border-color: var(--navy-60
 .design-document-preview { display: grid; gap: 9px; padding: 12px; }
 .design-document-page { position: relative; width: 100%; max-height: 500px; margin: 0 auto; overflow: hidden; border: 1px solid var(--ivory-300); border-radius: 8px; background: #ffffff; box-shadow: 0 6px 20px rgb(21 52 91 / 10%); }
 .design-document-page > img { display: block; width: 100%; height: 100%; object-fit: contain; }
-.design-document-page-count { position: absolute; right: 9px; bottom: 9px; border-radius: 999px; padding: 5px 8px; background: rgb(16 28 46 / 82%); color: #ffffff; font-size: 11px; font-weight: 700; }
+.design-document-page-count { position: absolute; right: 12px; bottom: 10px; padding: 0; background: transparent; color: #ffffff; font-size: 12px; line-height: 1; font-weight: 750; text-shadow: 0 1px 3px rgb(0 0 0 / 75%); font-variant-numeric: tabular-nums; }
 .design-document-page-list { display: flex; gap: 7px; overflow-x: auto; padding: 2px 1px 5px; }
 .design-document-page-list button { position: relative; width: 62px; height: 62px; flex: 0 0 auto; overflow: hidden; border: 2px solid var(--ivory-300); border-radius: 6px; padding: 0; background: #fff; cursor: pointer; }
 .design-document-page-list button[aria-pressed="true"] { border-color: var(--accent-600); box-shadow: 0 0 0 2px var(--accent-100); }
@@ -2372,8 +2372,8 @@ html[data-app-theme="dark"] .country-picker-options p { color: var(--navy-200); 
 .campaign-segment-list article > span { float: right; color: var(--accent-700); font-size: 11px; text-transform: capitalize; }
 .campaign-segment-list p, .campaign-segment-list small { display: block; margin: 5px 0; color: var(--navy-600); font-size: 12px; line-height: 1.5; }
 .campaign-strategy-edit-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.campaign-strategy-edit-grid label { display: grid; gap: 6px; color: var(--navy-700); font-size: 12px; font-weight: 700; }
-.campaign-strategy-edit-grid input, .campaign-strategy-edit-grid textarea { width: 100%; min-width: 0; border: 1px solid var(--ivory-300); border-radius: 7px; padding: 9px 10px; background: var(--ivory-50); color: var(--navy-800); font: inherit; font-weight: 400; }
+.campaign-strategy-edit-grid label { display: grid; align-content: start; gap: 7px; color: var(--foreground); font-size: 12px; font-weight: 650; line-height: 1.35; }
+.campaign-strategy-edit-grid input, .campaign-strategy-edit-grid textarea { width: 100%; min-width: 0; border: 1px solid var(--ivory-300); border-radius: 7px; padding: 9px 10px; background: var(--ivory-50); color: var(--foreground); font: inherit; font-size: 13px; line-height: 1.5; font-weight: 400; }
 .campaign-hook-list { display: grid; gap: 5px; margin: 14px 0; }
 .campaign-hook-list > p { margin: 0; border-left: 2px solid var(--accent-500); padding: 5px 10px; color: var(--navy-600); font-size: 13px; }
 .campaign-pillars > article { padding: 12px; }
@@ -12294,6 +12294,76 @@ html[data-theme-preset] body .app-shell .calendar-page .calendar-day-detail-acti
   html[data-theme-preset] body .app-shell .calendar-page .calendar-board-day { min-width: 0; }
   html[data-theme-preset] body .app-shell .calendar-page .calendar-day { min-height: 112px; padding: 6px; }
 }
+html[data-theme-mode="light"] body .app-shell .calendar-page {
+  --studio-panel: var(--workspace-surface);
+  --studio-panel-raised: var(--workspace-surface-soft);
+  --studio-line: var(--workspace-border);
+  --studio-text: var(--workspace-text);
+  --studio-muted: var(--workspace-muted);
+  color: var(--workspace-text);
+}
+html[data-theme-mode="light"] body .app-shell .calendar-page .calendar-board .calendar-weekday {
+  border-bottom-color: var(--workspace-border);
+  background: var(--workspace-surface-soft);
+  color: var(--workspace-muted) !important;
+}
+html[data-theme-mode="light"] body .app-shell .calendar-page .calendar-day {
+  min-height: 132px;
+  padding: 12px;
+  background: var(--workspace-surface);
+}
+html[data-theme-mode="light"] body .app-shell .calendar-page .calendar-day-outside {
+  background: var(--workspace-surface-soft);
+  color: var(--workspace-muted);
+}
+html[data-theme-mode="light"] body .app-shell .calendar-page .calendar-day-heading {
+  min-height: 32px;
+  align-items: center;
+  color: var(--workspace-text);
+}
+html[data-theme-mode="light"] body .app-shell .calendar-page .calendar-day-heading .calendar-day-date {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+  font-size: 12px;
+}
+html[data-theme-mode="light"] body .app-shell .calendar-page .calendar-day-events {
+  gap: 8px;
+  margin-top: 8px;
+}
+html[data-theme-mode="light"] body .app-shell .calendar-page .calendar-event {
+  gap: 6px;
+  border-color: var(--workspace-border);
+  border-radius: 8px;
+  padding: 8px;
+  background: var(--workspace-surface);
+  color: var(--workspace-text);
+}
+html[data-theme-mode="light"] body .app-shell .calendar-page .calendar-event-published {
+  background: color-mix(in srgb, var(--success) 6%, var(--workspace-surface));
+}
+html[data-theme-mode="light"] body .app-shell .calendar-page .calendar-event :is(.calendar-event-time, .calendar-event-status, small) {
+  color: var(--workspace-muted);
+  font-size: 11px;
+}
+html[data-theme-mode="light"] body .app-shell .calendar-page .calendar-event strong {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--workspace-text);
+  font-size: 12px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+@media (max-width: 620px) {
+  html[data-theme-mode="light"] body .app-shell .calendar-page .calendar-day {
+    min-height: 112px;
+    padding: 8px;
+  }
+}
 @media (max-width: 850px) {
   html[data-theme-preset] body .app-shell .marketing-brain-page .brain-recommendations-grid { grid-template-columns: minmax(0, 1fr); }
   html[data-theme-preset] body .app-shell .marketing-brain-page .brain-recommendations-grid > .brain-recommendation-card,
@@ -12404,7 +12474,16 @@ html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .campai
 html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .campaign-history-card h3,
 html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .campaign-draft-copy h3 { color: var(--foreground); }
 html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .campaign-draft-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 14px; }
-html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .campaign-draft-card { align-content: start; gap: 10px; padding: 14px; }
+html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .campaign-draft-card { height: 470px; grid-template-rows: auto auto 270px minmax(52px, auto) minmax(36px, auto); align-content: start; gap: 8px; padding: 14px; overflow: hidden; }
+html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .campaign-draft-card > header { min-height: 24px; }
+html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .campaign-draft-card > small { min-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .campaign-draft-visual { height: 270px; }
+html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .campaign-draft-visual .design-document-preview { height: 100%; padding: 0; }
+html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .campaign-draft-visual .design-document-page-trigger { height: 100%; }
+html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .campaign-draft-visual .design-document-page { height: 100%; max-height: none; }
+html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .campaign-draft-copy { min-height: 52px; max-height: 52px; overflow: hidden; }
+html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .campaign-draft-copy h3 { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .campaign-draft-details { min-height: 36px; max-height: 84px; overflow: auto; }
 html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .campaign-history-card { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 16px; }
 html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .campaign-history-actions { align-items: center; }
 html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .campaign-results,
@@ -14376,3 +14455,199 @@ html[data-theme-preset] body .app-shell .marketing-brain-page .brain-health-deta
 html[data-theme-preset] body .app-shell .marketing-brain-page .brain-health-details li > span { color: var(--accent-500); font-weight: 800; }
 html[data-theme-preset] body .app-shell .marketing-brain-page .brain-health-details li strong { color: var(--studio-muted); font-size: 10px; font-weight: 550; }
 html[data-theme-preset] body .app-shell .marketing-brain-page .brain-health-details p { margin: 8px 0 0; color: var(--studio-muted); font-size: 10px; line-height: 1.5; }
+
+/* Content Library: expose every configured country and keep saved-content cards uniform. */
+html[data-theme-preset] body .app-shell .dashboard-content.library-page .library-country-browser {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  border: 1px solid var(--studio-line);
+  border-radius: 12px;
+  padding: 16px;
+  background: var(--studio-panel-raised);
+}
+html[data-theme-preset] body .app-shell .dashboard-content.library-page .library-country-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.library-page .library-country-heading h2 {
+  margin: 0;
+  color: var(--foreground);
+  font-size: 16px;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.library-page .library-country-heading p {
+  margin: 4px 0 0;
+  color: var(--studio-muted);
+  font-size: 12px;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.library-page .library-country-reset {
+  border: 0;
+  padding: 6px 0;
+  background: transparent;
+  color: var(--accent-700);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 550;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.library-page .library-country-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 10px;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.library-page .library-country-card {
+  display: grid;
+  min-width: 0;
+  min-height: 92px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  align-content: center;
+  align-items: baseline;
+  gap: 6px 12px;
+  border: 1px solid var(--studio-line);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: var(--studio-panel);
+  color: var(--foreground);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color .16s ease, background-color .16s ease;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.library-page .library-country-card:hover,
+html[data-theme-preset] body .app-shell .dashboard-content.library-page .library-country-card.is-selected {
+  border-color: var(--accent-600);
+  background: color-mix(in srgb, var(--accent-500) 8%, var(--studio-panel));
+}
+html[data-theme-preset] body .app-shell .dashboard-content.library-page .library-country-card > span {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.library-page .library-country-card > strong {
+  color: var(--accent-700);
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.library-page .library-country-card > small {
+  grid-column: 1 / -1;
+  color: var(--studio-muted);
+  font-size: 11px;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.library-page .library-card-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.library-page .library-card-grid .library-item {
+  height: 420px;
+  grid-template-rows: minmax(0, 1fr) auto;
+  overflow: hidden;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.library-page .library-item-copy {
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.library-page .content-detail > p {
+  white-space: pre-wrap;
+}
+html[data-theme-mode="light"] body .app-shell .dashboard-content.library-page .library-country-browser {
+  border-color: var(--workspace-border);
+  background: var(--workspace-surface);
+}
+html[data-theme-mode="light"] body .app-shell .dashboard-content.library-page .library-country-card {
+  border-color: var(--workspace-border);
+  background: var(--workspace-surface-soft);
+  color: var(--workspace-text);
+}
+html[data-theme-mode="light"] body .app-shell .dashboard-content.library-page .library-country-card:hover,
+html[data-theme-mode="light"] body .app-shell .dashboard-content.library-page .library-country-card.is-selected {
+  border-color: var(--accent-600);
+  background: var(--workspace-surface);
+}
+@media (max-width: 1000px) {
+  html[data-theme-preset] body .app-shell .dashboard-content.library-page .library-card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  html[data-theme-preset] body .app-shell .dashboard-content.library-page .library-country-heading { align-items: flex-start; flex-direction: column; }
+  html[data-theme-preset] body .app-shell .dashboard-content.library-page .library-country-grid,
+  html[data-theme-preset] body .app-shell .dashboard-content.library-page .library-card-grid { grid-template-columns: minmax(0, 1fr); }
+  html[data-theme-preset] body .app-shell .dashboard-content.library-page .library-card-grid .library-item { height: 400px; }
+}
+
+/* Keep Autopilot's selected mode light in light appearance and make batch progress scannable. */
+html[data-theme-mode="light"] body .app-shell .dashboard-content.instagram-autopilot-page .instagram-autopilot-source-options > label:has(input:checked) {
+  border-color: var(--accent-600);
+  background: var(--workspace-surface);
+  color: var(--workspace-text);
+}
+html[data-theme-mode="light"] body .app-shell .dashboard-content.instagram-autopilot-page .instagram-autopilot-source-options input { accent-color: var(--accent-600); }
+html[data-theme-preset] body .app-shell .dashboard-content.instagram-autopilot-page .instagram-autopilot-progress {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin-top: 12px;
+  border-top: 1px solid var(--studio-line);
+  padding-top: 12px;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.instagram-autopilot-page .instagram-autopilot-progress-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--studio-muted);
+  font-size: 12px;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.instagram-autopilot-page .instagram-autopilot-progress-heading strong {
+  color: var(--foreground);
+  font-variant-numeric: tabular-nums;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.instagram-autopilot-page .instagram-autopilot-progress ol {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  max-height: 220px;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.instagram-autopilot-page .instagram-autopilot-progress li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  border: 1px solid var(--studio-line);
+  border-radius: 8px;
+  padding: 7px 9px;
+  background: var(--studio-panel);
+  color: var(--foreground);
+  font-size: 11px;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.instagram-autopilot-page .instagram-autopilot-progress li > span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.instagram-autopilot-page .instagram-autopilot-progress li small,
+html[data-theme-preset] body .app-shell .dashboard-content.instagram-autopilot-page .instagram-autopilot-progress li strong {
+  overflow: hidden;
+  color: var(--studio-muted);
+  font-size: 10px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.instagram-autopilot-page .instagram-autopilot-progress li.is-generating > strong,
+html[data-theme-preset] body .app-shell .dashboard-content.instagram-autopilot-page .instagram-autopilot-progress li.is-ready > strong { color: var(--accent-700); }
+@media (max-width: 640px) {
+  html[data-theme-preset] body .app-shell .dashboard-content.instagram-autopilot-page .instagram-autopilot-progress ol { grid-template-columns: minmax(0, 1fr); }
+}

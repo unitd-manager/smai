@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { platformSpecs } from "@united-technologies/shared/platform-specs";
 import type { DesignDocument } from "@united-technologies/shared/design-document";
 import { apiRequest } from "@/lib/api";
@@ -22,7 +22,7 @@ const campaignObjectives = [
   "Re-engagement",
   "Upselling & Cross-selling",
   "Referral Generation",
-  "Seasonal and Local Moments",
+  "Seasonal/Promotional Campaign",
 ] as const;
 const campaignFormats = [
   "post",
@@ -170,6 +170,24 @@ type PublisherCapabilities = {
   facebookLivePublishingIntegrated: boolean;
   otherSelectedPlatformsAreDraftOnly: string[];
 };
+type CampaignRunInput = {
+  name: string;
+  objective: (typeof campaignObjectives)[number];
+  goal: string;
+  audience: string;
+  primaryKpi: string;
+  primaryTarget: string;
+  budget: string;
+  formats: CampaignFormat[];
+  platforms: string[];
+  startDate: string;
+  durationDays: number;
+};
+type CampaignGenerationContext = CampaignRunInput & {
+  campaignId: string;
+  strategy: CampaignStrategy;
+  publisherCapabilities: PublisherCapabilities;
+};
 
 const defaultKpi: Record<string, string> = {
   "Brand Awareness": "Reach",
@@ -272,6 +290,18 @@ function dateInputValue(value: string) {
 }
 
 function campaignErrorSummary(message: string) {
+  if (/groq.{0,80}(?:429|rate limit|quota)|(?:429|rate limit|quota).{0,80}groq/i.test(message)) {
+    return "Groq is rate-limited or its quota may be exhausted. Check Groq usage and rate limits, wait for the limit to reset, or configure another available AI provider. Any campaign assets already generated are saved.";
+  }
+  if (/cloudflare workers ai.{0,80}(?:429|rate limit|quota)|(?:429|rate limit|quota).{0,80}cloudflare workers ai/i.test(message)) {
+    return "Cloudflare Workers AI is rate-limited or its quota may be exhausted. Check Workers AI usage, wait for the limit to reset, or configure another available AI provider. Any campaign assets already generated are saved.";
+  }
+  if (/HTTP 413|request entity too large|payload too large/i.test(message)) {
+    return "The AI provider rejected the request as too large. Campaign generation now skips redundant workspace history; try again. If this continues, the configured provider may have a lower request limit.";
+  }
+  if (/Cloudflare Workers AI could not be reached/i.test(message)) {
+    return "Cloudflare Workers AI could not be reached, and the fallback did not return a complete strategy. Check provider connectivity or try again.";
+  }
   if (/\b(429|503)\b|high demand|rate limit|temporarily unavailable/i.test(message)) {
     return "The configured AI providers are busy or temporarily unavailable. Try again shortly.";
   }
@@ -292,6 +322,8 @@ function downloadCampaign(campaign: PersistedCampaign) {
 }
 
 export function CampaignsClient() {
+  const automaticRunStarted = useRef(false);
+  const automaticRunRef = useRef<(input: CampaignRunInput) => void>(() => undefined);
   const [name, setName] = useState("");
   const [objective, setObjective] = useState<(typeof campaignObjectives)[number]>("Brand Awareness");
   const [goal, setGoal] = useState("");
@@ -307,6 +339,7 @@ export function CampaignsClient() {
   const [durationDays, setDurationDays] = useState(14);
   const [campaignId, setCampaignId] = useState("");
   const [campaignLifecycle, setCampaignLifecycle] = useState("");
+  const [approvalQueuedCampaignId, setApprovalQueuedCampaignId] = useState("");
   const [publisherCapabilities, setPublisherCapabilities] = useState<PublisherCapabilities | null>(null);
   const [strategy, setStrategy] = useState<CampaignStrategy | null>(null);
   const [tasks, setTasks] = useState<CampaignTask[]>([]);
@@ -339,17 +372,52 @@ export function CampaignsClient() {
         setConfigurationError(requestError instanceof Error ? requestError.message : "Could not check AI provider configuration.");
       })
       .finally(() => setConfigurationLoaded(true));
-    apiRequest<{ brand: { profile?: { country?: string; industry?: string } | null } }>("/api/brand-profile")
+    apiRequest<{ brand: { name: string; profile?: { country?: string | null; industry?: string | null; audience?: string | null; goals?: unknown; preferredPlatforms?: unknown } | null } }>("/api/brand-profile")
       .then(({ brand }) => {
-        const market = { country: brand.profile?.country ?? "", industry: brand.profile?.industry ?? "" };
+        const profile = brand.profile;
+        const market = { country: profile?.country ?? "", industry: profile?.industry ?? "" };
         setBrandMarket(market);
         const params = new URLSearchParams(window.location.search);
-        if (!params.has("goal")) {
-          const nextMoment = upcomingCampaignMoments(market.country, market.industry)[0];
-          if (nextMoment) applyCampaignMoment(nextMoment);
+        const savedGoals = Array.isArray(profile?.goals)
+          ? profile.goals.filter((value): value is string => typeof value === "string" && value.trim().length > 0)
+          : [];
+        const supportedPlatforms = new Map(platforms.map((platform) => [platform.toLocaleLowerCase(), platform]));
+        const preferredPublishingPlatforms = Array.isArray(profile?.preferredPlatforms)
+          ? profile.preferredPlatforms
+            .filter((value): value is string => typeof value === "string")
+            .map((value) => supportedPlatforms.get(value.toLocaleLowerCase()))
+            .filter((value): value is string => value === "Instagram" || value === "Facebook")
+          : [];
+        const audience = profile?.audience?.trim() ?? "";
+        const industry = profile?.industry?.trim() || "your industry";
+        const goal = params.get("goal")?.trim() || savedGoals[0] ||
+          `Build awareness of ${brand.name}'s confirmed ${industry} services with useful, human content for ${audience || "the audience saved in Brand Profile"}. Use only verified brand details and the latest Marketing Brain and competitor guidance.`;
+        const automaticInput: CampaignRunInput = {
+          name: params.get("name")?.trim() || `${brand.name} campaign`,
+          objective: "Brand Awareness",
+          goal,
+          audience,
+          primaryKpi: "Reach",
+          primaryTarget: "Compare reach with the previous 14-day period",
+          budget: "",
+          formats: ["post", "carousel"],
+          platforms: [...new Set(preferredPublishingPlatforms)].length
+            ? [...new Set(preferredPublishingPlatforms)]
+            : ["Instagram"],
+          startDate: localDateOffset(1),
+          durationDays: 14,
+        };
+        if (!automaticRunStarted.current) {
+          automaticRunStarted.current = true;
+          automaticRunRef.current(automaticInput);
         }
       })
-      .catch(() => setBrandMarket({ country: "", industry: "" }));
+      .catch((requestError: unknown) => {
+        setBrandMarket({ country: "", industry: "" });
+        setError(requestError instanceof Error
+          ? `Automatic campaign could not start because Brand Profile could not be loaded: ${requestError.message}`
+          : "Automatic campaign could not start because Brand Profile could not be loaded.");
+      });
     apiRequest<{ campaigns: PersistedCampaign[] }>("/api/campaigns")
       .then(({ campaigns }) => {
         setCampaignHistory(campaigns);
@@ -362,14 +430,6 @@ export function CampaignsClient() {
         setTeamError("");
       })
       .catch((requestError: unknown) => setTeamError(requestError instanceof Error ? requestError.message : "Could not load workspace team members."));
-    const timer = window.setTimeout(() => {
-      const params = new URLSearchParams(window.location.search);
-      const goalFromUrl = params.get("goal");
-      const nameFromUrl = params.get("name");
-      if (goalFromUrl) setGoal(goalFromUrl);
-      if (nameFromUrl) setName(nameFromUrl);
-    }, 0);
-    return () => window.clearTimeout(timer);
   }, []);
 
   function toggle<T extends string>(value: T, values: T[], setValues: (next: T[]) => void) {
@@ -398,20 +458,45 @@ export function CampaignsClient() {
     }
   }
 
-  async function createCampaign(event?: FormEvent<HTMLFormElement>) {
+  async function createCampaign(event?: FormEvent<HTMLFormElement>, automaticInput?: CampaignRunInput) {
     event?.preventDefault();
     setError("");
     setNotice("");
-    if (!startDate || startDate < localDateOffset(1)) {
+    const input: CampaignRunInput = automaticInput ?? {
+      name,
+      objective,
+      goal,
+      audience,
+      primaryKpi,
+      primaryTarget,
+      budget,
+      formats,
+      platforms: selectedPlatforms,
+      startDate,
+      durationDays,
+    };
+    if (!input.startDate || input.startDate < localDateOffset(1)) {
       setError("Choose a start date beginning tomorrow or later.");
       return;
     }
-    if (!goal.trim() || !primaryTarget.trim() || formats.length === 0 || selectedPlatforms.length === 0) {
+    if (!input.goal.trim() || !input.primaryTarget.trim() || input.formats.length === 0 || input.platforms.length === 0) {
       setError("Add a campaign brief, measurable KPI target, at least one format, and at least one platform.");
       return;
     }
+    setName(input.name);
+    setObjective(input.objective);
+    setGoal(input.goal);
+    setAudience(input.audience);
+    setPrimaryKpi(input.primaryKpi);
+    setPrimaryTarget(input.primaryTarget);
+    setBudget(input.budget);
+    setFormats(input.formats);
+    setSelectedPlatforms(input.platforms);
+    setStartDate(input.startDate);
+    setDurationDays(input.durationDays);
     setCampaignId("");
     setCampaignLifecycle("");
+    setApprovalQueuedCampaignId("");
     setPublisherCapabilities(null);
     setCreating(true);
     setGenerated(null);
@@ -422,23 +507,23 @@ export function CampaignsClient() {
     setGenerationProgress(0);
     setShowAllDays(false);
     try {
-      const { start, end } = createDateRange(startDate, durationDays);
+      const { start, end } = createDateRange(input.startDate, input.durationDays);
       const result = await apiRequest<{ campaign: PersistedCampaign; publisherCapabilities: PublisherCapabilities }>("/api/campaigns", {
         method: "POST",
         body: JSON.stringify({
-          name: name.trim(),
-          objective,
-          goal: goal.trim(),
-          audience: audience.trim(),
+          name: input.name.trim(),
+          objective: input.objective,
+          goal: input.goal.trim(),
+          audience: input.audience.trim(),
           startsAt: start.toISOString(),
           endsAt: end.toISOString(),
-          durationDays,
-          platforms: selectedPlatforms,
-          formats,
-          primaryKpi: { metric: primaryKpi, target: primaryTarget.trim() },
-          budget: budget.trim(),
+          durationDays: input.durationDays,
+          platforms: input.platforms,
+          formats: input.formats,
+          primaryKpi: { metric: input.primaryKpi, target: input.primaryTarget.trim() },
+          budget: input.budget.trim(),
         }),
-      });
+      }, { timeoutMs: 5 * 60_000 });
       setCampaignId(result.campaign.id);
       setPublisherCapabilities(result.publisherCapabilities);
       setCampaignLifecycle(result.campaign.campaign.lifecycle);
@@ -446,14 +531,21 @@ export function CampaignsClient() {
       setTasks(result.campaign.campaign.tasks);
       setReadiness(result.campaign.readiness);
       setSavedPlan({ id: result.campaign.id, name: result.campaign.name });
-      setNotice("Strategy saved. Review or edit it below before generating campaign assets.");
-      await refreshHistory();
+      setNotice("Strategy saved. Generating the full campaign and preparing scheduled drafts for approval.");
+      await generateCampaignAssets({
+        ...input,
+        campaignId: result.campaign.id,
+        strategy: result.campaign.campaign.strategy,
+        publisherCapabilities: result.publisherCapabilities,
+      });
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : "Could not generate the campaign strategy.");
+      setError(requestError instanceof Error ? requestError.message : "Could not run the campaign.");
     } finally {
       setCreating(false);
     }
   }
+
+  automaticRunRef.current = (input) => { void createCampaign(undefined, input); };
 
   async function saveStrategy() {
     if (!campaignId || !strategy) return;
@@ -482,8 +574,8 @@ export function CampaignsClient() {
     }
   }
 
-  function campaignItems(items: GeneratedItem[]) {
-    const start = new Date(`${startDate}T09:00:00`);
+  function campaignItems(items: GeneratedItem[], campaignStartDate: string) {
+    const start = new Date(`${campaignStartDate}T09:00:00`);
     return items.map((item, index) => {
       const scheduledAt = new Date(start);
       scheduledAt.setDate(start.getDate() + index);
@@ -496,11 +588,10 @@ export function CampaignsClient() {
     });
   }
 
-  async function persistItems(items: GeneratedItem[], lifecycle: "PRODUCTION" | "REVIEW") {
-    if (!campaignId) throw new Error("Save a campaign strategy before saving campaign assets.");
-    const updated = await apiRequest<ContentPlanResponse>(`/api/campaigns/${campaignId}`, {
+  async function persistItems(context: CampaignGenerationContext, items: GeneratedItem[], lifecycle: "PRODUCTION" | "REVIEW") {
+    const updated = await apiRequest<ContentPlanResponse>(`/api/campaigns/${context.campaignId}`, {
       method: "PATCH",
-      body: JSON.stringify({ items: campaignItems(items), lifecycle }),
+      body: JSON.stringify({ items: campaignItems(items, context.startDate), lifecycle }),
     });
     setCampaignLifecycle(updated.campaign.campaign.lifecycle);
     setReadiness(updated.campaign.readiness);
@@ -508,81 +599,152 @@ export function CampaignsClient() {
     return updated;
   }
 
-  async function generateAssets(resume = false) {
-    if (!campaignId || !strategy) {
-      setError("Generate and review the campaign strategy before creating assets.");
-      return;
+  async function sendCampaignToApprovals(context: CampaignGenerationContext) {
+    if (approvalQueuedCampaignId === context.campaignId) return;
+    try {
+      const currentCampaign = await apiRequest<CampaignDetailResponse>(`/api/campaigns/${encodeURIComponent(context.campaignId)}`);
+      const capabilities = currentCampaign.publisherCapabilities;
+      setPublisherCapabilities(capabilities);
+      const unsupportedPlatforms = context.platforms.filter((platform) => !["Instagram", "Facebook"].includes(platform));
+      if (unsupportedPlatforms.length) {
+        setNotice(`Campaign drafts are saved with proposed dates, but ${unsupportedPlatforms.join(", ")} are not connected to the approval publishing workflow. Select Instagram or Facebook to queue posts for approval.`);
+        return;
+      }
+      const missingConnections = [
+        ...(context.platforms.includes("Instagram") && !capabilities.instagramConnected ? ["Instagram"] : []),
+        ...(context.platforms.includes("Facebook") && !capabilities.facebookConnected ? ["Facebook"] : []),
+      ];
+      if (missingConnections.length) {
+        setNotice(`Campaign drafts are saved with proposed dates, but ${missingConnections.join(" and ")} ${missingConnections.length === 1 ? "is" : "are"} not connected. Connect the account to send posts to approvals.`);
+        return;
+      }
+      const result = await apiRequest<{ created: number }>(`/api/content-plans/${encodeURIComponent(context.campaignId)}/execute`, {
+        method: "POST",
+        body: JSON.stringify({ mode: "approval" }),
+      });
+      setApprovalQueuedCampaignId(context.campaignId);
+      setNotice(`${result.created} campaign posts are scheduled as drafts and waiting in Post Approvals. They will not publish until approved.`);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Campaign drafts were saved, but could not be sent to Post Approvals.");
     }
+  }
+
+  async function generateCampaignAssets(context: CampaignGenerationContext, resume = false, existingItems: GeneratedItem[] = []) {
     setError("");
     setNotice("");
-    setCreating(true);
-    const items = resume ? [...(generated?.items ?? [])] : [];
+    const items = resume ? [...existingItems] : [];
     setGenerationProgress(items.length);
     try {
-      await persistItems(items, "PRODUCTION");
-      for (let dayIndex = items.length; dayIndex < durationDays; dayIndex += 1) {
-        const format = formats[dayIndex % formats.length]!;
-        const sequence = strategy.contentSequence[dayIndex];
+      await persistItems(context, items, "PRODUCTION");
+      for (let dayIndex = items.length; dayIndex < context.durationDays; dayIndex += 1) {
+        const format = context.formats[dayIndex % context.formats.length]!;
+        const sequence = context.strategy.contentSequence[dayIndex];
         if (!sequence) throw new Error(`The strategy is missing its day ${dayIndex + 1} content recommendation.`);
-        const concept = strategy.concepts.find((item) => item.name === strategy.recommendedConcept);
+        const concept = context.strategy.concepts.find((item) => item.name === context.strategy.recommendedConcept);
+        const healthcareBrand = /health|medical|clinic|hospital|pharma/i.test(brandMarket.industry);
         const dailyBrief = [
-          `Campaign objective: ${objective}.`,
-          `Campaign goal: ${goal.trim()}.`,
-          `Campaign audience: ${strategy.audience.idealCustomerProfile}.`,
-          `Recommended concept: ${concept?.name ?? strategy.recommendedConcept} - ${concept?.idea ?? ""}.`,
-          `Core message: ${strategy.positioning.coreMessage}.`,
-          `Theme and art direction: ${strategy.positioning.theme}; ${strategy.positioning.visualDirection}.`,
-          `Day ${sequence.day} of ${durationDays}; campaign phase: ${sequence.phase}; funnel stage: ${sequence.funnelStage}.`,
+          `Campaign objective: ${context.objective}.`,
+          `Campaign goal: ${context.goal.trim()}.`,
+          `Campaign audience: ${context.strategy.audience.idealCustomerProfile}.`,
+          `Recommended concept: ${concept?.name ?? context.strategy.recommendedConcept} - ${concept?.idea ?? ""}.`,
+          `Core message: ${context.strategy.positioning.coreMessage}.`,
+          `Theme and art direction: ${context.strategy.positioning.theme}; ${context.strategy.positioning.visualDirection}.`,
+          "For visual composition, use a real-world scene related to the business: food, service in action, guests, people, ingredients, location, or a credible demonstration rather than an abstract or decorative-only background.",
+          `Day ${sequence.day} of ${context.durationDays}; campaign phase: ${sequence.phase}; funnel stage: ${sequence.funnelStage}.`,
           `Content pillar: ${sequence.pillar}. Topic: ${sequence.topic}.`,
           `Use this opening angle: ${sequence.hook}. CTA: ${sequence.callToAction}.`,
+          "Write complete, useful copy without an arbitrary word-count cap; respect the selected platform's native maximum and the selected Brand Kit template's layout.",
           "Do not invent or suggest discounts, offers, prices, scarcity, guarantees, or unverified claims. Focus on the supplied brand experience and services.",
           "Make this asset distinct from the other campaign days, specific to the audience, and factually limited to the supplied brand brief. Do not invent testimonials, statistics, discounts, scarcity, guarantees, or product claims.",
+          healthcareBrand ? "Use warm, human, empathetic, plain-language healthcare communication. Do not provide diagnosis or treatment advice or invent efficacy, clinical outcomes, patient stories, or testimonials." : "",
         ].join("\n");
         const dailyResponse = await apiRequest<CampaignResponse>("/api/content/generate", {
           method: "POST",
           body: JSON.stringify({
             idea: dailyBrief,
             formats: [format],
-            platforms: selectedPlatforms,
-            tone: strategy.positioning.tone,
+            platforms: context.platforms,
+            tone: context.strategy.positioning.tone,
             language: "English",
             useBrandProfile: true,
+            useBrandTemplate: true,
+            useWorkspaceContext: false,
           }),
         });
         items.push(...dailyResponse.items);
         setGenerated({ ...dailyResponse, items: [...items] });
         setGenerationProgress(items.length);
-        await persistItems(items, "PRODUCTION");
+        await persistItems(context, items, "PRODUCTION");
       }
-      await persistItems(items, "REVIEW");
-      setNotice(`${items.length} campaign drafts are saved and ready for review. Nothing has been scheduled or published.`);
+      await persistItems(context, items, "REVIEW");
+      setNotice(`${items.length} campaign drafts are saved. Preparing their proposed schedule and approval queue.`);
+      if (items.length === context.durationDays) await sendCampaignToApprovals(context);
       await refreshHistory();
     } catch (requestError) {
       setError(requestError instanceof Error
         ? items.length
-          ? `${items.length} of ${durationDays} assets are saved. Continue generation or review the saved partial campaign: ${requestError.message}`
+          ? `${items.length} of ${context.durationDays} assets are saved. Continue generation or review the saved partial campaign: ${requestError.message}`
           : requestError.message
         : "Could not generate campaign assets.");
+    }
+  }
+
+  async function generateAssets(resume = false) {
+    const context = currentGenerationContext();
+    if (!context) {
+      setError("Load a campaign strategy and publishing status before generating campaign assets.");
+      return;
+    }
+    setCreating(true);
+    try {
+      await generateCampaignAssets(context, resume, generated?.items ?? []);
     } finally {
       setCreating(false);
     }
   }
 
-  async function approveCampaign() {
-    if (!campaignId) return;
+  function currentGenerationContext(): CampaignGenerationContext | null {
+    if (!campaignId || !strategy || !publisherCapabilities) return null;
+    return {
+      campaignId,
+      strategy,
+      publisherCapabilities,
+      name,
+      objective,
+      goal,
+      audience,
+      primaryKpi,
+      primaryTarget,
+      budget,
+      formats,
+      platforms: selectedPlatforms,
+      startDate,
+      durationDays,
+    };
+  }
+
+  async function sendCurrentCampaignToApprovals() {
+    const context = currentGenerationContext();
+    if (!context) {
+      setError("Load the campaign and publishing status before sending drafts for approval.");
+      return;
+    }
     setError("");
-    setNotice("");
+    await sendCampaignToApprovals(context);
+  }
+
+  async function savePartialCampaign() {
+    const context = currentGenerationContext();
+    if (!context || !generated?.items.length) {
+      setError("Load a campaign with generated assets before saving a partial campaign.");
+      return;
+    }
+    setError("");
     try {
-      const updated = await apiRequest<ContentPlanResponse>(`/api/campaigns/${campaignId}`, {
-        method: "PATCH",
-        body: JSON.stringify({ lifecycle: "APPROVED" }),
-      });
-      setCampaignLifecycle(updated.campaign.campaign.lifecycle);
-      setReadiness(updated.campaign.readiness);
-      setNotice("Campaign approved. It is not published yet; use Content Plans to send the approved drafts into the existing publishing workflow.");
-      await refreshHistory();
+      await persistItems(context, generated.items, "PRODUCTION");
+      setNotice("Generated campaign assets and their proposed dates are saved.");
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : "Campaign approval failed.");
+      setError(requestError instanceof Error ? requestError.message : "Could not save the partial campaign.");
     }
   }
 
@@ -643,6 +805,7 @@ export function CampaignsClient() {
       const planJson = result.campaign.planJson ?? {};
       const storedObjective = campaignObjectives.find((item) => item === storedCampaign.objective);
       setCampaignId(result.campaign.id);
+      setApprovalQueuedCampaignId(["IN_REVIEW", "SCHEDULED"].includes(result.campaign.status) || storedCampaign.lifecycle === "APPROVED" ? result.campaign.id : "");
       setPublisherCapabilities(result.publisherCapabilities);
       setCampaignLifecycle(storedCampaign.lifecycle);
       setStrategy(storedCampaign.strategy);
@@ -677,8 +840,9 @@ export function CampaignsClient() {
       {configurationLoaded && !aiConfigured && <div className="notice notice-error" role="alert">{configurationError || <>AI generation is unavailable. Add <code>CLOUDFLARE_ACCOUNT_ID</code> and <code>CLOUDFLARE_API_TOKEN</code>, <code>GROQ_API_KEY</code>, or <code>OPENAI_API_KEY</code> to <code>apps/api/.env</code>, then restart the API.</>}</div>}
       <details className="campaign-capability-note">
         <summary>How campaign recommendations and publishing work</summary>
-        <p>Strategy and copy are AI recommendations based on your brief and saved brand profile. External market and trend research is not connected.</p>
-        <p>Instagram and Facebook Page text and image publishing are integrated. Other selected channels create content drafts. Metrics appear only when actual campaign-attributed data is available.</p>
+        <p>Opening Campaigns starts a new 14-day draft campaign using your saved brand goals, active Marketing Brain recommendations, and analyzed Competitor Intelligence when available. Each run uses AI generations.</p>
+        <p>Campaign creatives use the selected Brand Kit template for each matching format. Captions have no extra app-level word cap, but native platform maximums and template layout still apply.</p>
+        <p>Instagram and Facebook Page posts can enter Post Approvals when the accounts are connected. They remain drafts until approved; other selected channels are saved as content drafts. No campaign performance is estimated.</p>
       </details>
       <section className="campaign-moments" aria-label="Upcoming campaign ideas">
         <div className="campaign-moments-heading"><div><p className="eyebrow">BRAND CALENDAR</p><h2>Campaign ideas coming up</h2><p>Ideas use your saved industry and country. Outcomes are goals, not guaranteed results.</p></div><span>{brandMarket.country || "Global dates"}</span></div>
@@ -773,13 +937,13 @@ export function CampaignsClient() {
           </div>
         </fieldset>
         {error && <div className="campaign-error-panel" role="alert">
-          <strong>{/AI provider|cloudflare|workers ai|groq|openai|high demand|rate limit/i.test(error) ? "Strategy could not be generated" : "Campaign action could not be completed"}</strong>
+          <strong>{strategy ? "Campaign assets could not be generated" : /AI provider|cloudflare|workers ai|groq|openai|high demand|rate limit/i.test(error) ? "Strategy could not be generated" : "Campaign action could not be completed"}</strong>
           <p>{campaignErrorSummary(error)}</p>
           {error.length > 240 && <details><summary>Technical details</summary><pre>{error}</pre></details>}
         </div>}
         {notice && <p className="form-success" role="status">{notice}{savedPlan && <> <Link href="/dashboard/content-plans">Open Content Plans</Link></>}</p>}
         <button type="submit" className="button button-gold" disabled={creating || formats.length === 0 || selectedPlatforms.length === 0 || !primaryTarget.trim()}>
-          {creating ? "Building your campaign strategy…" : strategy ? "Generate a new campaign strategy" : "Build campaign strategy"}
+          {creating ? strategy ? `Generating campaign assets · ${Math.min(generationProgress + 1, durationDays)} of ${durationDays}` : "Preparing campaign strategy…" : "Run campaign"}
         </button>
       </form>
 
@@ -867,8 +1031,9 @@ export function CampaignsClient() {
                 : campaignLifecycle !== "COMPLETED" && <button className="button button-outline" type="button" onClick={() => void changeLifecycle("PAUSED")} disabled={creating}>Pause campaign</button>}
               {!generated && <button className="button button-gold" type="button" onClick={() => void generateAssets()} disabled={creating || savingStrategy}>{creating ? `Generating day ${Math.min(generationProgress + 1, durationDays)} of ${durationDays}…` : `Generate ${durationDays} campaign assets`}</button>}
               {generated && generated.items.length < durationDays && <button className="button button-outline" type="button" onClick={() => void generateAssets(true)} disabled={creating}>{creating ? `Generating day ${Math.min(generationProgress + 1, durationDays)} of ${durationDays}…` : `Continue remaining assets (${generated.items.length}/${durationDays})`}</button>}
-              {generated && generated.items.length > 0 && <button className="button button-outline" type="button" onClick={() => void persistItems(generated.items, "PRODUCTION")} disabled={creating}>Save partial campaign</button>}
-              {generated && generated.items.length === durationDays && readiness?.ready && campaignLifecycle !== "APPROVED" && <button className="button button-gold" type="button" onClick={() => void approveCampaign()} disabled={creating}>Approve campaign for publishing workflow</button>}
+              {generated && generated.items.length > 0 && <button className="button button-outline" type="button" onClick={() => void savePartialCampaign()} disabled={creating}>Save partial campaign</button>}
+              {generated && generated.items.length === durationDays && readiness?.ready && approvalQueuedCampaignId !== campaignId && <button className="button button-gold" type="button" onClick={() => void sendCurrentCampaignToApprovals()} disabled={creating}>Send scheduled drafts to Post Approvals</button>}
+              {approvalQueuedCampaignId === campaignId && <Link className="button button-outline" href="/dashboard/approvals">Review campaign posts</Link>}
               {campaignLifecycle === "APPROVED" && <Link className="button button-outline" href="/dashboard/content-plans">Open Content Plans</Link>}
             </div>
             {creating && <progress className="campaign-generation-progress" max={durationDays} value={generationProgress} aria-label={`Generated ${generationProgress} of ${durationDays} daily assets`} />}

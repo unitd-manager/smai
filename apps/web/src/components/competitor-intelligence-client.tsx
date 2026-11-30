@@ -2176,6 +2176,127 @@ html[data-theme-preset] body .app-shell .dashboard-content.ci-page .ci-tactic-tr
   html[data-theme-preset] body .app-shell .dashboard-content.ci-page .ci-profile-format-performance > header { align-items: flex-start; flex-direction: column; gap: 3px; }
   html[data-theme-preset] body .app-shell .dashboard-content.ci-page .ci-profile-format-highlights { grid-template-columns: minmax(0, 1fr); }
 }
+html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-profile-section .ci-snapshot-card {
+  --foreground: var(--workspace-text);
+  --navy-600: var(--workspace-muted);
+  --studio-panel: var(--workspace-surface);
+  --studio-panel-raised: var(--workspace-surface-soft);
+  --studio-line: var(--workspace-border);
+  --studio-text: var(--workspace-text);
+  --studio-muted: var(--workspace-muted);
+  border: 1px solid var(--workspace-border);
+  background: var(--workspace-surface);
+  box-shadow: 0 1px 2px rgb(23 36 59 / 5%);
+}
+html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-profile-section .ci-snapshot-summary {
+  min-height: 0;
+  grid-template-rows: auto auto;
+  align-items: center;
+  gap: 12px 16px;
+  padding: 20px 24px;
+  background: var(--workspace-surface-soft);
+  color: var(--workspace-text);
+}
+html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-profile-section .ci-snapshot-summary > .ci-company-logo {
+  border: 1px solid var(--workspace-border);
+  background: var(--workspace-surface);
+}
+html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-profile-section .ci-snapshot-platforms em {
+  border: 1px solid var(--workspace-border);
+  background: var(--workspace-surface);
+  color: var(--workspace-muted);
+}
+html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-profile-section .ci-snapshot-metrics > span {
+  border: 1px solid var(--workspace-border);
+  background: var(--workspace-surface);
+}
+html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-profile-section .ci-snapshot-details {
+  grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+  align-items: stretch;
+  gap: 16px;
+  padding: 16px;
+}
+html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-profile-section .ci-snapshot-details > section {
+  min-height: 0;
+  border: 1px solid var(--workspace-border);
+  border-radius: 12px;
+  background: var(--workspace-surface);
+  color: var(--workspace-text);
+}
+html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-profile-section .ci-company-panel,
+html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-profile-section .ci-content-panel {
+  padding: 24px;
+}
+html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-profile-section .ci-company-facts {
+  gap: 12px;
+  margin: 16px 0;
+}
+html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-profile-section .ci-company-facts > div {
+  min-height: 72px;
+  align-content: start;
+  border-color: var(--workspace-border);
+  background: var(--workspace-surface-soft);
+  padding: 12px;
+}
+html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-profile-section .ci-company-facts dt {
+  color: var(--workspace-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-profile-section .ci-company-facts dd {
+  color: var(--workspace-text);
+  font-size: 13px;
+  line-height: 1.55;
+}
+html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-profile-section .ci-company-actions {
+  grid-column: 1 / -1;
+  grid-row: auto;
+  gap: 12px;
+}
+html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-profile-section .ci-company-actions > button.button {
+  height: auto;
+  min-height: 40px;
+  max-height: none;
+  padding: 8px 12px;
+  white-space: normal;
+}
+html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-profile-section .ci-content-heading {
+  align-items: flex-start;
+}
+@media (max-width: 900px) {
+  html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-profile-section .ci-snapshot-details {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 620px) {
+  html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-profile-section .ci-snapshot-summary {
+    grid-template-columns: 46px minmax(0, 1fr);
+    padding: 16px;
+  }
+  html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-profile-section .ci-snapshot-summary > .ci-company-logo {
+    width: 46px;
+    height: 46px;
+  }
+  html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-profile-section .ci-snapshot-identity {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-profile-section .ci-snapshot-metrics {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-profile-section .ci-snapshot-open {
+    grid-column: 2;
+    grid-row: 3;
+  }
+  html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-profile-section .ci-company-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-profile-section .ci-company-panel,
+  html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-profile-section .ci-content-panel {
+    padding: 16px;
+  }
+}
 
 `}</style>
 
@@ -2256,7 +2377,7 @@ html[data-theme-preset] body .app-shell .dashboard-content.ci-page .ci-tactic-tr
               })}</tbody>
             </table>
           </div> : <p className="ci-insight-empty">Add verified business profiles to compare recorded channel metrics.</p>}
-          <p className="ci-note">Profiles with captured follower counts are ranked from largest to smallest; accounts without a count appear last. Post counts show the collected sample; detailed post reviews cover up to 12 of the strongest captured posts. Format averages use every collected post where that metric is available. Interactions sum recorded likes, comments, and shares. “Snapshot” is when the profile data was collected.</p>
+          <p className="ci-note">“Not captured” means no supported source returned that profile metric; the value is not estimated. A profile can still have collected post and interaction data without a follower count. Profiles with captured follower counts are ranked from largest to smallest; accounts without a count appear last. Post counts show the collected sample; detailed post reviews cover up to 12 of the strongest captured posts. Format averages use every collected post where that metric is available. Interactions sum recorded likes, comments, and shares. “Snapshot” is when the profile data was collected.</p>
         </section>
 
         <div className="ci-research-grid">

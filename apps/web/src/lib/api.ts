@@ -19,6 +19,10 @@ export class ApiError extends Error {
   }
 }
 
+type ApiRequestOptions = {
+  timeoutMs?: number;
+};
+
 let refreshRequest: Promise<boolean> | null = null;
 
 function reportConnection(online: boolean) {
@@ -55,6 +59,7 @@ function wait(ms: number) {
 export async function apiRequest<T>(
   path: string,
   init: RequestInit = {},
+  options: ApiRequestOptions = {},
 ): Promise<T> {
   const requestHeaders = new Headers(init.headers);
   const isFormBody = typeof FormData !== "undefined" && init.body instanceof FormData;
@@ -75,7 +80,7 @@ export async function apiRequest<T>(
   let response: Response | undefined;
   let timedOut = false;
   let networkError: unknown;
-  const timeoutMs = isBlobBody ? 5 * 60_000 : requestTimeoutMs;
+  const timeoutMs = isBlobBody ? 5 * 60_000 : options.timeoutMs ?? requestTimeoutMs;
 
   for (let attempt = 0; attempt <= (canRetry ? maxReadRetries : 0); attempt += 1) {
     const controller = new AbortController();

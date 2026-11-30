@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { createDesignDocument, renderDesignPageSvg } from "@united-technologies/shared/design-document";
+import { createDesignDocument, renderDesignPageSvg, type DesignDocument } from "@united-technologies/shared/design-document";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { cloudflareAiConfigured, env } from "../env.js";
@@ -22,6 +22,61 @@ import { createAiComposedDesign } from "../services/design-composition.js";
 const router = Router();
 const templateMatchesFormat = (templateFormat: string | undefined, format: string) =>
   templateFormat === format || templateFormat === "video" && format === "thumbnail";
+
+async function fetchPexelsImageDataUrls(query: string, count: number, apiKey: string | undefined) {
+  if (!apiKey || !query.trim() || count < 1) return [];
+  try {
+    const response = await fetch(`https://api.pexels.com/v1/search?query=${encodeURIComponent(query.trim())}&per_page=${Math.min(count, 12)}&orientation=portrait`, {
+      headers: { Authorization: apiKey },
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!response.ok) return [];
+    const payload = await response.json() as { photos?: Array<{ src?: { large?: string; large2x?: string } }> };
+    const images = await Promise.all((payload.photos ?? []).slice(0, count).map(async (photo) => {
+      const source = photo.src?.large2x ?? photo.src?.large;
+      if (!source) return null;
+      const url = new URL(source);
+      if (url.protocol !== "https:" || url.hostname !== "images.pexels.com") return null;
+      const asset = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(20_000) });
+      if (!asset.ok || !asset.headers.get("content-type")?.startsWith("image/")) return null;
+      const bytes = Buffer.from(await asset.arrayBuffer());
+      if (bytes.length > 12 * 1024 * 1024) return null;
+      const contentType = asset.headers.get("content-type")?.split(";")[0] ?? "image/jpeg";
+      return `data:${contentType};base64,${bytes.toString("base64")}`;
+    }));
+    return images.filter((image): image is string => typeof image === "string");
+  } catch {
+    return [];
+  }
+}
+
+function addEditorialVisual(document: DesignDocument, images: string[]) {
+  if (!images.length) return document;
+  return {
+    ...document,
+    pages: document.pages.map((page, index) => {
+      const image = images[index % images.length];
+      return {
+        ...page,
+        background: { type: "image" as const, src: image!, fit: "cover" as const, opacity: 1 },
+        layers: [
+          {
+            id: `editorial-image-overlay-${index}`,
+            type: "shape" as const,
+            x: 0,
+            y: 0,
+            width: page.width,
+            height: page.height,
+            shape: "rectangle" as const,
+            fill: "#10263a",
+            opacity: 0.34,
+          },
+          ...page.layers,
+        ],
+      };
+    }),
+  };
+}
 const requestSchema = z.object({
   idea: z.string().trim().default(""),
   formats: z.array(z.enum(contentFormats)).min(1).max(contentFormats.length),
@@ -37,6 +92,7 @@ const requestSchema = z.object({
   tone: z.string().trim().max(80).default(""),
   language: z.string().trim().min(2).max(40).default("English"),
   useBrandProfile: z.boolean().default(true),
+  useWorkspaceContext: z.boolean().default(true),
   videoBrief: z.object({
     durationSeconds: z.number().int().min(15).max(300),
     storyType: z.enum(["demo-story", "how-it-works", "customer-success", "day-in-the-life", "quick-tip", "myth-vs-fact", "announcement", "testimonial"]).default("demo-story"),
@@ -261,7 +317,9 @@ router.post("/generate", requireWritableWorkspace, async (req, res, next) => {
         openAiApiKey: env.OPENAI_API_KEY,
         openAiModel: env.OPENAI_MODEL,
       });
-      const businessContext = await getBusinessContext(req.workspace!.id, brand.id, input.idea);
+      const businessContext = input.useWorkspaceContext
+        ? await getBusinessContext(req.workspace!.id, brand.id, input.idea)
+        : undefined;
       const defaultTemplate = requestedTemplate ?? preferredTemplates.get(input.formats[0]!);
       generated = await provider.generate({
         idea: input.idea,
@@ -289,7 +347,7 @@ router.post("/generate", requireWritableWorkspace, async (req, res, next) => {
           } : {}),
           colors: brandColors,
         },
-        businessContext,
+        ...(businessContext ? { businessContext } : {}),
         ...(defaultTemplate ? {
           template: {
             name: defaultTemplate.name,
@@ -308,7 +366,16 @@ router.post("/generate", requireWritableWorkspace, async (req, res, next) => {
 
     const designWarnings: string[] = [];
     const dynamicDocuments = new Map<string, ReturnType<typeof createDesignDocument>>();
+    const stockVisualQueries = new Map<string, string>();
     await Promise.all(generated.map(async (asset) => {
+      const queryParts = [
+        brand.name,
+        brand.profile?.industry,
+        input.idea,
+        asset.title,
+      ].filter((value): value is string => typeof value === "string" && value.trim().length > 0);
+      const query = [...new Set(queryParts.join(" ").split(/\s+/))].slice(0, 12).join(" ");
+      stockVisualQueries.set(asset.format, query);
       const template = requestedTemplate ?? preferredTemplates.get(asset.format);
       if (templateMatchesFormat(template?.format, asset.format)) return;
       const baseDocument = createDesignDocument({
@@ -334,9 +401,11 @@ router.post("/generate", requireWritableWorkspace, async (req, res, next) => {
           colors: brandColors,
           fonts: brandFonts,
         });
+        const stockImages = await fetchPexelsImageDataUrls(query, asset.format === "carousel" ? (asset.slides?.length ?? 6) : 3, env.PEXELS_API_KEY);
+        const visualDocument = addEditorialVisual(composedDocument, stockImages);
         dynamicDocuments.set(asset.format, {
-          ...composedDocument,
-          pages: composedDocument.pages.map((page, index) => {
+          ...visualDocument,
+          pages: visualDocument.pages.map((page, index) => {
             const logoLayer = baseDocument.pages[index]?.layers.find((layer) => layer.id === "brand-logo");
             return logoLayer && !page.layers.some((layer) => layer.id === "brand-logo")
               ? { ...page, layers: [...page.layers, logoLayer] }
@@ -396,7 +465,7 @@ router.post("/generate", requireWritableWorkspace, async (req, res, next) => {
           note: "Created",
         });
         const designs = await Promise.all(
-          (templateMatchesFormat(template?.format, asset.format) ? [0] : [0, 1, 2]).map((variant) => {
+          (templateMatchesFormat(template?.format, asset.format) ? [0] : [0, 1, 2]).map(async (variant) => {
             const appliesTemplate = templateMatchesFormat(template?.format, asset.format);
             const templateJson = template && appliesTemplate && isJsonRecord(template.templateJson) ? template.templateJson : undefined;
             const templatePaletteValues: unknown[] = Array.isArray(templateJson?.palette) ? templateJson.palette : [];
@@ -422,9 +491,17 @@ router.post("/generate", requireWritableWorkspace, async (req, res, next) => {
                 ...(posterText ? { posterText } : {}),
               },
             });
-            const document = variant === 0 && dynamicDocuments.has(asset.format)
+            const dynamicDocument = variant === 0 && dynamicDocuments.has(asset.format)
               ? { ...dynamicDocuments.get(asset.format)!, id: `${content.id}-${variant}` }
-              : fallbackDocument;
+              : null;
+            const stockImages = dynamicDocument
+              ? []
+              : await fetchPexelsImageDataUrls(
+                  stockVisualQueries.get(asset.format) ?? `${brand.name} ${brand.profile?.industry ?? ""} ${asset.title}`,
+                  asset.format === "carousel" ? (asset.slides?.length ?? 6) : 3,
+                  env.PEXELS_API_KEY,
+                );
+            const document = dynamicDocument ?? addEditorialVisual(fallbackDocument, stockImages);
             const previewUrl = renderDesignPageSvg(document);
             return tx.design.create({
               data: {
@@ -515,9 +592,35 @@ router.get("/", async (req, res, next) => {
         provider: true,
         status: true,
         createdAt: true,
-        brand: { select: { name: true } },
+        brand: { select: { name: true, profile: { select: { country: true } } } },
       },
     });
+    const [countryBrands, contentCounts] = await Promise.all([
+      prisma.brand.findMany({
+        where: { workspaceId: req.workspace!.id, ...(brandId ? { id: brandId } : {}) },
+        select: { id: true, profile: { select: { country: true } } },
+      }),
+      prisma.generatedContent.groupBy({
+        by: ["brandId"],
+        where: {
+          workspaceId: req.workspace!.id,
+          provider: { not: "platform-regeneration" },
+          ...(filter.library ? { inGallery: filter.library === "gallery" } : {}),
+          ...(brandId ? { brandId } : {}),
+          ...(filter.status ? { status: filter.status.toUpperCase() } : {}),
+        },
+        _count: { _all: true },
+      }),
+    ]);
+    const countByBrand = new Map(contentCounts.map((entry) => [entry.brandId, entry._count._all]));
+    const countriesByName = new Map<string, { country: string; brandCount: number; itemCount: number }>();
+    for (const brand of countryBrands) {
+      const country = brand.profile?.country?.trim() || "Country not set";
+      const current = countriesByName.get(country) ?? { country, brandCount: 0, itemCount: 0 };
+      current.brandCount += 1;
+      current.itemCount += countByBrand.get(brand.id) ?? 0;
+      countriesByName.set(country, current);
+    }
     const filteredRows = rows.filter((row) => {
       const content = row.contentJson;
       if (!isJsonRecord(content)) return !filter.format && !filter.platform;
@@ -529,6 +632,7 @@ router.get("/", async (req, res, next) => {
     });
     res.json({
       items: filteredRows.filter((row) => row.provider !== "platform-regeneration"),
+      countries: [...countriesByName.values()].sort((left, right) => left.country.localeCompare(right.country)),
       cloudflareConfigured: cloudflareAiConfigured,
       groqConfigured: Boolean(env.GROQ_API_KEY),
       openaiConfigured: Boolean(env.OPENAI_API_KEY),

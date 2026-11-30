@@ -16,6 +16,7 @@ type AutopilotStatus = {
     automationSettings: {
       days: number;
       counts: Record<FormatId, number>;
+      automationCounts: Record<FormatId, number>;
       campaignGoal: string;
       creationMode: "ai" | "template";
       templateIds: Partial<Record<FormatId, string>>;
@@ -27,7 +28,20 @@ type AutopilotStatus = {
       time: string;
     };
   };
-  latestRun: { id: string; status: string; error: string | null; createdAt: string; completedAt: string | null } | null;
+  latestRun: {
+    id: string;
+    status: string;
+    error: string | null;
+    createdAt: string;
+    completedAt: string | null;
+    nextAttemptAt: string | null;
+    progress: {
+      total: number;
+      completed: number;
+      items: Array<{ number: number; format: FormatId; status: "QUEUED" | "GENERATING" | "READY" | "RENDERING" | "NEEDS_ATTENTION" }>;
+    };
+    emailStatus: "SENT" | "PENDING" | "REVIEWED" | null;
+  } | null;
   blockers?: string[];
   videoBlockers?: string[];
   ready: boolean;
@@ -124,9 +138,17 @@ function runStatusLabel(status: string) {
   if (status === "QUEUED") return "Queued";
   if (status === "GENERATING") return "Creating your posts";
   if (status === "WAITING_FOR_RENDER") return "Waiting for Magic Hour videos";
-  if (status === "IN_REVIEW") return "Ready for email approval";
+  if (status === "IN_REVIEW") return "Ready for review";
   if (status === "FAILED") return "Needs attention";
   return status.replaceAll("_", " ").toLowerCase();
+}
+
+function runItemStatusLabel(status: "QUEUED" | "GENERATING" | "READY" | "RENDERING" | "NEEDS_ATTENTION") {
+  if (status === "QUEUED") return "Queued";
+  if (status === "GENERATING") return "Generating";
+  if (status === "READY") return "Created";
+  if (status === "RENDERING") return "Rendering";
+  return "Needs attention";
 }
 
 export function InstagramAutopilotClient() {
@@ -137,6 +159,7 @@ export function InstagramAutopilotClient() {
   const [notice, setNotice] = useState("");
   const [days, setDays] = useState(7);
   const [counts, setCounts] = useState<Record<FormatId, number>>(initialCounts);
+  const [automationCounts, setAutomationCounts] = useState<Record<FormatId, number>>(initialCounts);
   const [campaignGoal, setCampaignGoal] = useState("");
   const [creationMode, setCreationMode] = useState<"ai" | "template">("ai");
   const [templateIds, setTemplateIds] = useState<Partial<Record<FormatId, string>>>({});
@@ -201,6 +224,7 @@ export function InstagramAutopilotClient() {
     const timer = window.setTimeout(() => {
       setDays(status.brand.automationSettings.days);
       setCounts(status.brand.automationSettings.counts);
+      setAutomationCounts(status.brand.automationSettings.automationCounts);
       setCampaignGoal(status.brand.automationSettings.campaignGoal);
       setCreationMode(status.brand.automationSettings.creationMode);
       setTemplateIds(status.brand.automationSettings.templateIds);
@@ -218,33 +242,46 @@ export function InstagramAutopilotClient() {
 
   const isProcessing = Boolean(status?.latestRun && activeStatuses.has(status.latestRun.status));
   useEffect(() => {
-    if (!isProcessing) return;
+    const waitingForEmail = status?.latestRun?.status === "IN_REVIEW" && status.latestRun.emailStatus === "PENDING";
+    if (!isProcessing && !waitingForEmail) return;
     const timer = window.setInterval(() => void refreshStatus(), 10_000);
     return () => window.clearInterval(timer);
-  }, [isProcessing, refreshStatus]);
+  }, [isProcessing, refreshStatus, status?.latestRun?.emailStatus, status?.latestRun?.status]);
 
   const latestRun = status?.latestRun;
   const postCount = Object.values(counts).reduce((sum, count) => sum + count, 0);
+  const automationPostCount = Object.values(automationCounts).reduce((sum, count) => sum + count, 0);
   const videoCount = counts["video-product-demo"] + counts["video-avatar"];
+  const automationVideoCount = automationCounts["video-product-demo"] + automationCounts["video-avatar"];
   const requestsVideo = videoCount > 0;
+  const requestsAutomationVideo = automationVideoCount > 0;
   const blockers = status?.blockers ?? [];
   const videoBlockers = status?.videoBlockers;
   const videoReady = !requestsVideo || (videoBlockers?.length ?? 1) === 0;
   const selectedStaticFormats = formatOptions.filter((format) => counts[format.id] > 0 && !format.id.startsWith("video-"));
+  const selectedAutomationStaticFormats = formatOptions.filter((format) => automationCounts[format.id] > 0 && !format.id.startsWith("video-"));
   const templatesReady = creationMode !== "template" || selectedStaticFormats.every((format) =>
     templates.some((template) => template.id === templateIds[format.id] && template.format === format.id),
   );
   const canGenerateMix = templatesReady && (creationMode !== "template" || templates.length > 0);
-  const automationTemplatesReady = automationCreationMode !== "template" || selectedStaticFormats.every((format) =>
+  const automationTemplatesReady = automationCreationMode !== "template" || selectedAutomationStaticFormats.every((format) =>
     templates.some((template) => template.id === automationTemplateIds[format.id] && template.format === format.id),
   );
-  const canSaveAutomation = canGenerateMix && automationTemplatesReady &&
-    (automationCreationMode !== "template" || templates.length > 0);
+  const canSaveAutomation = automationTemplatesReady &&
+    (automationCreationMode !== "template" || selectedAutomationStaticFormats.length === 0 || templates.length > 0);
   const needsManualVoice = videoSettings.videoType !== "product-motion" || videoSettings.narrationEnabled;
   const needsAutomationVoice = automationVideoSettings.videoType !== "product-motion" || automationVideoSettings.narrationEnabled;
   const musicIsAvailable = (musicId: string | null) => !musicId || musicId === "none" || Boolean(videoAudio?.music.some((track) => track.id === musicId));
   const manualVideoReady = !requestsVideo || ((!needsManualVoice || videoVoices.some((voice) => voice.id === videoSettings.voiceName)) && musicIsAvailable(videoSettings.musicId));
-  const automationVideoReady = !requestsVideo || ((!needsAutomationVoice || videoVoices.some((voice) => voice.id === automationVideoSettings.voiceName)) && musicIsAvailable(automationVideoSettings.musicId));
+  const automationVideoReady = !requestsAutomationVideo || ((!needsAutomationVoice || videoVoices.some((voice) => voice.id === automationVideoSettings.voiceName)) && musicIsAvailable(automationVideoSettings.musicId));
+  const queuedPostCount = latestRun?.progress.items.filter((item) => item.status === "QUEUED").length ?? 0;
+  const latestRunMix = latestRun?.progress.items.length
+    ? formatOptions
+      .map((format) => ({ label: format.label, count: latestRun.progress.items.filter((item) => item.format === format.id).length }))
+      .filter(({ count }) => count > 0)
+      .map(({ label, count }) => `${count} × ${count === 1 ? label : `${label}s`}`)
+      .join(" · ")
+    : "";
 
   async function generateBatch() {
     if (latestRun && !window.confirm(`Generate a fresh ${postCount}-post batch across ${days} days? This creates new AI content and may use Magic Hour credits.`)) return;
@@ -283,6 +320,7 @@ export function InstagramAutopilotClient() {
           creationMode,
           templateIds,
           videoSettings,
+          automationCounts,
           automationCreationMode,
           automationTemplateIds,
           automationVideoSettings,
@@ -292,7 +330,7 @@ export function InstagramAutopilotClient() {
         ? new Intl.DateTimeFormat(undefined, { dateStyle: "full", timeStyle: "short", timeZone: status.brand.timezone }).format(new Date(response.nextRunAt))
         : "the selected weekly time";
       setNotice(automationEnabled
-        ? `Weekly generation is on. Your next batch is ${nextRunLabel} (${status?.brand.timezone ?? "brand time zone"}) and will be emailed for review.`
+        ? `Weekly generation is on for ${automationPostCount} posts per batch. Your next batch is ${nextRunLabel} (${status?.brand.timezone ?? "brand time zone"}) and will be emailed for review.`
         : "Weekly generation is paused. You can still generate a batch manually.");
       await refreshStatus();
     } catch (requestError) {
@@ -336,7 +374,7 @@ export function InstagramAutopilotClient() {
             <button
               type="button"
               className="button button-primary"
-              disabled={loading || starting || isProcessing || !status?.ready || !videoReady || !manualVideoReady || !canGenerateMix || postCount < 1 || postCount > 30 || days > postCount}
+              disabled={loading || starting || isProcessing || !status?.ready || !videoReady || !manualVideoReady || !canGenerateMix || postCount < 1 || postCount > 30}
               onClick={() => void generateBatch()}
             >
               {starting ? "Starting batch…" : isProcessing ? runStatusLabel(latestRun!.status) : "Generate batch now"}
@@ -348,13 +386,31 @@ export function InstagramAutopilotClient() {
                 <p className="eyebrow">Latest batch</p>
                 <h3><i aria-hidden="true" />{runStatusLabel(latestRun.status)}</h3>
                 <p>Started {new Date(latestRun.createdAt).toLocaleString()}</p>
-                {isProcessing && <p>Generation is in progress.</p>}
-                {latestRun.status === "IN_REVIEW" && <p>Batch ready for email approval.</p>}
+                {isProcessing && <p>Generation is in progress. This list updates as each post is generated.</p>}
+                {latestRun.status === "IN_REVIEW" && latestRun.emailStatus === "SENT" && <p>Approval email sent. Approve the batch to queue posts for their scheduled times; nothing publishes before approval.</p>}
+                {latestRun.status === "IN_REVIEW" && latestRun.emailStatus === "PENDING" && <p>Your batch is ready, but the approval email has not been delivered yet. Delivery will retry automatically.</p>}
+                {latestRun.status === "IN_REVIEW" && latestRun.emailStatus === "REVIEWED" && <p>Batch decisions have been recorded. Approved posts follow their scheduled times; posts needing changes remain drafts.</p>}
                 {latestRun.status === "FAILED" && <p>This batch did not reach email approval.</p>}
+                {latestRunMix && <p>Batch mix: {latestRunMix}</p>}
                 {latestRun.error && <details className="instagram-autopilot-error-details">
                   <summary>View error details</summary>
                   <pre>{latestRun.error}</pre>
                 </details>}
+                {latestRun.progress.items.length > 0 && <p>{latestRun.progress.completed} of {latestRun.progress.total} posts generated{queuedPostCount ? `; ${queuedPostCount} queued, not started yet` : ""}.</p>}
+                {latestRun.progress.items.length > 0 && <div className="instagram-autopilot-progress">
+                  <div className="instagram-autopilot-progress-heading">
+                    <span>Posts generated</span>
+                    <strong>{latestRun.progress.completed} / {latestRun.progress.total}</strong>
+                  </div>
+                  <ol aria-label="Latest batch post progress">
+                    {latestRun.progress.items.map((item) => (
+                      <li key={item.number} className={`is-${item.status.toLowerCase().replaceAll("_", "-")}`}>
+                        <span>Post {item.number}<small>{formatOptions.find((format) => format.id === item.format)?.label ?? item.format}</small></span>
+                        <strong>{runItemStatusLabel(item.status)}</strong>
+                      </li>
+                    ))}
+                  </ol>
+                </div>}
               </div>
               <div className="instagram-autopilot-links">
                 <Link href="/dashboard/approvals">Open approvals</Link>
@@ -369,7 +425,7 @@ export function InstagramAutopilotClient() {
             <div>
               <p className="eyebrow">Batch recipe</p>
               <h2 id="autopilot-mix-heading">Choose what to create</h2>
-              <p>This recipe is shared by manual generation and the weekly schedule.</p>
+              <p>Choose the mix for a one-time batch. Weekly generation has its own recipe below.</p>
             </div>
             <label className="instagram-autopilot-days">
               <span>Batch window</span>
@@ -406,8 +462,8 @@ export function InstagramAutopilotClient() {
             </div>
             {creationMode === "template" && (
               <div className="instagram-autopilot-template-list">
-                {templateLoadError ? <p className="form-error" role="alert">{templateLoadError}</p> : selectedStaticFormats.length > 0
-                  ? selectedStaticFormats.map((format) => (
+                {templateLoadError ? <p className="form-error" role="alert">{templateLoadError}</p> : selectedAutomationStaticFormats.length > 0
+                  ? selectedAutomationStaticFormats.map((format) => (
                     <label key={format.id}>
                       <span>{format.label} template</span>
                       <CompactSelect
@@ -498,17 +554,40 @@ export function InstagramAutopilotClient() {
                     </label>
                   ))
                   : <p>Video scripts use the AI and Magic Hour workflow. Add a static format to use a design template.</p>}
-                {selectedStaticFormats.length > 0 && <small>These choices apply to weekly recurring batches and are independent of the manual batch recipe.</small>}
+                {selectedAutomationStaticFormats.length > 0 && <small>Each selected weekly static format needs its own matching template. Video formats continue to use AI-written scripts and Magic Hour rendering.</small>}
               </div>
             )}
           </fieldset>
           <fieldset className="instagram-autopilot-source">
+            <legend>Weekly batch mix</legend>
+            <p>This recipe is separate from manual generation. Each weekly run creates exactly these quantities, then emails the batch for approval. Choose 1–30 posts in total.</p>
+            <div className="instagram-autopilot-format-grid">
+              {formatOptions.map((format) => (
+                <label key={format.id}>
+                  <span>{format.label}<small>{format.channel}</small></span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={30}
+                    value={automationCounts[format.id]}
+                    onChange={(event) => setAutomationCounts((current) => ({ ...current, [format.id]: Math.min(30, Math.max(0, Number(event.target.value) || 0)) }))}
+                    aria-label={`Weekly ${format.label} count`}
+                  />
+                </label>
+              ))}
+            </div>
+            <p className="instagram-autopilot-total"><span>Weekly batch size</span><strong>{automationPostCount}</strong><span>posts across</span><b>{days} days</b></p>
+            {requestsAutomationVideo && <p className="notice notice-gold" role="note">This weekly mix sends {automationVideoCount} video request{automationVideoCount === 1 ? "" : "s"} to Magic Hour and uses its account credits. Check the available balance in Video Studio before saving the schedule.</p>}
+            {requestsAutomationVideo && videoBlockers && videoBlockers.length > 0 ? <div className="notice notice-gold" role="status"><strong>Magic Hour video setup:</strong><ul>{videoBlockers.map((blocker) => <li key={blocker}>{blocker}</li>)}</ul></div> : null}
+            {requestsAutomationVideo && !videoBlockers && <p className="notice notice-gold" role="status">Video setup status is unavailable. Restart the API and refresh this page before scheduling videos.</p>}
+          </fieldset>
+          <fieldset className="instagram-autopilot-source">
             <legend>Video settings for weekly batches</legend>
-            <p>Configure this before choosing a video count. These saved settings apply to videos in weekly recurring batches.</p>
+            <p>These saved settings apply only when the weekly mix includes videos.</p>
             <VideoSettingsFields value={automationVideoSettings} onChange={setAutomationVideoSettings} voices={videoVoices} audio={videoAudio} />
-            {requestsVideo && videoConfigError && <p className="notice notice-gold" role="status">{videoConfigError}</p>}
-            {requestsVideo && needsAutomationVoice && !videoVoices.some((voice) => voice.id === automationVideoSettings.voiceName) && <p className="form-error" role="alert">Choose an available Magic Hour voice before scheduling narrated videos.</p>}
-            {requestsVideo && !musicIsAvailable(automationVideoSettings.musicId) && <p className="form-error" role="alert">The saved music choice is no longer available. Choose another soundtrack.</p>}
+            {requestsAutomationVideo && videoConfigError && <p className="notice notice-gold" role="status">{videoConfigError}</p>}
+            {requestsAutomationVideo && needsAutomationVoice && !videoVoices.some((voice) => voice.id === automationVideoSettings.voiceName) && <p className="form-error" role="alert">Choose an available Magic Hour voice before scheduling narrated videos.</p>}
+            {requestsAutomationVideo && !musicIsAvailable(automationVideoSettings.musicId) && <p className="form-error" role="alert">The saved music choice is no longer available. Choose another soundtrack.</p>}
           </fieldset>
           <div className="instagram-autopilot-weekly-controls">
             <label>
@@ -521,7 +600,7 @@ export function InstagramAutopilotClient() {
               <span>At ({status?.brand.timezone ?? "brand time zone"})</span>
               <input type="time" value={scheduleTime} onChange={(event) => setScheduleTime(event.target.value)} />
             </label>
-            <button className="button button-secondary" type="button" onClick={() => void saveAutomation()} disabled={savingAutomation || loading || !canSaveAutomation || !automationVideoReady || postCount < 1 || days > postCount}>
+            <button className="button button-secondary" type="button" onClick={() => void saveAutomation()} disabled={savingAutomation || loading || !canSaveAutomation || !automationVideoReady || automationPostCount < 1 || automationPostCount > 30}>
               {savingAutomation ? "Saving schedule…" : "Save weekly schedule"}
             </button>
           </div>

@@ -169,7 +169,7 @@ export function DesignDocumentPreview({
             height={page.height}
             unoptimized
           />
-          {document.pages.length > 1 && <span className="design-document-page-count">Page {pageIndex + 1} of {document.pages.length}</span>}
+          {document.pages.length > 1 && <span className="design-document-page-count">{pageIndex + 1}/{document.pages.length}</span>}
         </span>
       </button>
       {!compact && document.pages.length > 1 && (

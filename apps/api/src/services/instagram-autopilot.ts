@@ -25,6 +25,7 @@ export type AutopilotVideoSettings = {
   musicStyle: "balanced" | "warm" | "bright" | "calm" | "cinematic";
 };
 export type AutopilotScheduleSettings = AutopilotSettings & {
+  automationCounts: Record<AutopilotFormat, number>;
   weekday: number;
   time: string;
   automationCreationMode: "ai" | "template";
@@ -51,6 +52,7 @@ export const defaultInstagramAutopilotSettings: AutopilotSettings = {
 };
 export const defaultInstagramAutopilotScheduleSettings: AutopilotScheduleSettings = {
   ...defaultInstagramAutopilotSettings,
+  automationCounts: { ...defaultInstagramAutopilotSettings.counts },
   weekday: 2,
   time: "09:00",
   automationCreationMode: "ai",
@@ -139,10 +141,21 @@ export function readAutopilotScheduleSettings(value: Prisma.JsonValue | null | u
     const count = value.counts && !Array.isArray(value.counts) && typeof value.counts === "object" ? value.counts[format] : undefined;
     if (typeof count === "number" && Number.isInteger(count) && count >= 0 && count <= 30) counts[format] = count;
   }
+  const storedAutomationCounts = value.automationCounts && !Array.isArray(value.automationCounts) && typeof value.automationCounts === "object"
+    ? value.automationCounts
+    : value.counts;
+  const automationCounts = { ...counts };
+  for (const format of autopilotFormatOptions) {
+    const count = storedAutomationCounts && !Array.isArray(storedAutomationCounts) && typeof storedAutomationCounts === "object"
+      ? storedAutomationCounts[format]
+      : undefined;
+    if (typeof count === "number" && Number.isInteger(count) && count >= 0 && count <= 30) automationCounts[format] = count;
+  }
   const creationMode = value.creationMode === "template" ? "template" : "ai";
   return {
     days: typeof value.days === "number" && Number.isInteger(value.days) && value.days >= 1 && value.days <= 30 ? value.days : defaults.days,
     counts,
+    automationCounts,
     campaignGoal: typeof value.campaignGoal === "string" ? value.campaignGoal.slice(0, 500) : defaults.campaignGoal,
     creationMode,
     templateIds: readTemplateIds(value.templateIds),
@@ -154,6 +167,17 @@ export function readAutopilotScheduleSettings(value: Prisma.JsonValue | null | u
     automationVideoSettings: readAutopilotVideoSettings(value.automationVideoSettings === undefined ? value.videoSettings : value.automationVideoSettings),
     weekday: typeof value.weekday === "number" && Number.isInteger(value.weekday) && value.weekday >= 0 && value.weekday <= 6 ? value.weekday : defaults.weekday,
     time: typeof value.time === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(value.time) ? value.time : defaults.time,
+  };
+}
+
+export function getAutopilotWeeklyRunSettings(settings: AutopilotScheduleSettings): AutopilotSettings {
+  return {
+    days: settings.days,
+    counts: settings.automationCounts,
+    campaignGoal: settings.campaignGoal,
+    creationMode: settings.automationCreationMode,
+    templateIds: settings.automationTemplateIds,
+    videoSettings: settings.automationVideoSettings,
   };
 }
 
@@ -192,6 +216,15 @@ export function buildAutopilotCompetitorGuidance(analyses: Array<{ analysis: unk
   ].filter(Boolean).join(" ");
 }
 
+export function buildAutopilotMarketingBrainGuidance(recommendations: Array<{ title: string; explanation: string }>) {
+  const guidance = recommendations
+    .map(({ title, explanation }) => `${title.trim()}: ${explanation.trim()}`.slice(0, 360))
+    .filter((item) => item.length > 2)
+    .slice(0, 6);
+  if (!guidance.length) return "";
+  return `Current Marketing Brain priorities: ${guidance.join(" | ")}. Use them as evidence-based suggestions, not guaranteed outcomes.`;
+}
+
 async function getAutopilotCompetitorGuidance(workspaceId: string, brandId: string) {
   const snapshots = await prisma.competitorSnapshot.findMany({
     where: { workspaceId, brandId },
@@ -206,6 +239,16 @@ async function getAutopilotCompetitorGuidance(workspaceId: string, brandId: stri
   );
 }
 
+async function getAutopilotMarketingBrainGuidance(workspaceId: string, brandId: string) {
+  const recommendations = await prisma.marketingRecommendation.findMany({
+    where: { workspaceId, brandId, status: { in: ["ACTIVE", "ACCEPTED"] } },
+    orderBy: { updatedAt: "desc" },
+    take: 8,
+    select: { title: true, explanation: true },
+  });
+  return buildAutopilotMarketingBrainGuidance(recommendations);
+}
+
 function selectedFormats(settings: AutopilotSettings) {
   const remaining = { ...settings.counts };
   const formats: AutopilotFormat[] = [];
@@ -218,6 +261,36 @@ function selectedFormats(settings: AutopilotSettings) {
     }
   }
   return formats;
+}
+
+export function getAutopilotRunProgress(run: {
+  status: string;
+  contentIds: Prisma.JsonValue | null;
+  videoJobIds: Prisma.JsonValue | null;
+}) {
+  const formats = selectedFormats(readSettings(run.contentIds));
+  const contentIds = stringMap(run.contentIds);
+  const videoJobIds = stringMap(run.videoJobIds);
+  const nextUnfinished = formats.findIndex((_, index) => !contentIds[String(index)]);
+  const items = formats.map((format, index) => {
+    const key = String(index);
+    let status: "QUEUED" | "GENERATING" | "READY" | "RENDERING" | "NEEDS_ATTENTION";
+    if (contentIds[key]) {
+      status = run.status === "WAITING_FOR_RENDER" && videoJobIds[key] ? "RENDERING" : "READY";
+    } else if (run.status === "GENERATING" && index === nextUnfinished) {
+      status = "GENERATING";
+    } else if (run.status === "FAILED" && index === nextUnfinished) {
+      status = "NEEDS_ATTENTION";
+    } else {
+      status = "QUEUED";
+    }
+    return { number: index + 1, format, status };
+  });
+  return {
+    total: items.length,
+    completed: items.filter((item) => item.status === "READY").length,
+    items,
+  };
 }
 
 function contentIdsWithSettings(contentIds: Record<string, string>, settings: AutopilotSettings): Prisma.InputJsonObject {
@@ -326,6 +399,7 @@ async function generateStaticContent(
   batchSize: number,
   campaignGoal: string,
   competitorGuidance: string,
+  marketingBrainGuidance: string,
   templateId?: string,
 ) {
   const priorContent = await prisma.generatedContent.findMany({
@@ -354,6 +428,7 @@ async function generateStaticContent(
     brand.profile?.tone ? `Brand voice: ${brand.profile.tone}.` : "",
     campaignGoal ? `Campaign focus: ${campaignGoal}. Tie the post to this focus only when it fits the business and audience; do not invent offers or claims.` : "",
     competitorGuidance ? `Competitor intelligence: ${competitorGuidance}` : "",
+    marketingBrainGuidance ? `Marketing Brain guidance: ${marketingBrainGuidance}` : "",
     strings(brand.profile?.goals).length ? `Business goals: ${strings(brand.profile?.goals).join(", ")}.` : "",
     "Create content for this business as a service provider, not as one of its customers. Keep every post tied to its listed industry, audience, and services; do not invent discounts, prices, client results, or offers.",
     format === "brochure" || format === "flyer"
@@ -383,6 +458,7 @@ async function generateMagicHourVideo(
   format: "video-product-demo" | "video-avatar",
   campaignGoal: string,
   competitorGuidance: string,
+  marketingBrainGuidance: string,
   videoSettings: AutopilotVideoSettings,
 ) {
   const sources = await prisma.mediaAsset.findMany({
@@ -413,6 +489,7 @@ async function generateMagicHourVideo(
     brand.profile?.tone && `Brand voice: ${brand.profile.tone}`,
     campaignGoal && `Campaign focus: ${campaignGoal}`,
     competitorGuidance && `Use competitor research for original strategy only: ${competitorGuidance}`,
+    marketingBrainGuidance && `Use these Marketing Brain priorities as guidance, not promised outcomes: ${marketingBrainGuidance}`,
   ].filter(Boolean).join(". ").slice(0, 1700);
   const spokenScript = [
     `Discover ${brand.name}.`,
@@ -452,7 +529,10 @@ async function prepareAssets(run: {
   const settings = readSettings(run.contentIds);
   const formats = selectedFormats(settings);
   if (formats.length === 0) throw new Error("Choose at least one post format for this Autopilot run.");
-  const competitorGuidance = await getAutopilotCompetitorGuidance(run.brand.workspaceId, run.brand.id);
+  const [competitorGuidance, marketingBrainGuidance] = await Promise.all([
+    getAutopilotCompetitorGuidance(run.brand.workspaceId, run.brand.id),
+    getAutopilotMarketingBrainGuidance(run.brand.workspaceId, run.brand.id),
+  ]);
   const contentIds = stringMap(run.contentIds);
   const videoJobIds = stringMap(run.videoJobIds);
   for (const [index, format] of formats.entries()) {
@@ -460,7 +540,7 @@ async function prepareAssets(run: {
     if (!contentIds[key]) {
       await prisma.instagramAutopilotRun.update({ where: { id: run.id }, data: { lockedAt: new Date() } });
       if (format === "video-product-demo" || format === "video-avatar") {
-        const generated = await generateMagicHourVideo(run.brand, userId, run.id, index, format, settings.campaignGoal, competitorGuidance, settings.videoSettings);
+        const generated = await generateMagicHourVideo(run.brand, userId, run.id, index, format, settings.campaignGoal, competitorGuidance, marketingBrainGuidance, settings.videoSettings);
         contentIds[key] = generated.contentId;
         videoJobIds[key] = generated.jobId;
       } else {
@@ -474,6 +554,7 @@ async function prepareAssets(run: {
           formats.length,
           settings.campaignGoal,
           competitorGuidance,
+          marketingBrainGuidance,
           templateId,
         );
       }
@@ -689,13 +770,7 @@ async function queueDueProfiles(now: Date) {
       !cloudflareAiConfigured && !env.GROQ_API_KEY && !env.OPENAI_API_KEY) continue;
     const weekStart = profile.instagramAutopilotNextRunAt ?? now;
     const scheduleSettings = readAutopilotScheduleSettings(profile.instagramAutopilotSettings);
-    const { weekday, time, automationCreationMode, automationTemplateIds, automationVideoSettings, ...settings } = scheduleSettings;
-    const runSettings: AutopilotSettings = {
-      ...settings,
-      creationMode: automationCreationMode,
-      templateIds: automationTemplateIds,
-      videoSettings: automationVideoSettings,
-    };
+    const runSettings = getAutopilotWeeklyRunSettings(scheduleSettings);
     const run = await prisma.instagramAutopilotRun.upsert({
       where: { brandId_weekStart: { brandId: profile.brandId, weekStart } },
       create: {
@@ -715,7 +790,7 @@ async function queueDueProfiles(now: Date) {
           ? { instagramAutopilotNextRunAt: profile.instagramAutopilotNextRunAt }
           : { instagramAutopilotNextRunAt: null }),
       },
-      data: { instagramAutopilotNextRunAt: getNextWeeklyAutopilotRunAt(now, profile.brand.timezone, weekday, time) },
+      data: { instagramAutopilotNextRunAt: getNextWeeklyAutopilotRunAt(now, profile.brand.timezone, scheduleSettings.weekday, scheduleSettings.time) },
     });
     if (advanced.count === 0) continue;
     console.info("Instagram Autopilot queued a weekly batch.", { brandId: profile.brandId, runId: run.id });

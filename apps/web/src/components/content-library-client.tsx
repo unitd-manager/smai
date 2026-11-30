@@ -13,15 +13,27 @@ type LibraryItem = {
     format?: string;
     title?: string;
     caption?: string;
+    idea?: string;
+    pillar?: string;
+    firstComment?: string;
     hashtags?: string[];
     platforms?: string[];
+    tone?: string;
+    language?: string;
+    slides?: Array<string | { headline: string; subheading?: string; body?: string }>;
+    sections?: string[];
+    scenes?: string[];
+    posterText?: { headline: string; supportingLine: string; callToAction: string };
+    videoBrief?: { durationSeconds: number; storyType: string; visualStyle: string; narration: string; musicMood: string; imageDirection: string; onScreenText: boolean };
+    platformCaptions?: Array<{ platform: string; caption: string; hashtags: string[]; hook?: string; title?: string; description?: string; callToAction?: string; altText?: string; bestFormat?: string; formatReason?: string; imageRatio?: string; recommendedTemplate?: string; firstComment?: string }>;
   };
   provider: string;
   status: string;
   createdAt: string;
-  brand: { name: string };
+  brand: { name: string; profile: { country: string | null } | null };
 };
-type ContentResponse = { items: LibraryItem[]; configured: boolean };
+type CountrySummary = { country: string; brandCount: number; itemCount: number };
+type ContentResponse = { items: LibraryItem[]; countries: CountrySummary[]; configured: boolean };
 type BrandOption = { id: string; name: string };
 type ContentVersion = {
   id: string;
@@ -33,6 +45,8 @@ type ContentVersion = {
 
 export function ContentLibraryClient() {
   const [items, setItems] = useState<LibraryItem[]>([]);
+  const [countries, setCountries] = useState<CountrySummary[]>([]);
+  const [selectedCountry, setSelectedCountry] = useState("");
   const [aiConfigured, setAiConfigured] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -58,9 +72,11 @@ export function ContentLibraryClient() {
 
   const filteredItems = items.filter((item) => {
     const query = search.trim().toLocaleLowerCase();
-    return !query || [item.request, item.contentJson.title, item.contentJson.caption, item.brand.name,
+    const country = item.brand.profile?.country?.trim() || "Country not set";
+    return (!selectedCountry || country === selectedCountry) &&
+      (!query || [item.request, item.contentJson.title, item.contentJson.caption, item.brand.name, country,
       ...(item.contentJson.hashtags ?? []), ...(item.contentJson.platforms ?? [])]
-      .some((value) => value?.toLocaleLowerCase().includes(query));
+      .some((value) => value?.toLocaleLowerCase().includes(query)));
   });
   const visibleItems = [...filteredItems].sort((a, b) => sortOrder === "oldest"
     ? a.createdAt.localeCompare(b.createdAt)
@@ -71,6 +87,8 @@ export function ContentLibraryClient() {
   const selectedVisibleItems = visibleItems.filter((item) => selectedIds.includes(item.id));
   const allVisibleSelected = visibleItems.length > 0 && selectedVisibleItems.length === visibleItems.length;
   const formatCount = new Set(items.map((item) => item.contentJson.format ?? "content")).size;
+  const hasActiveFilters = Boolean(search.trim() || selectedCountry || formatFilter !== "all" ||
+    platformFilter !== "all" || statusFilter !== "all" || brandFilter !== "all");
 
   useEffect(() => {
     const query = new URLSearchParams({
@@ -85,6 +103,7 @@ export function ContentLibraryClient() {
     ])
       .then(([response, workspaceData]) => {
         setItems(response.items);
+        setCountries(response.countries ?? []);
         setAiConfigured(response.configured);
         setBrands([...new Map(workspaceData.workspaces.flatMap((workspace) => workspace.brands).map((item) => [item.id, item])).values()]);
         setError("");
@@ -219,6 +238,7 @@ export function ContentLibraryClient() {
 
   function clearFilters() {
     setSearch("");
+    setSelectedCountry("");
     setFormatFilter("all");
     setPlatformFilter("all");
     setStatusFilter("all");
@@ -258,13 +278,34 @@ export function ContentLibraryClient() {
         <Link className="button button-gold library-create-button" href="/dashboard/create">Create content</Link>
       </header>
       {!loading && <div className="library-summary" aria-label="Content library totals">
-        <div><span>Saved items</span><strong>{items.length}</strong></div>
+        <div><span>Items loaded</span><strong>{items.length}</strong></div>
         <div><span>Formats</span><strong>{formatCount}</strong></div>
-        <div><span>Brands</span><strong>{new Set(items.map((item) => item.brand.name)).size}</strong></div>
+        <div><span>Brands</span><strong>{countries.reduce((total, country) => total + country.brandCount, 0)}</strong></div>
       </div>}
       {!loading && !aiConfigured && <div className="notice notice-error" role="alert">AI generation is unavailable. Add <code>CLOUDFLARE_ACCOUNT_ID</code> and <code>CLOUDFLARE_API_TOKEN</code>, <code>GROQ_API_KEY</code>, or <code>OPENAI_API_KEY</code> to <code>apps/api/.env</code>, then restart the API.</div>}
       {error && <div className="notice notice-error" role="alert">{error}</div>}
       {notice && <p className="form-success" role="status">{notice}</p>}
+      {!loading && countries.length > 0 && <section className="library-country-browser" aria-labelledby="library-country-heading">
+        <div className="library-country-heading">
+          <div><h2 id="library-country-heading">Browse by country</h2><p>Choose a country to see its saved content and full creative briefs.</p></div>
+          {selectedCountry && <button type="button" className="library-country-reset" onClick={() => setSelectedCountry("")}>Show all countries</button>}
+        </div>
+        <div className="library-country-grid">
+          {countries.map((country) => (
+            <button
+              type="button"
+              className={`library-country-card${selectedCountry === country.country ? " is-selected" : ""}`}
+              key={country.country}
+              aria-pressed={selectedCountry === country.country}
+              onClick={() => setSelectedCountry((current) => current === country.country ? "" : country.country)}
+            >
+              <span>{country.country}</span>
+              <strong>{country.itemCount}</strong>
+              <small>{country.brandCount} {country.brandCount === 1 ? "brand" : "brands"} · {country.itemCount === 1 ? "item" : "items"}</small>
+            </button>
+          ))}
+        </div>
+      </section>}
       <div className="library-toolbar">
         <label className="library-search">Search content<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search title, brief, caption, hashtag or brand" /></label>
         <label>Format<CompactSelect aria-label="Format filter" value={formatFilter} onChange={(event) => setFormatFilter(event.target.value)}><option value="all">All formats</option>{["post", "carousel", "story", "poster", "brochure", "flyer", "thumbnail", "video"].map((format) => <option key={format}>{format}</option>)}</CompactSelect></label>
@@ -278,13 +319,13 @@ export function ContentLibraryClient() {
           ? [...new Set([...current, ...visibleItems.map((item) => item.id)])]
           : current.filter((id) => !visibleItems.some((item) => item.id === id)))} /> Select visible</label>
         <p>{visibleItems.length} {visibleItems.length === 1 ? "item" : "items"}{visibleItems.length !== items.length ? ` shown · ${items.length} loaded` : " loaded"}</p>
-        {(search || formatFilter !== "all" || platformFilter !== "all" || statusFilter !== "all" || brandFilter !== "all" || sortOrder !== "newest") && <button type="button" className="library-clear-filters" onClick={clearFilters}>Clear filters</button>}
+        {(search || selectedCountry || formatFilter !== "all" || platformFilter !== "all" || statusFilter !== "all" || brandFilter !== "all" || sortOrder !== "newest") && <button type="button" className="library-clear-filters" onClick={clearFilters}>Clear filters</button>}
       </div>}
       {selectedItems.length > 0 && <div className="library-selection-bar" role="region" aria-label="Selected content actions">
         <strong>{selectedItems.length} selected</strong>
         <div><button type="button" className="button button-primary" disabled={bulkBusy} onClick={() => void duplicateSelected()}>{bulkBusy ? "Working…" : "Duplicate selected"}</button><button type="button" className="button button-outline library-bulk-delete" disabled={bulkBusy} onClick={() => void deleteSelected()}>Delete selected</button><button type="button" className="button button-outline library-selection-clear" disabled={bulkBusy} onClick={() => setSelectedIds([])}>Clear selection</button></div>
       </div>}
-      {loading ? <p className="loading-label">Loading your content library…</p> : items.length === 0 ? (
+      {loading ? <p className="loading-label">Loading your content library…</p> : items.length === 0 && !hasActiveFilters ? (
         <article className="section-empty-state"><span className="section-empty-icon"><Files size={22} aria-hidden="true" /></span><h2>No content saved yet</h2><p>Create a caption, carousel, story or video script to add it to this library.</p><Link className="button button-gold" href="/dashboard/create">Create content</Link></article>
       ) : visibleItems.length === 0 ? (
         <article className="section-empty-state"><h2>No matching content</h2><p>Try a different search or update your filters.</p><button className="button button-outline" type="button" onClick={clearFilters}>Clear filters</button></article>
@@ -305,9 +346,37 @@ export function ContentLibraryClient() {
                 <>
                   <h2>{item.contentJson.title ?? "Untitled content"}</h2>
                   {(item.contentJson.caption || item.request) && <p>{item.contentJson.caption || `Brief: ${item.request}`}</p>}
-                  <div className="library-item-meta"><strong>{item.brand.name}</strong><span>{new Date(item.createdAt).toLocaleDateString()}</span></div>
+                  <div className="library-item-meta"><strong>{item.brand.name}</strong><span>{item.brand.profile?.country?.trim() || "Country not set"}</span><span>{new Date(item.createdAt).toLocaleDateString()}</span></div>
                   {item.contentJson.platforms?.length ? <div className="library-platforms" aria-label="Target platforms">{item.contentJson.platforms.map((platform) => <span key={platform}>{platform}</span>)}</div> : null}
-                  <details className="content-detail"><summary>View full content</summary><p>Brief: {item.request || "No brief provided"}</p><p>Hashtags: {item.contentJson.hashtags?.join(" ") || "None"}</p><p>Platforms: {item.contentJson.platforms?.join(", ") || "Not set"}</p></details>
+                  <details className="content-detail"><summary>View full content and brief</summary>
+                    <p><strong>Brief:</strong> {item.request || "No brief provided"}</p>
+                    {item.contentJson.idea && <p><strong>Idea:</strong> {item.contentJson.idea}</p>}
+                    {item.contentJson.pillar && <p><strong>Content pillar:</strong> {item.contentJson.pillar}</p>}
+                    {item.contentJson.caption && <p><strong>Caption:</strong> {item.contentJson.caption}</p>}
+                    {item.contentJson.tone && <p><strong>Tone:</strong> {item.contentJson.tone}</p>}
+                    {item.contentJson.language && <p><strong>Language:</strong> {item.contentJson.language}</p>}
+                    {item.contentJson.posterText && <p><strong>Creative text:</strong> {item.contentJson.posterText.headline}<br />{item.contentJson.posterText.supportingLine}<br />{item.contentJson.posterText.callToAction}</p>}
+                    {item.contentJson.videoBrief && <p><strong>Video brief:</strong> {item.contentJson.videoBrief.storyType}, {item.contentJson.videoBrief.durationSeconds} seconds, {item.contentJson.videoBrief.visualStyle}, {item.contentJson.videoBrief.narration}, {item.contentJson.videoBrief.musicMood}. {item.contentJson.videoBrief.imageDirection}</p>}
+                    {item.contentJson.slides?.map((slide, index) => <p key={`slide-${index}`}><strong>Slide {index + 1}:</strong> {typeof slide === "string" ? slide : [slide.headline, slide.subheading, slide.body].filter(Boolean).join(" ")}</p>)}
+                    {item.contentJson.sections?.map((section, index) => <p key={`section-${index}`}><strong>Section {index + 1}:</strong> {section}</p>)}
+                    {item.contentJson.scenes?.map((scene, index) => <p key={`scene-${index}`}><strong>Scene {index + 1}:</strong> {scene}</p>)}
+                    {item.contentJson.platformCaptions?.map((copy) => <p key={copy.platform}>
+                      <strong>{copy.platform} copy:</strong> {copy.caption}{copy.hashtags?.length ? ` ${copy.hashtags.join(" ")}` : ""}
+                      {copy.hook && <> <br /><strong>Hook:</strong> {copy.hook}</>}
+                      {copy.title && <> <br /><strong>Title:</strong> {copy.title}</>}
+                      {copy.description && <> <br /><strong>Description:</strong> {copy.description}</>}
+                      {copy.callToAction && <> <br /><strong>Call to action:</strong> {copy.callToAction}</>}
+                      {copy.altText && <> <br /><strong>Alt text:</strong> {copy.altText}</>}
+                      {copy.bestFormat && <> <br /><strong>Recommended format:</strong> {copy.bestFormat}</>}
+                      {copy.formatReason && <> <br /><strong>Format rationale:</strong> {copy.formatReason}</>}
+                      {copy.imageRatio && <> <br /><strong>Image ratio:</strong> {copy.imageRatio}</>}
+                      {copy.recommendedTemplate && <> <br /><strong>Recommended template:</strong> {copy.recommendedTemplate}</>}
+                      {copy.firstComment && <> <br /><strong>First comment:</strong> {copy.firstComment}</>}
+                    </p>)}
+                    <p><strong>Hashtags:</strong> {item.contentJson.hashtags?.join(" ") || "None"}</p>
+                    <p><strong>Platforms:</strong> {item.contentJson.platforms?.join(", ") || "Not set"}</p>
+                    {item.contentJson.firstComment && <p><strong>First comment:</strong> {item.contentJson.firstComment}</p>}
+                  </details>
                   <div className="library-actions library-primary-actions">
                     <button type="button" onClick={() => beginEdit(item)}>Edit</button>
                     <button type="button" onClick={() => void duplicateItem(item.id)}>Duplicate</button>

@@ -235,13 +235,21 @@ router.post("/:id/execute", requireWritableWorkspace, async (req, res, next) => 
       item: z.infer<typeof planItemSchema>;
       content: Prisma.JsonObject;
       caption: string;
+      captions: Record<string, string>;
       designId: string | null;
       media: Prisma.InputJsonValue | typeof Prisma.JsonNull;
     }> = [];
     for (const item of items) {
       const content = contentById.get(item.contentId)!;
       const caption = typeof content.caption === "string" ? content.caption : "";
-      const quality = checkPostQuality(item.platforms, Object.fromEntries(item.platforms.map((platform) => [platform, caption])), bannedWords);
+      const generatedPlatformCaptions = Array.isArray(content.platformCaptions) ? content.platformCaptions : [];
+      const captions = Object.fromEntries(item.platforms.map((platform) => {
+        const platformCopy = generatedPlatformCaptions.find((value): value is Prisma.JsonObject =>
+          isJsonRecord(value) && value.platform === platform && typeof value.caption === "string",
+        );
+        return [platform, platformCopy && typeof platformCopy.caption === "string" ? platformCopy.caption : caption];
+      }));
+      const quality = checkPostQuality(item.platforms, captions, bannedWords);
       if (!quality.passed) {
         res.status(422).json({ error: `Resolve quality issues for “${typeof content.title === "string" ? content.title : item.format}” before executing this plan.`, quality });
         return;
@@ -316,7 +324,7 @@ router.post("/:id/execute", requireWritableWorkspace, async (req, res, next) => 
         designId = design.id;
         if (item.format !== "carousel" && design.previewUrl) media = [design.previewUrl];
       }
-      prepared.push({ item, content, caption, designId, media });
+      prepared.push({ item, content, caption, captions, designId, media });
     }
 
     const execution = await prisma.$transaction(async (tx) => {
@@ -352,7 +360,7 @@ router.post("/:id/execute", requireWritableWorkspace, async (req, res, next) => 
             postId: post.id,
             platform,
             socialAccountId: platform === "Instagram" ? account?.id ?? null : platform === "Facebook" ? facebookAccount?.id ?? null : null,
-            captionOverride: entry.caption,
+            captionOverride: entry.captions[platform] ?? entry.caption,
             media: entry.media,
             status: "PENDING",
           },

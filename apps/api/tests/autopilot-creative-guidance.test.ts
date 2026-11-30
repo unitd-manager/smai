@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createDesignDocument, renderDesignPageSvg } from "@united-technologies/shared/design-document";
-import { buildAutopilotCompetitorGuidance, readAutopilotScheduleSettings } from "../src/services/instagram-autopilot.js";
+import { buildAutopilotCompetitorGuidance, buildAutopilotMarketingBrainGuidance, getAutopilotRunProgress, getAutopilotWeeklyRunSettings, readAutopilotScheduleSettings } from "../src/services/instagram-autopilot.js";
 import { starterTemplates } from "../src/services/template-library.js";
 
 test("competitor guidance summarizes strategy signals without using post copy", () => {
@@ -29,6 +29,17 @@ test("autopilot competitor guidance is empty when there are no analyzed signals"
   }]), "");
 });
 
+test("Autopilot applies Marketing Brain recommendations without promising outcomes", () => {
+  const guidance = buildAutopilotMarketingBrainGuidance([{
+    title: "Test a distinct content angle",
+    explanation: "A saved competitor analysis suggests a useful topic to validate with your audience.",
+  }]);
+
+  assert.match(guidance, /Test a distinct content angle/);
+  assert.match(guidance, /not guaranteed outcomes/);
+  assert.equal(buildAutopilotMarketingBrainGuidance([]), "");
+});
+
 test("weekly settings preserve template choices and default older settings to AI", () => {
   const configured = readAutopilotScheduleSettings({
     creationMode: "template",
@@ -40,16 +51,55 @@ test("weekly settings preserve template choices and default older settings to AI
   assert.deepEqual(configured.templateIds, { post: "starter-post-1" });
   assert.equal(configured.automationCreationMode, "ai");
   assert.deepEqual(configured.automationTemplateIds, {});
-  assert.equal(readAutopilotScheduleSettings({}).creationMode, "ai");
+  const defaults = readAutopilotScheduleSettings({});
+  assert.equal(defaults.creationMode, "ai");
+  assert.equal(defaults.weekday, 2);
+  assert.equal(defaults.time, "09:00");
 });
 
 test("legacy recurring settings inherit their previous creation mode", () => {
   const legacy = readAutopilotScheduleSettings({
     creationMode: "template",
     templateIds: { post: "starter-post-1" },
+    counts: { post: 2, carousel: 1 },
   });
   assert.equal(legacy.automationCreationMode, "template");
   assert.deepEqual(legacy.automationTemplateIds, { post: "starter-post-1" });
+  assert.deepEqual(legacy.automationCounts, legacy.counts);
+});
+
+test("manual and weekly Autopilot batches keep separate format counts", () => {
+  const configured = readAutopilotScheduleSettings({
+    counts: { post: 2, carousel: 1 },
+    automationCounts: { post: 1, carousel: 4 },
+  });
+  assert.equal(configured.counts.post, 2);
+  assert.equal(configured.counts.carousel, 1);
+  assert.equal(configured.automationCounts.post, 1);
+  assert.equal(configured.automationCounts.carousel, 4);
+  const weeklyRun = getAutopilotWeeklyRunSettings(configured);
+  assert.deepEqual(weeklyRun.counts, configured.automationCounts);
+  assert.equal(weeklyRun.creationMode, configured.automationCreationMode);
+});
+
+test("Autopilot reports per-post generation progress from saved batch assets", () => {
+  const progress = getAutopilotRunProgress({
+    status: "GENERATING",
+    contentIds: {
+      __settings: { counts: { post: 2, carousel: 1 } },
+      "0": "content-one",
+      "1": "content-two",
+    },
+    videoJobIds: {},
+  });
+
+  assert.equal(progress.total, 3);
+  assert.equal(progress.completed, 2);
+  assert.deepEqual(progress.items.map(({ number, format, status }) => ({ number, format, status })), [
+    { number: 1, format: "post", status: "READY" },
+    { number: 2, format: "carousel", status: "READY" },
+    { number: 3, format: "post", status: "GENERATING" },
+  ]);
 });
 
 test("manual and recurring video settings stay independent and older schedules get safe defaults", () => {

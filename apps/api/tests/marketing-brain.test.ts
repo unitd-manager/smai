@@ -65,6 +65,27 @@ test("Marketing Brain links an upcoming local seasonal moment to a prefilled cam
   assert.match(seasonal?.explanation ?? "", /planning prompt/);
 });
 
+test("Marketing Brain turns saved competitor opportunities into evidence-limited campaign ideas", () => {
+  const suggestions = createRecommendationSuggestions({
+    now,
+    posts: [],
+    generated: [],
+    goals: ["awareness"],
+    analyticsAvailable: false,
+    competitorInsights: [{
+      name: "Example Clinic",
+      observedAt: new Date("2026-11-04T00:00:00.000Z"),
+      opportunities: ["Clear appointment preparation guidance"],
+    }],
+  });
+  const competitorSuggestion = suggestions.find((suggestion) => suggestion.key === "competitor-opportunity");
+
+  assert.match(competitorSuggestion?.title ?? "", /appointment preparation guidance/);
+  assert.match(competitorSuggestion?.explanation ?? "", /hypothesis/);
+  assert.match(competitorSuggestion?.actionHref ?? "", /dashboard\/campaigns\?goal=/);
+  assert.equal(competitorSuggestion?.metadata.evidenceLimited, true);
+});
+
 test("the industry cache provides bounded, explicit guidance without representing it as external research", () => {
   const knowledge = getIndustryKnowledge("Healthcare", "Community clinic");
   assert.match(knowledge.guidance.join(" "), /unsupported health outcomes/);

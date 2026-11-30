@@ -184,7 +184,7 @@ router.post("/", requireWritableWorkspace, async (req, res, next) => {
         select: { name: true, status: true, planJson: true },
       }),
       prisma.marketingRecommendation.findMany({
-        where: { workspaceId: req.workspace!.id, brandId: brand.id, status: "ACTIVE" },
+        where: { workspaceId: req.workspace!.id, brandId: brand.id, status: { in: ["ACTIVE", "ACCEPTED"] } },
         orderBy: { updatedAt: "desc" },
         take: 8,
         select: { title: true, explanation: true },
@@ -203,6 +203,17 @@ router.post("/", requireWritableWorkspace, async (req, res, next) => {
         },
       }),
     ]);
+    const competitorInsights = competitors.flatMap((competitor) => {
+      const analysis = competitor.snapshots
+        .map((snapshot) => snapshot.analysisJson)
+        .find((value) => isJsonObject(value) && typeof value.summary === "string");
+      if (!isJsonObject(analysis) || typeof analysis.summary !== "string") return [];
+      const opportunityValues: unknown = analysis.opportunities;
+      const opportunities = Array.isArray(opportunityValues)
+        ? opportunityValues.flatMap((value) => isJsonObject(value) && typeof value.title === "string" ? [value.title] : []).slice(0, 5)
+        : [];
+      return [{ competitorName: competitor.name, summary: analysis.summary, opportunities }];
+    });
 
     const histories = existingPlans.flatMap((plan) => {
       const campaign = campaignFromPlan(plan.planJson);
@@ -250,17 +261,7 @@ router.post("/", requireWritableWorkspace, async (req, res, next) => {
         analyticsAvailable: analyticsCount > 0,
       },
       marketingBrainInsights,
-      competitorInsights: competitors.flatMap((competitor) => {
-        const analysis = competitor.snapshots
-          .map((snapshot) => snapshot.analysisJson)
-          .find((value) => isJsonObject(value) && typeof value.summary === "string");
-        if (!isJsonObject(analysis) || typeof analysis.summary !== "string") return [];
-        const opportunityValues: unknown = analysis.opportunities;
-        const opportunities = Array.isArray(opportunityValues)
-          ? opportunityValues.flatMap((value) => isJsonObject(value) && typeof value.title === "string" ? [value.title] : []).slice(0, 5)
-          : [];
-        return [{ competitorName: competitor.name, summary: analysis.summary, opportunities }];
-      }),
+      competitorInsights,
       history: histories,
     } as const;
     let strategy: Awaited<ReturnType<typeof generateCampaignStrategy>>;
@@ -300,9 +301,18 @@ router.post("/", requireWritableWorkspace, async (req, res, next) => {
       contentIds: [],
       trackingConfigured: false,
       research: {
-        sourcesUsed: ["User-provided campaign brief", "Saved brand profile", "Workspace content and media inventory"],
+        sourcesUsed: [
+          "User-provided campaign brief",
+          "Saved brand profile",
+          "Workspace content and media inventory",
+          ...(marketingBrainInsights.length ? ["Active or accepted Marketing Brain recommendations"] : []),
+          ...(competitorInsights.length ? ["Saved Competitor Intelligence analyses and opportunities"] : []),
+        ],
         externalResearchConnected: false,
-        limitations: ["No external keyword, trend, competitor, or search-volume research service is connected."],
+        limitations: [
+          "No live keyword, search-volume, or trend research service is connected.",
+          ...(!competitorInsights.length ? ["No analyzed Competitor Intelligence snapshot was available for this campaign."] : []),
+        ],
       },
       connectedAccounts: connectedAccounts.map((account) => ({ platform: account.provider, displayName: account.displayName })),
       analyticsAvailable: analyticsCount > 0,

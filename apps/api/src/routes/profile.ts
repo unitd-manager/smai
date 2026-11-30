@@ -11,7 +11,7 @@ import {
 } from "../middleware/auth.js";
 import { isInstagramMediaHostingConfigured } from "../services/instagram.js";
 import { runInstagramAutopilot } from "../services/instagram-autopilot.js";
-import { autopilotFormatOptions, defaultAutopilotVideoSettings, defaultInstagramAutopilotScheduleSettings, defaultInstagramAutopilotSettings, getAutopilotPostCount, readAutopilotScheduleSettings } from "../services/instagram-autopilot.js";
+import { autopilotFormatOptions, defaultAutopilotVideoSettings, defaultInstagramAutopilotScheduleSettings, defaultInstagramAutopilotSettings, getAutopilotPostCount, getAutopilotRunProgress, readAutopilotScheduleSettings } from "../services/instagram-autopilot.js";
 import { getNextWeeklyAutopilotRunAt } from "../services/instagram-autopilot-schedule.js";
 import { starterTemplates } from "../services/template-library.js";
 import { enqueueCompetitorResearch } from "../services/competitor-research-worker.js";
@@ -49,7 +49,6 @@ const autopilotRunSchema = z.object({
 }).default(defaultInstagramAutopilotSettings).superRefine((settings, context) => {
   const total = getAutopilotPostCount(settings);
   if (total < 1 || total > 30) context.addIssue({ code: "custom", path: ["counts"], message: "Choose between 1 and 30 posts for each Autopilot run." });
-  if (total < settings.days) context.addIssue({ code: "custom", path: ["days"], message: "Choose no more scheduled days than posts." });
   if (settings.counts["video-product-demo"] + settings.counts["video-avatar"] > 0 &&
     (settings.videoSettings.videoType !== "product-motion" || settings.videoSettings.narrationEnabled) &&
     !settings.videoSettings.voiceName) {
@@ -67,14 +66,12 @@ const autopilotAutomationSchema = z.object({
   ...autopilotSourceSchema,
   ...autopilotAutomationSourceSchema,
   counts: z.object(Object.fromEntries(autopilotFormatOptions.map((format) => [format, z.number().int().min(0).max(30).default(defaultInstagramAutopilotSettings.counts[format])])) as Record<typeof autopilotFormatOptions[number], z.ZodDefault<z.ZodNumber>>),
+  automationCounts: z.object(Object.fromEntries(autopilotFormatOptions.map((format) => [format, z.number().int().min(0).max(30).default(defaultInstagramAutopilotSettings.counts[format])])) as Record<typeof autopilotFormatOptions[number], z.ZodDefault<z.ZodNumber>>).optional(),
 }).superRefine((settings, context) => {
-  const total = getAutopilotPostCount(settings);
-  if (total < 1 || total > 30) context.addIssue({ code: "custom", path: ["counts"], message: "Choose between 1 and 30 posts for each weekly run." });
-  if (total < settings.days) context.addIssue({ code: "custom", path: ["days"], message: "Choose no more scheduled days than posts." });
-  if (settings.counts["video-product-demo"] + settings.counts["video-avatar"] > 0) {
-    if ((settings.videoSettings.videoType !== "product-motion" || settings.videoSettings.narrationEnabled) && !settings.videoSettings.voiceName) {
-      context.addIssue({ code: "custom", path: ["videoSettings", "voiceName"], message: "Choose a voice for manual video generation." });
-    }
+  const automationCounts = settings.automationCounts ?? settings.counts;
+  const weeklyTotal = Object.values(automationCounts).reduce((sum, count) => sum + count, 0);
+  if (weeklyTotal < 1 || weeklyTotal > 30) context.addIssue({ code: "custom", path: ["automationCounts"], message: "Choose between 1 and 30 posts for each weekly batch." });
+  if (automationCounts["video-product-demo"] + automationCounts["video-avatar"] > 0) {
     if ((settings.automationVideoSettings.videoType !== "product-motion" || settings.automationVideoSettings.narrationEnabled) && !settings.automationVideoSettings.voiceName) {
       context.addIssue({ code: "custom", path: ["automationVideoSettings", "voiceName"], message: "Choose a voice for recurring video generation." });
     }
@@ -137,7 +134,7 @@ async function getInstagramAutopilotStatus(workspaceId: string, brandId?: string
       instagramAutopilotRuns: {
         orderBy: { createdAt: "desc" },
         take: 1,
-        select: { id: true, status: true, error: true, createdAt: true, completedAt: true },
+        select: { id: true, status: true, error: true, createdAt: true, completedAt: true, contentIds: true, videoJobIds: true, nextAttemptAt: true },
       },
     },
   });
@@ -225,6 +222,29 @@ async function getInstagramAutopilotStatus(workspaceId: string, brandId?: string
   if (!galleryImageCount) videoBlockers.push("Add at least one image to Gallery for Magic Hour product and avatar videos.");
   if (!ownerExists) blockers.push("This workspace needs an owner account to receive approval emails.");
 
+  const latestRun = brand.instagramAutopilotRuns[0] ?? null;
+  let latestRunEmailStatus: "SENT" | "PENDING" | "REVIEWED" | null = null;
+  if (latestRun?.status === "IN_REVIEW") {
+    const rawContentIds = latestRun.contentIds;
+    const approvalPostIds = rawContentIds && typeof rawContentIds === "object" && !Array.isArray(rawContentIds) &&
+      Array.isArray(rawContentIds.__approvalPostIds)
+      ? rawContentIds.__approvalPostIds.filter((id): id is string => typeof id === "string")
+      : [];
+    if (approvalPostIds.length) {
+      const approvalEmails = await prisma.approval.findMany({
+        where: { workspaceId, postId: { in: approvalPostIds } },
+        select: { status: true, emailSentAt: true },
+      });
+      if (approvalEmails.length !== approvalPostIds.length) {
+        latestRunEmailStatus = "PENDING";
+      } else if (approvalEmails.every(({ status }) => status !== "PENDING")) {
+        latestRunEmailStatus = "REVIEWED";
+      } else {
+        latestRunEmailStatus = approvalEmails.every(({ emailSentAt }) => emailSentAt !== null) ? "SENT" : "PENDING";
+      }
+    }
+  }
+
   return {
     brand: {
       id: brand.id,
@@ -235,7 +255,16 @@ async function getInstagramAutopilotStatus(workspaceId: string, brandId?: string
       instagramAutopilotNextRunAt: brand.profile?.instagramAutopilotNextRunAt ?? null,
       automationSettings: readAutopilotScheduleSettings(brand.profile?.instagramAutopilotSettings ?? null),
     },
-    latestRun: brand.instagramAutopilotRuns[0] ?? null,
+    latestRun: latestRun ? {
+      id: latestRun.id,
+      status: latestRun.status,
+      error: latestRun.error,
+      createdAt: latestRun.createdAt,
+      completedAt: latestRun.completedAt,
+      nextAttemptAt: latestRun.nextAttemptAt,
+      progress: getAutopilotRunProgress(latestRun),
+      emailStatus: latestRunEmailStatus,
+    } : null,
     blockers,
     videoBlockers,
     ready: blockers.length === 0,
@@ -316,14 +345,13 @@ router.get("/instagram-autopilot/status", async (req, res, next) => {
 router.put("/instagram-autopilot/settings", requireWorkspaceRole("OWNER"), requireWritableWorkspace, async (req, res, next) => {
   try {
     const settings = autopilotAutomationSchema.parse(req.body ?? {});
-    const batchTemplateError = await validateAutopilotTemplates(req.workspace!.id, settings);
     const recurringTemplateError = await validateAutopilotTemplates(req.workspace!.id, {
       creationMode: settings.automationCreationMode,
       templateIds: settings.automationTemplateIds,
-      counts: settings.counts,
+      counts: settings.automationCounts ?? settings.counts,
     });
-    if (batchTemplateError || recurringTemplateError) {
-      res.status(400).json({ error: batchTemplateError ?? recurringTemplateError });
+    if (recurringTemplateError) {
+      res.status(400).json({ error: recurringTemplateError });
       return;
     }
     const brand = await prisma.brand.findFirst({
@@ -351,6 +379,7 @@ router.put("/instagram-autopilot/settings", requireWorkspaceRole("OWNER"), requi
           time: settings.time,
           days: settings.days,
           counts: settings.counts,
+          automationCounts: settings.automationCounts ?? settings.counts,
           campaignGoal: settings.campaignGoal,
           creationMode: settings.creationMode,
           templateIds: settings.templateIds,
@@ -368,6 +397,7 @@ router.put("/instagram-autopilot/settings", requireWorkspaceRole("OWNER"), requi
           time: settings.time,
           days: settings.days,
           counts: settings.counts,
+          automationCounts: settings.automationCounts ?? settings.counts,
           campaignGoal: settings.campaignGoal,
           creationMode: settings.creationMode,
           templateIds: settings.templateIds,
@@ -390,6 +420,7 @@ router.put("/instagram-autopilot/settings", requireWorkspaceRole("OWNER"), requi
           time: settings.time,
           days: settings.days,
           totalPosts: getAutopilotPostCount(settings),
+          weeklyTotalPosts: Object.values(settings.automationCounts ?? settings.counts).reduce((sum, count) => sum + count, 0),
           batchCreationMode: settings.creationMode,
           automationCreationMode: settings.automationCreationMode,
           batchVideoType: settings.videoSettings.videoType,

@@ -77,6 +77,37 @@ test("Cloudflare Workers AI uses chat completions with JSON output and business 
   }
 });
 
+test("content prompts preserve native limits, supplied templates, and healthcare safeguards", async () => {
+  const provider = new CloudflareContentProvider(cloudflareAccountId, "cf-test-token", cloudflareModel);
+  const originalFetch = globalThis.fetch;
+  const healthcareRequest: ContentRequest = {
+    ...request,
+    idea: "Explain the clinic's appointment process in a reassuring, practical way.",
+    formats: ["post"],
+    platforms: ["Instagram"],
+    brand: { ...request.brand, industry: "Healthcare" },
+    template: { name: "Clinic editorial post", layout: "Editorial portrait with room for a concise headline" },
+  };
+  let messages: Array<{ role: string; content: string }> = [];
+  globalThis.fetch = async (_input, init) => {
+    const body = JSON.parse(String(init?.body)) as { messages: Array<{ role: string; content: string }> };
+    messages = body.messages;
+    return cloudflareResponse(JSON.stringify({ items: [validAsset] }));
+  };
+
+  try {
+    await provider.generate(healthcareRequest);
+    const systemPrompt = messages.find((message) => message.role === "system")?.content ?? "";
+    const userPrompt = messages.find((message) => message.role === "user")?.content ?? "";
+    assert.match(systemPrompt, /Do not impose a global word-count cap/);
+    assert.match(systemPrompt, /do not provide diagnosis or treatment advice/i);
+    assert.match(userPrompt, /Clinic editorial post/);
+    assert.match(userPrompt, /Instagram/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("Cloudflare Workers AI retries invalid JSON once and then returns validated output", async () => {
   const provider = new CloudflareContentProvider(cloudflareAccountId, "cf-test-token", cloudflareModel);
   const originalFetch = globalThis.fetch;
