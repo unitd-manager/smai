@@ -14717,7 +14717,11 @@ html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .campai
   padding: 16px 0;
   background: transparent;
 }
-html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .campaign-moments-heading { align-items: flex-end; gap: 16px; }
+html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .campaign-moments-heading {
+  align-items: flex-start;
+  gap: 16px;
+  padding-inline: 12px;
+}
 html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .campaign-moments-heading :is(.eyebrow, h2, p:not(.eyebrow)) { margin: 0; }
 html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .campaign-moments-heading h2 {
   margin-block: 4px !important;
@@ -14899,9 +14903,10 @@ html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .campai
 html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .campaign-results,
 html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .campaign-intelligence-workspace { display: grid; gap: 20px; margin: 0; }
 html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .created-results-heading {
-  align-items: flex-end;
+  align-items: flex-start;
   gap: 16px;
   margin: 0;
+  padding-inline: 16px;
 }
 html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .created-results-heading > div { min-width: 0; }
 html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .created-results-heading :is(.card-kicker, h2, p:not(.card-kicker)) { margin: 0; }
@@ -15093,6 +15098,8 @@ html[data-theme-preset] body .app-shell .dashboard-content.campaign-page :is(but
   html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .campaign-form,
   html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .campaign-history-section { padding: 16px; }
   html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .campaign-history-section { padding-inline: 0; }
+  html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .created-results-heading { align-items: flex-start; flex-direction: column; }
+  html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .created-results-heading > button { align-self: flex-start; }
   html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .campaign-fields > .create-fieldset { padding-top: 12px; }
   html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .campaign-form > .button-gold { width: 100%; min-width: 0; }
   html[data-theme-preset] body .app-shell .dashboard-content.campaign-page .campaign-section-heading { align-items: flex-start; flex-direction: column; }
