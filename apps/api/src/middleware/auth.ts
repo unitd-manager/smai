@@ -89,6 +89,10 @@ export async function requireCompleteBrandProfile(req: Request, res: Response, n
     res.status(500).json({ error: "Workspace context is missing." });
     return;
   }
+  if (req.method === "GET") {
+    next();
+    return;
+  }
   try {
     const brandId = req.header("x-brand-id");
     const brand = await prisma.brand.findFirst({

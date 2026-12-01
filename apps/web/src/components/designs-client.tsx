@@ -151,12 +151,19 @@ export function DesignsClient() {
       const params = new URLSearchParams({ summary: "true" });
       if (selectedBrand !== "active") params.set("brandId", selectedBrand);
       const filter = `?${params}`;
-      const [designResponse, contentResponse] = await Promise.all([
+      const [designResult, contentResult] = await Promise.allSettled([
         apiRequest<{ designs: Design[] }>(`/api/designs${filter}`),
         apiRequest<{ items: GeneratedContent[] }>(`/api/content${filter}`),
       ]);
-      setDesigns(designResponse.designs);
-      setContentById(Object.fromEntries(contentResponse.items.map((item) => [item.id, item])));
+      if (designResult.status === "fulfilled") setDesigns(designResult.value.designs);
+      if (contentResult.status === "fulfilled") setContentById(Object.fromEntries(contentResult.value.items.map((item) => [item.id, item])));
+      if (designResult.status === "rejected" && contentResult.status === "rejected") {
+        const designError = designResult.reason;
+        throw designError instanceof Error ? designError : new Error("Could not load designs.");
+      }
+      if (designResult.status === "rejected") {
+        throw designResult.reason instanceof Error ? designResult.reason : new Error("Could not load designs.");
+      }
       setError("");
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not load designs.");
