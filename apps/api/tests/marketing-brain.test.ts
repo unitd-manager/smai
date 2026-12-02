@@ -1,10 +1,34 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createRecommendationSuggestions } from "../src/services/marketing-brain.js";
+import { buildPublishingDirection, createRecommendationSuggestions } from "../src/services/marketing-brain.js";
 import { getIndustryKnowledge } from "../src/services/industry-knowledge.js";
 import { getUpcomingSeasonalMoments } from "../src/data/seasonal-calendar.js";
 
 const now = new Date("2026-11-05T00:00:00.000Z");
+
+test("Marketing Brain includes the latest draft publishing direction for preview", () => {
+  const weeklyPlan = [{
+    day: "Monday",
+    platform: "Instagram",
+    format: "carousel",
+    objective: "Encourage saves",
+    pillar: "Useful tips",
+    topic: "A quick planning guide",
+    creativeBrief: "Show three practical steps.",
+  }];
+  const direction = buildPublishingDirection("DRAFT", {
+    version: 3,
+    status: "DRAFT",
+    strategyJson: { weeklyPlan },
+  });
+
+  assert.deepEqual(direction, { version: 3, status: "DRAFT", weeklyPlan });
+  assert.equal(buildPublishingDirection("APPROVED", {
+    version: 4,
+    status: "DRAFT",
+    strategyJson: { weeklyPlan },
+  })?.status, "DRAFT");
+});
 
 test("Marketing Brain starts with a review-first recommendation when no publishing data exists", () => {
   const suggestions = createRecommendationSuggestions({

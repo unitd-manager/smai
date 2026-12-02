@@ -7,6 +7,7 @@ import { env } from "../env.js";
 import { prisma } from "../db.js";
 import { makeInstagramMediaUrl } from "../services/instagram.js";
 import { renderDesignPageSvg } from "@united-technologies/shared/design-document";
+import { attachTenantContext } from "../services/tenant-db.js";
 
 export const approvalEmailRouter = Router();
 const responseSchema = z.object({ status: z.enum(["APPROVED", "CHANGES_REQUESTED"]), comment: z.string().trim().max(1000).default("") });
@@ -32,6 +33,20 @@ function getBatchClaims(token: string) {
   const payload = jwt.verify(token, env.JWT_ACCESS_SECRET, { issuer: batchIssuer }) as JwtPayload;
   return batchClaimsSchema.parse(payload);
 }
+
+approvalEmailRouter.use("/batch/:token", async (req, _res, next) => {
+  try {
+    const token = z.string().min(32).max(4096).parse(req.params.token);
+    const claims = getBatchClaims(token);
+    await attachTenantContext(claims.workspaceId, _res, next);
+  } catch (error) {
+    if (error instanceof jwt.JsonWebTokenError || error instanceof jwt.TokenExpiredError || error instanceof z.ZodError) {
+      next();
+      return;
+    }
+    next(error);
+  }
+});
 
 approvalEmailRouter.get("/batch/:token", async (req, res, next) => {
   try {
@@ -95,7 +110,7 @@ approvalEmailRouter.get("/batch/:token", async (req, res, next) => {
           targets: post.targets.map(({ id: targetId, platform }) => ({ id: targetId, platform })),
           previewUrl: post.designId ? previewByDesign.get(post.designId)?.previewUrl ?? null : null,
           previewPages: post.designId ? previewByDesign.get(post.designId)?.previewPages ?? [] : [],
-          videoPreviewUrl: videoTarget ? makeInstagramMediaUrl(videoTarget.id, 0, "video") : null,
+          videoPreviewUrl: videoTarget ? makeInstagramMediaUrl(videoTarget.id, claims.workspaceId, 0, "video") : null,
         };
       }),
     });

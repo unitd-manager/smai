@@ -1,10 +1,12 @@
 node_modules/
+apps/api/src/generated/
 .next/
 dist/
 coverage/
 apps/api/assets/rendered/
 apps/api/assets/video-work/
 apps/api/assets/voices/
+apps/api/uploads/
 .env
 .env.*
 !.env.example

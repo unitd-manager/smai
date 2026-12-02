@@ -50,6 +50,7 @@ type Workspace = {
   trialDaysRemaining: number;
   subscriptionStatus: string | null;
   agencyOwner: boolean;
+  tenantStatus: string;
   brands: Array<{ id: string; name: string }>;
 };
 
@@ -218,13 +219,48 @@ export function WorkspaceShell({
           return;
         }
         setError(requestError instanceof Error ? requestError.message : "Could not load your workspace.");
+        setProfileGateChecking(false);
       })
       .finally(() => setLoading(false));
 
   }, [router]);
 
+  const hasProvisioningWorkspace = workspaces.some(
+    (workspace) => workspace.tenantStatus !== "READY" && workspace.tenantStatus !== "MISSING",
+  );
+  const activeWorkspace = workspaces.find((workspace) => workspace.id === activeWorkspaceId);
+
+  useEffect(() => {
+    if (!hasProvisioningWorkspace) return;
+    let active = true;
+    const refreshWorkspaceStatus = async () => {
+      try {
+        const { workspaces: refreshed } = await apiRequest<WorkspaceResponse>("/api/workspaces");
+        if (!active) return;
+        setWorkspaces(refreshed);
+        const selected = refreshed.find((workspace) => workspace.id === activeWorkspaceId);
+        if (selected?.tenantStatus === "READY") {
+          const savedBrandId = window.localStorage.getItem("united-technologies.brandId");
+          const selectedBrandId = selected.brands.some((brand) => brand.id === savedBrandId)
+            ? savedBrandId
+            : selected.brands[0]?.id;
+          if (selectedBrandId) window.localStorage.setItem("united-technologies.brandId", selectedBrandId);
+          else window.localStorage.removeItem("united-technologies.brandId");
+        }
+      } catch (requestError) {
+        if (active) setError(`Could not check workspace setup: ${requestError instanceof Error ? requestError.message : "Unknown error."}`);
+      }
+    };
+    const interval = window.setInterval(() => void refreshWorkspaceStatus(), 3_000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [activeWorkspaceId, hasProvisioningWorkspace]);
+
   useEffect(() => {
     if (!activeWorkspaceId) return;
+    if (activeWorkspace?.tenantStatus !== "READY") return;
     let active = true;
     const loadNotifications = () => apiRequest<{ notifications: NotificationItem[]; unreadCount: number }>("/api/notifications")
       .then((result) => {
@@ -236,7 +272,7 @@ export function WorkspaceShell({
     void loadNotifications();
     const interval = window.setInterval(loadNotifications, 60_000);
     return () => { active = false; window.clearInterval(interval); };
-  }, [activeWorkspaceId]);
+  }, [activeWorkspace?.tenantStatus, activeWorkspaceId]);
 
   async function markNotificationRead(item: NotificationItem) {
     if (item.readAt) return;
@@ -252,6 +288,7 @@ export function WorkspaceShell({
 
   useEffect(() => {
     if (!activeWorkspaceId) return;
+    if (activeWorkspace?.tenantStatus !== "READY") return;
     if (pathname === "/onboarding") return;
     if (verifiedProfileWorkspaceId.current === activeWorkspaceId) {
       return;
@@ -301,7 +338,7 @@ export function WorkspaceShell({
         if (active) setProfileGateChecking(false);
       });
     return () => { active = false; };
-  }, [activeWorkspaceId, pathname, router]);
+  }, [activeWorkspace?.tenantStatus, activeWorkspaceId, pathname, router]);
 
   useEffect(() => {
     const updateConnection = () => setConnectionOffline(!navigator.onLine);
@@ -320,7 +357,7 @@ export function WorkspaceShell({
   }, []);
 
   useEffect(() => {
-    if (!activeWorkspaceId || !enableInstagramMediaSync || profileGateChecking) return;
+    if (!activeWorkspaceId || activeWorkspace?.tenantStatus !== "READY" || !enableInstagramMediaSync || profileGateChecking) return;
     let active = true;
     let syncing = false;
     async function syncInstagramMedia() {
@@ -349,10 +386,11 @@ export function WorkspaceShell({
       active = false;
       window.clearInterval(timer);
     };
-  }, [activeWorkspaceId, enableInstagramMediaSync, profileGateChecking]);
+  }, [activeWorkspace?.tenantStatus, activeWorkspaceId, enableInstagramMediaSync, profileGateChecking]);
 
   useEffect(() => {
     if (!activeWorkspaceId) return;
+    if (activeWorkspace?.tenantStatus !== "READY") return;
     let active = true;
     apiRequest<{
       userSettings: unknown;
@@ -371,7 +409,7 @@ export function WorkspaceShell({
         if (active) setError(`Could not load appearance preferences: ${requestError instanceof Error ? requestError.message : "Unknown error."}`);
       });
     return () => { active = false; };
-  }, [activeWorkspaceId]);
+  }, [activeWorkspace?.tenantStatus, activeWorkspaceId]);
 
   useEffect(() => {
     if (theme === "dark") {
@@ -393,7 +431,6 @@ export function WorkspaceShell({
     return () => window.removeEventListener("keydown", handleShortcut);
   }, []);
 
-  const activeWorkspace = workspaces.find((workspace) => workspace.id === activeWorkspaceId);
   const visibleNavigation = useMemo(
     () => workspaceNavigation.filter((group) =>
       (group.label !== "ADMIN" || isSuperAdmin) &&
@@ -655,8 +692,25 @@ export function WorkspaceShell({
         {instagramSyncMessage && <div className="notice notice-gold" role="status">{instagramSyncMessage}</div>}
         {instagramSyncError && (pathname === "/dashboard/posts" || pathname === "/dashboard/social-accounts") && <div className="shell-error" role="alert">Instagram deletion sync failed: {instagramSyncError}</div>}
         {error && <div className="shell-error" role="alert">{error}</div>}
-        {loading || (pathname !== "/onboarding" && profileGateChecking) ? (
+        {loading || (activeWorkspace?.tenantStatus === "READY" && pathname !== "/onboarding" && profileGateChecking) ? (
           <section className="dashboard-content"><p className="loading-label">Preparing your workspace…</p></section>
+        ) : !activeWorkspace ? (
+          <section className="dashboard-content">
+            <div className="notice notice-error" role="alert">
+              <span>{error
+                ? "Workspace details could not be loaded. Reload to try again."
+                : "No workspace is available for this account."}</span>
+              <button type="button" onClick={() => window.location.reload()}>Reload</button>
+            </div>
+          </section>
+        ) : activeWorkspace.tenantStatus !== "READY" ? (
+          <section className="dashboard-content">
+            <div className="notice notice-error" role="status">
+              {activeWorkspace.tenantStatus === "MISSING"
+                ? "This workspace has no tenant database assigned. Contact support to complete the local workspace migration."
+                : "Your isolated workspace database is being prepared. This page will update automatically."}
+            </div>
+          </section>
         ) : pathname.startsWith("/dashboard/admin-") && !isSuperAdmin ? (
           <section className="dashboard-content"><div className="notice notice-error" role="alert">You do not have permission to access this area.</div></section>
         ) : children}

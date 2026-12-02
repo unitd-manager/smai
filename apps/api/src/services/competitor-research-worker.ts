@@ -7,6 +7,7 @@ import { searchCompetitorSocialProfiles, searchCompetitorWebsites } from "./comp
 import { researchPublicWebsite } from "./public-website-research.js";
 import { collectWithApify } from "./competitor-apify.js";
 import { researchCompetitorSocial } from "./competitor-social-research.js";
+import { enqueueContentStrategyGeneration } from "./content-strategy-worker.js";
 
 type ResearchBrand = Prisma.BrandGetPayload<{ include: { profile: true; kit: true } }>;
 type DiscoveryBrand = Prisma.BrandGetPayload<{ include: { profile: true } }>;
@@ -292,6 +293,37 @@ async function processCompetitorResearchJob() {
       status: state, stage: state === "PARTIAL" ? "Partially completed" : "Completed", progress: 100,
       warnings: warnings.slice(0, 50) as Prisma.InputJsonValue, completedAt: new Date(), error: null,
     } });
+    const activeApprovedStrategy = await prisma.brandStrategy.findFirst({
+      where: { workspaceId: queued.workspaceId, brandId: queued.brandId, status: "APPROVED" },
+      select: {
+        currentVersion: true,
+        versions: { orderBy: { version: "desc" }, take: 1, select: { version: true, status: true } },
+      },
+    });
+    const latestStrategyVersion = activeApprovedStrategy?.versions[0];
+    if (activeApprovedStrategy && latestStrategyVersion?.status === "APPROVED" && latestStrategyVersion.version === activeApprovedStrategy.currentVersion) {
+      try {
+        const strategyJob = await enqueueContentStrategyGeneration(queued.workspaceId, queued.brandId, "profile");
+        if (strategyJob) {
+          warnings.push("A competitor-informed strategy draft is queued for review; the currently approved direction remains active.");
+          await prisma.competitorResearchJob.update({
+            where: { id: queued.id },
+            data: { warnings: warnings.slice(0, 50) as Prisma.InputJsonValue },
+          });
+        }
+      } catch (error) {
+        warnings.push("Competitor research completed, but the strategy refresh could not be queued.");
+        await prisma.competitorResearchJob.update({
+          where: { id: queued.id },
+          data: { warnings: warnings.slice(0, 50) as Prisma.InputJsonValue },
+        });
+        console.error("Could not queue a competitor-informed content strategy refresh.", {
+          jobId: queued.id,
+          brandId: queued.brandId,
+          error,
+        });
+      }
+    }
   } catch (error) {
     const attempts = queued.attempts + 1;
     const message = error instanceof Error ? error.message.slice(0, 2000) : "Competitor research failed.";

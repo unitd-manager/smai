@@ -1,0 +1,2 @@
+ALTER TABLE `TenantDatabase`
+  ALTER COLUMN `status` SET DEFAULT 'QUEUED';

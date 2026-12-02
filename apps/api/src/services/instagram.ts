@@ -295,8 +295,8 @@ export async function listInstagramMediaIds(account: {
   throw new Error("Instagram media history is too large to sync safely in one check.");
 }
 
-function signMediaRequest(targetId: string, mediaIndex: number, expires: string, mediaType: "image" | "video") {
-  return createHmac("sha256", getSocialTokenEncryptionKey()).update(`${targetId}.${mediaIndex}.${expires}.${mediaType}`).digest("base64url");
+function signMediaRequest(targetId: string, workspaceId: string, mediaIndex: number, expires: string, mediaType: "image" | "video") {
+  return createHmac("sha256", getSocialTokenEncryptionKey()).update(`${targetId}.${workspaceId}.${mediaIndex}.${expires}.${mediaType}`).digest("base64url");
 }
 
 export function isInstagramMediaHostingConfigured() {
@@ -353,7 +353,7 @@ export async function assertInstagramMediaHostingAvailable() {
   }
 }
 
-export function makeInstagramMediaUrl(targetId: string, mediaIndex = 0, mediaType: "image" | "video" = "image") {
+export function makeInstagramMediaUrl(targetId: string, workspaceId: string, mediaIndex = 0, mediaType: "image" | "video" = "image") {
   if (!env.PUBLIC_API_URL) {
     throw new Error("Set PUBLIC_API_URL to a public HTTPS API address before publishing Instagram media.");
   }
@@ -366,15 +366,17 @@ export function makeInstagramMediaUrl(targetId: string, mediaIndex = 0, mediaTyp
   }
   const expires = String(Math.floor(Date.now() / 1000) + (mediaType === "video" ? 60 * 60 : 10 * 60));
   const url = new URL(`/api/social-accounts/instagram-media/${encodeURIComponent(targetId)}`, base);
+  url.searchParams.set("workspaceId", workspaceId);
   url.searchParams.set("index", String(mediaIndex));
   url.searchParams.set("type", mediaType);
   url.searchParams.set("expires", expires);
-  url.searchParams.set("signature", signMediaRequest(targetId, mediaIndex, expires, mediaType));
+  url.searchParams.set("signature", signMediaRequest(targetId, workspaceId, mediaIndex, expires, mediaType));
   return url.toString();
 }
 
 export function verifyInstagramMediaSignature(
   targetId: string,
+  workspaceId: string,
   expires: string,
   signature: string,
   mediaIndex = 0,
@@ -387,7 +389,7 @@ export function verifyInstagramMediaSignature(
     expirySeconds > Math.floor(Date.now() / 1000) + maxLifetime) {
     return false;
   }
-  const expected = Buffer.from(signMediaRequest(targetId, mediaIndex, expires, mediaType));
+  const expected = Buffer.from(signMediaRequest(targetId, workspaceId, mediaIndex, expires, mediaType));
   const supplied = Buffer.from(signature);
   return expected.length === supplied.length && timingSafeEqual(expected, supplied);
 }
@@ -427,6 +429,7 @@ async function waitForInstagramContainer(
 }
 
 export async function publishInstagramPost(input: {
+  workspaceId: string;
   targetId: string;
   socialAccountId: string;
   providerAccountId: string;
@@ -468,7 +471,7 @@ export async function publishInstagramPost(input: {
   if (videoStorageKey || importedVideo) {
     const containerForm = new URLSearchParams({
       media_type: "REELS",
-      video_url: makeInstagramMediaUrl(input.targetId, 0, "video"),
+      video_url: makeInstagramMediaUrl(input.targetId, input.workspaceId, 0, "video"),
       caption: input.caption,
       share_to_feed: "true",
       access_token: accessToken,
@@ -482,7 +485,7 @@ export async function publishInstagramPost(input: {
     containerId = instagramContainerId(containerResponse);
   } else if (uploadedImage || imageMedia?.length === 1) {
     const containerForm = new URLSearchParams({
-      image_url: makeInstagramMediaUrl(input.targetId),
+      image_url: makeInstagramMediaUrl(input.targetId, input.workspaceId),
       caption: input.caption,
       access_token: accessToken,
     });
@@ -496,7 +499,7 @@ export async function publishInstagramPost(input: {
   } else if (imageMedia) {
     const childIds = await Promise.all(imageMedia.map(async (_image, mediaIndex) => {
       const childForm = new URLSearchParams({
-        image_url: makeInstagramMediaUrl(input.targetId, mediaIndex),
+        image_url: makeInstagramMediaUrl(input.targetId, input.workspaceId, mediaIndex),
         is_carousel_item: "true",
         access_token: accessToken,
       });

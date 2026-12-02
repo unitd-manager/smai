@@ -72,14 +72,16 @@ const defaultVideoSettings: AutopilotVideoSettings = {
 const formatOptions = [
   { id: "post", label: "Social image", channel: "Instagram" },
   { id: "carousel", label: "Carousel", channel: "Instagram" },
+  { id: "poster", label: "Poster", channel: "Instagram" },
   { id: "brochure", label: "Brochure", channel: "Instagram" },
+  { id: "flyer", label: "Flyer", channel: "Instagram" },
   { id: "video-product-demo", label: "Product demo video", channel: "Magic Hour" },
   { id: "video-avatar", label: "Presenter avatar video", channel: "Magic Hour" },
   { id: "linkedin-banner", label: "LinkedIn banner", channel: "Draft" },
   { id: "facebook-cover", label: "Facebook cover", channel: "Draft" },
 ] as const;
 type FormatId = typeof formatOptions[number]["id"];
-const initialCounts: Record<FormatId, number> = { post: 4, carousel: 3, brochure: 0, "video-product-demo": 0, "video-avatar": 0, "linkedin-banner": 0, "facebook-cover": 0 };
+const initialCounts: Record<FormatId, number> = { post: 2, carousel: 2, poster: 1, brochure: 1, flyer: 1, "video-product-demo": 0, "video-avatar": 0, "linkedin-banner": 0, "facebook-cover": 0 };
 const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 function VideoSettingsFields({ value, onChange, voices, audio }: {

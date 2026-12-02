@@ -18,7 +18,8 @@ import {
 } from "../services/instagram.js";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { fromObjectStorageKey, getStoredObject } from "../services/object-storage.js";
+import { fromObjectStorageKey, getStoredObject, readStoredBytes } from "../services/object-storage.js";
+import { attachTenantContext, runWithTenantContext } from "../services/tenant-db.js";
 
 const router = Router();
 const apiRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -95,6 +96,25 @@ function getCallbackContext(state: string, platform: SocialPlatform) {
   return { payload, returnOrigin, redirectUri };
 }
 
+router.use("/instagram-media/:targetId", async (req, res, next) => {
+  const workspaceId = typeof req.query.workspaceId === "string" ? req.query.workspaceId : "";
+  const targetId = req.params.targetId;
+  const expires = typeof req.query.expires === "string" ? req.query.expires : "";
+  const signature = typeof req.query.signature === "string" ? req.query.signature : "";
+  const mediaType = req.query.type === "video" ? "video" : "image";
+  const mediaIndex = Number(req.query.index ?? 0);
+  if (!env.SOCIAL_TOKEN_ENCRYPTION_KEY || !workspaceId || !signature ||
+    !verifyInstagramMediaSignature(targetId, workspaceId, expires, signature, mediaIndex, mediaType)) {
+    next();
+    return;
+  }
+  try {
+    await attachTenantContext(workspaceId, res, next);
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.get("/instagram-media/:targetId", async (req, res, next) => {
   try {
     if (!env.SOCIAL_TOKEN_ENCRYPTION_KEY) {
@@ -104,16 +124,18 @@ router.get("/instagram-media/:targetId", async (req, res, next) => {
     const targetId = req.params.targetId;
     const expires = req.query.expires;
     const signature = req.query.signature;
+    const workspaceId = req.query.workspaceId;
     const mediaType = req.query.type === undefined ? "image" : req.query.type;
     const mediaIndex = req.query.index === undefined ? 0 : z.coerce.number().int().min(0).max(9).parse(req.query.index);
     if ((mediaType !== "image" && mediaType !== "video") ||
+      typeof workspaceId !== "string" ||
       typeof expires !== "string" || typeof signature !== "string" ||
-      !verifyInstagramMediaSignature(targetId, expires, signature, mediaIndex, mediaType)) {
+      !verifyInstagramMediaSignature(targetId, workspaceId, expires, signature, mediaIndex, mediaType)) {
       res.status(403).json({ error: "This media link is invalid or expired." });
       return;
     }
     const target = await prisma.postTarget.findUnique({
-      where: { id: targetId },
+      where: { id: targetId, workspaceId },
       select: { media: true, workspaceId: true },
     });
     const media = Array.isArray(target?.media) ? target.media[mediaIndex] : null;
@@ -131,7 +153,7 @@ router.get("/instagram-media/:targetId", async (req, res, next) => {
           where: {
             id: media.mediaAssetId,
             workspaceId: target.workspaceId,
-            OR: [{ storageKey: "database-upload" }, { storageKey: { startsWith: "s3://" } }],
+            OR: [{ storageKey: "database-upload" }, { storageKey: { startsWith: "s3://" } }, { storageKey: { startsWith: "local://" } }],
             mimeType: "video/mp4",
           },
           select: { fileData: true, storageKey: true },
@@ -141,22 +163,12 @@ router.get("/instagram-media/:targetId", async (req, res, next) => {
           return;
         }
         res.set({ "Cache-Control": "no-store", "Content-Type": "video/mp4", "X-Content-Type-Options": "nosniff" });
-        const objectKey = fromObjectStorageKey(asset.storageKey);
-        if (objectKey) {
-          const object = await getStoredObject(objectKey);
-          if (!object.Body) {
-            res.status(404).json({ error: "The imported video is no longer available." });
-            return;
-          }
-          if (object.ContentLength !== undefined) res.setHeader("Content-Length", object.ContentLength);
-          await pipeline(Readable.from(object.Body.transformToWebStream() as AsyncIterable<Uint8Array>), res);
-          return;
-        }
-        if (!asset.fileData) {
+        const videoBytes = await readStoredBytes(asset.storageKey, asset.fileData);
+        if (!videoBytes) {
           res.status(404).json({ error: "The imported video is no longer available." });
           return;
         }
-        res.send(Buffer.from(asset.fileData));
+        res.send(videoBytes);
         return;
       }
       if (typeof media.storageKey !== "string") {
@@ -199,7 +211,7 @@ router.get("/instagram-media/:targetId", async (req, res, next) => {
         where: {
           id: media.mediaAssetId,
           workspaceId: target.workspaceId,
-          OR: [{ storageKey: "database-upload" }, { storageKey: { startsWith: "s3://" } }],
+          OR: [{ storageKey: "database-upload" }, { storageKey: { startsWith: "s3://" } }, { storageKey: { startsWith: "local://" } }],
           mimeType: { in: ["image/jpeg", "image/png", "image/webp"] },
         },
         select: { fileData: true, storageKey: true },
@@ -208,10 +220,7 @@ router.get("/instagram-media/:targetId", async (req, res, next) => {
         res.status(404).json({ error: "The imported image is no longer available." });
         return;
       }
-      const objectKey = fromObjectStorageKey(asset.storageKey);
-      const imageBytes = objectKey
-        ? await (await getStoredObject(objectKey)).Body?.transformToByteArray()
-        : asset.fileData;
+      const imageBytes = await readStoredBytes(asset.storageKey, asset.fileData);
       if (!imageBytes) {
         res.status(404).json({ error: "The imported image is no longer available." });
         return;
@@ -291,33 +300,37 @@ router.get("/instagram/callback", async (req, res) => {
       return;
     }
     const account = await exchangeInstagramCode(code, redirectUri);
-    const existing = await prisma.socialAccount.findUnique({
-      where: { provider_providerAccountId: { provider: "instagram", providerAccountId: account.providerAccountId } },
-      select: { id: true, workspaceId: true },
+    const connected = await runWithTenantContext(membership.workspace.id, async () => {
+      const existing = await prisma.socialAccount.findUnique({
+        where: { provider_providerAccountId: { provider: "instagram", providerAccountId: account.providerAccountId } },
+        select: { id: true, workspaceId: true },
+      });
+      if (existing && existing.workspaceId !== membership.workspace.id) return false;
+      await prisma.socialAccount.upsert({
+        where: { provider_providerAccountId: { provider: "instagram", providerAccountId: account.providerAccountId } },
+        create: {
+          ...account,
+          provider: "instagram",
+          providerUserId: account.providerAccountId,
+          workspaceId: membership.workspace.id,
+          resellerId: membership.workspace.resellerId,
+          displayName: account.displayName,
+        },
+        update: {
+          encryptedTokens: account.encryptedTokens,
+          tokenExpiresAt: account.tokenExpiresAt,
+          displayName: account.displayName,
+          providerUserId: account.providerAccountId,
+          status: "CONNECTED",
+        },
+      });
+      return true;
     });
-    if (existing && existing.workspaceId !== membership.workspace.id) {
+    if (!connected) {
       console.error("Instagram account is already connected to a different workspace.");
       res.redirect(socialAccountsPage("instagram", "failed", returnOrigin));
       return;
     }
-    await prisma.socialAccount.upsert({
-      where: { provider_providerAccountId: { provider: "instagram", providerAccountId: account.providerAccountId } },
-      create: {
-        ...account,
-        provider: "instagram",
-        providerUserId: account.providerAccountId,
-        workspaceId: membership.workspace.id,
-        resellerId: membership.workspace.resellerId,
-        displayName: account.displayName,
-      },
-      update: {
-        encryptedTokens: account.encryptedTokens,
-        tokenExpiresAt: account.tokenExpiresAt,
-        displayName: account.displayName,
-        providerUserId: account.providerAccountId,
-        status: "CONNECTED",
-      },
-    });
     res.redirect(socialAccountsPage("instagram", "connected", returnOrigin));
   } catch (callbackError) {
     console.error("Instagram account connection failed.", callbackError);
@@ -373,65 +386,68 @@ router.get("/facebook/callback", async (req, res) => {
 
     const connection = await exchangeFacebookCode(code, redirectUri);
     const pages = connection.pages;
-    const existing = await prisma.socialAccount.findMany({
-      where: {
-        provider: "facebook",
-        providerAccountId: { in: pages.map((page) => page.id) },
-      },
-      select: { providerAccountId: true, workspaceId: true },
+    const connected = await runWithTenantContext(membership.workspace.id, async () => {
+      const existing = await prisma.socialAccount.findMany({
+        where: {
+          provider: "facebook",
+          providerAccountId: { in: pages.map((page) => page.id) },
+        },
+        select: { providerAccountId: true, workspaceId: true },
+      });
+      if (existing.some((account) => account.workspaceId !== membership.workspace.id)) return false;
+      await prisma.$transaction([
+        ...pages.map((page) => prisma.socialAccount.upsert({
+          where: { provider_providerAccountId: { provider: "facebook", providerAccountId: page.id } },
+          create: {
+            provider: "facebook",
+            providerAccountId: page.id,
+            providerUserId: connection.user.id,
+            displayName: page.name,
+            encryptedTokens: page.encryptedTokens,
+            workspaceId: membership.workspace.id,
+            resellerId: membership.workspace.resellerId,
+          },
+          update: {
+            displayName: page.name,
+            encryptedTokens: page.encryptedTokens,
+            tokenExpiresAt: null,
+            providerUserId: connection.user.id,
+            status: "CONNECTED",
+          },
+        })),
+        prisma.socialAccount.upsert({
+          where: {
+            provider_providerAccountId: {
+              provider: "facebook-user",
+              providerAccountId: membership.workspace.id,
+            },
+          },
+          create: {
+            provider: "facebook-user",
+            providerAccountId: membership.workspace.id,
+            providerUserId: connection.user.id,
+            displayName: `Meta API access · ${connection.user.name}`,
+            encryptedTokens: connection.user.encryptedTokens,
+            tokenExpiresAt: connection.user.tokenExpiresAt,
+            workspaceId: membership.workspace.id,
+            resellerId: membership.workspace.resellerId,
+          },
+          update: {
+            displayName: `Meta API access · ${connection.user.name}`,
+            encryptedTokens: connection.user.encryptedTokens,
+            tokenExpiresAt: connection.user.tokenExpiresAt,
+            providerUserId: connection.user.id,
+            status: "CONNECTED",
+          },
+        }),
+      ]);
+      return true;
     });
-    if (existing.some((account) => account.workspaceId !== membership.workspace.id)) {
+    if (!connected) {
       console.error("A Facebook Page is already connected to a different workspace.");
       res.redirect(socialAccountsPage("facebook", "failed", returnOrigin));
       return;
     }
-
-    await prisma.$transaction([
-      ...pages.map((page) => prisma.socialAccount.upsert({
-        where: { provider_providerAccountId: { provider: "facebook", providerAccountId: page.id } },
-        create: {
-          provider: "facebook",
-          providerAccountId: page.id,
-          providerUserId: connection.user.id,
-          displayName: page.name,
-          encryptedTokens: page.encryptedTokens,
-          workspaceId: membership.workspace.id,
-          resellerId: membership.workspace.resellerId,
-        },
-        update: {
-          displayName: page.name,
-          encryptedTokens: page.encryptedTokens,
-          tokenExpiresAt: null,
-          providerUserId: connection.user.id,
-          status: "CONNECTED",
-        },
-      })),
-      prisma.socialAccount.upsert({
-        where: {
-          provider_providerAccountId: {
-            provider: "facebook-user",
-            providerAccountId: membership.workspace.id,
-          },
-        },
-        create: {
-          provider: "facebook-user",
-          providerAccountId: membership.workspace.id,
-          providerUserId: connection.user.id,
-          displayName: `Meta API access · ${connection.user.name}`,
-          encryptedTokens: connection.user.encryptedTokens,
-          tokenExpiresAt: connection.user.tokenExpiresAt,
-          workspaceId: membership.workspace.id,
-          resellerId: membership.workspace.resellerId,
-        },
-        update: {
-          displayName: `Meta API access · ${connection.user.name}`,
-          encryptedTokens: connection.user.encryptedTokens,
-          tokenExpiresAt: connection.user.tokenExpiresAt,
-          providerUserId: connection.user.id,
-          status: "CONNECTED",
-        },
-      }),
-    ]);
     res.redirect(socialAccountsPage("facebook", "connected", returnOrigin));
   } catch (callbackError) {
     console.error("Facebook Page connection failed.", callbackError instanceof Error ? callbackError.message : "Unknown error.");

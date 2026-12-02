@@ -27,6 +27,38 @@ function isJsonRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+type PublishingPlanItem = {
+  day: string;
+  platform: string;
+  format: string;
+  objective: string;
+  pillar: string;
+  topic: string;
+  creativeBrief: string;
+};
+
+export function buildPublishingDirection(
+  status: string,
+  version: { version: number; status: string; strategyJson: unknown } | null,
+) {
+  if (!version || !isJsonRecord(version.strategyJson)) return null;
+  const weeklyPlan = Array.isArray(version.strategyJson.weeklyPlan)
+    ? version.strategyJson.weeklyPlan.flatMap((item): PublishingPlanItem[] => {
+      if (!isJsonRecord(item)) return [];
+      const { day, platform, format, objective, pillar, topic, creativeBrief } = item;
+      return [day, platform, format, objective, pillar, topic, creativeBrief].every((value) => typeof value === "string")
+        ? [{ day: day as string, platform: platform as string, format: format as string, objective: objective as string, pillar: pillar as string, topic: topic as string, creativeBrief: creativeBrief as string }]
+        : [];
+    }).slice(0, 14)
+    : [];
+  const directionStatus = status === "PAUSED"
+    ? "PAUSED"
+    : status === "APPROVED" && version.status === "APPROVED"
+      ? "APPROVED"
+      : "DRAFT";
+  return { version: version.version, status: directionStatus, weeklyPlan };
+}
+
 export function createRecommendationSuggestions(input: {
   now: Date;
   posts: Array<{ status: string; createdAt: Date; scheduledAt: Date | null }>;
@@ -253,7 +285,7 @@ function jsonStrings(value: unknown) {
 export async function getMarketingIntelligence(workspaceId: string, brandId: string) {
   const now = new Date();
   const thirtyDaysAgo = new Date(now.getTime() - 30 * 86_400_000);
-  const [brand, posts, generated, plans, accounts, analytics, recommendations, competitorRecords] = await Promise.all([
+  const [brand, posts, generated, plans, accounts, analytics, recommendations, competitorRecords, strategyRecord, approvedStrategyVersion] = await Promise.all([
     prisma.brand.findFirst({ where: { id: brandId, workspaceId }, select: { name: true, profile: { select: { industry: true, description: true, products: true, audience: true, tone: true, goals: true, preferredPlatforms: true, competitors: true, offers: true, country: true } } } }),
     prisma.post.findMany({ where: { workspaceId, brandId, createdAt: { gte: thirtyDaysAgo } }, select: { status: true, createdAt: true, scheduledAt: true } }),
     prisma.generatedContent.findMany({ where: { workspaceId, brandId, createdAt: { gte: thirtyDaysAgo } }, select: { contentJson: true, createdAt: true } }),
@@ -275,6 +307,24 @@ export async function getMarketingIntelligence(workspaceId: string, brandId: str
         },
       },
     }),
+    prisma.brandStrategy.findFirst({
+      where: { workspaceId, brandId },
+      select: {
+        status: true,
+        currentVersion: true,
+        cadencePerWeek: true,
+        versions: {
+          orderBy: { version: "desc" },
+          take: 1,
+          select: { version: true, status: true, strategyJson: true },
+        },
+      },
+    }),
+    prisma.brandStrategyVersion.findFirst({
+      where: { workspaceId, brandId, status: "APPROVED" },
+      orderBy: { version: "desc" },
+      select: { version: true, status: true, strategyJson: true },
+    }),
   ]);
   if (!brand) throw new Error("The requested brand does not belong to this workspace.");
   const profile = brand.profile;
@@ -288,14 +338,49 @@ export async function getMarketingIntelligence(workspaceId: string, brandId: str
     const opportunities = Array.isArray(opportunityValues)
       ? opportunityValues.flatMap((value) => isJsonRecord(value) && typeof value.title === "string" ? [value.title] : []).slice(0, 3)
       : [];
+    const content = analysis && isJsonRecord(analysis.content) ? analysis.content : null;
+    const formats = Array.isArray(content?.formats)
+      ? content.formats.filter((value): value is string => typeof value === "string").slice(0, 3)
+      : [];
+    const dataLimits = analysis && Array.isArray(analysis.dataLimits)
+      ? analysis.dataLimits.filter((value): value is string => typeof value === "string").slice(0, 2)
+      : [];
     return {
       name: competitor.name,
       category: competitor.category,
       analyzedAt: analysis ? latest?.observedAt.toISOString() ?? null : null,
       summary: analysis && typeof analysis.summary === "string" ? analysis.summary : null,
       opportunities,
+      evidence: formats,
+      dataLimits,
     };
   });
+  const latestStrategyVersion = strategyRecord?.versions[0] ?? null;
+  const publishingDirection = buildPublishingDirection(strategyRecord?.status ?? "DRAFT", latestStrategyVersion);
+  const latestStrategyJson = approvedStrategyVersion && isJsonRecord(approvedStrategyVersion.strategyJson)
+    ? approvedStrategyVersion.strategyJson
+    : null;
+  const approvedStrategy = strategyRecord?.status === "APPROVED"
+    ? latestStrategyJson
+    : null;
+  const approvedDirection = approvedStrategy ? buildPublishingDirection("APPROVED", approvedStrategyVersion) : null;
+  const weeklyPlan = approvedStrategy ? approvedDirection?.weeklyPlan ?? [] : [];
+  const pillars = Array.isArray(approvedStrategy?.pillars)
+    ? approvedStrategy.pillars.flatMap((item) => {
+      if (!isJsonRecord(item) || typeof item.name !== "string" || typeof item.purpose !== "string") return [];
+      return [{ name: item.name, purpose: item.purpose, formats: Array.isArray(item.formats) ? item.formats.filter((format): format is string => typeof format === "string") : [] }];
+    }).slice(0, 6)
+    : [];
+  const marketingObjectives = Array.isArray(approvedStrategy?.marketingObjectives)
+    ? approvedStrategy.marketingObjectives.flatMap((item) => {
+      if (!isJsonRecord(item) || typeof item.objective !== "string" || typeof item.measurementNote !== "string") return [];
+      return [{
+        objective: item.objective,
+        kpis: Array.isArray(item.kpis) ? item.kpis.filter((kpi): kpi is string => typeof kpi === "string").slice(0, 5) : [],
+        measurementNote: item.measurementNote,
+      }];
+    }).slice(0, 8)
+    : [];
   const formats = generated.map((item) => contentFormat(item.contentJson)).filter((item): item is string => Boolean(item));
   const uniqueFormats = new Set(formats);
   const recentPosts = posts.filter((item) => ["PUBLISHED", "SCHEDULED", "PROCESSING"].includes(item.status)).length;
@@ -327,6 +412,20 @@ export async function getMarketingIntelligence(workspaceId: string, brandId: str
   ];
   return {
     brand: { name: brand.name, industry: profile?.industry ?? null },
+    publishingDirection,
+    approvedStrategy: approvedStrategy && approvedStrategyVersion && strategyRecord ? {
+      version: approvedStrategyVersion.version,
+      cadencePerWeek: strategyRecord.cadencePerWeek,
+      pillars,
+      weeklyPlan,
+      formats: Array.isArray(approvedStrategy?.recommendedFormats)
+        ? approvedStrategy.recommendedFormats.flatMap((item) => isJsonRecord(item) && typeof item.format === "string" ? [item.format] : []).slice(0, 8)
+        : [],
+      marketingObjectives,
+      voice: approvedStrategy?.captionDirection && isJsonRecord(approvedStrategy.captionDirection) && typeof approvedStrategy.captionDirection.voice === "string"
+        ? approvedStrategy.captionDirection.voice
+        : null,
+    } : null,
     health: { score: healthScore, label: healthLabel, signals: healthSignals.filter(Boolean).length, totalSignals: healthSignals.length, checks: healthSignalDetails },
     strategy,
     metrics: { recentPosts, drafts: generated.length, plannedCampaigns: plans.length, connectedAccounts: accounts.length, analyticsAvailable: analytics > 0 },

@@ -17,9 +17,9 @@ import { starterTemplates } from "../services/template-library.js";
 import { getBusinessContext } from "../services/business-context.js";
 import { recordDesignVersion, recordGeneratedContentVersion } from "../services/content-version-history.js";
 import { getAiGenerationLimit } from "../services/plan-limits.js";
-import { fromObjectStorageKey, getStoredObject } from "../services/object-storage.js";
+import { readStoredBytes } from "../services/object-storage.js";
 import { createAiComposedDesign } from "../services/design-composition.js";
-import { generateCloudflareArtworkImage, generateGroqSvgDesign, imageDesignFormats, selectArtworkProvider } from "../services/design-image-generator.js";
+import { generateCloudflareArtworkImage, generateGroqSvgDesign, imageDesignFormats, isPhotorealisticArtworkRequested, selectArtworkProvider } from "../services/design-image-generator.js";
 
 const router = Router();
 const templateMatchesFormat = (templateFormat: string | undefined, format: string) =>
@@ -278,12 +278,7 @@ router.post("/generate", requireWritableWorkspace, async (req, res, next) => {
         select: { mimeType: true, fileData: true, storageKey: true },
       });
       if (logoAsset) {
-        let logoBytes = logoAsset.fileData ? Buffer.from(logoAsset.fileData) : null;
-        const objectKey = fromObjectStorageKey(logoAsset.storageKey);
-        if (!logoBytes && objectKey) {
-          const object = await getStoredObject(objectKey);
-          if (object.Body) logoBytes = Buffer.from(await object.Body.transformToByteArray());
-        }
+        const logoBytes = await readStoredBytes(logoAsset.storageKey, logoAsset.fileData);
         if (logoBytes) brandLogoSrc = `data:${logoAsset.mimeType};base64,${logoBytes.toString("base64")}`;
       }
     }
@@ -371,7 +366,7 @@ router.post("/generate", requireWritableWorkspace, async (req, res, next) => {
     const visualImagesByFormat = new Map<string, string[]>();
     const aiArtworkFormats = new Set<string>();
     const artworkProvider = selectArtworkProvider({
-      photorealistic: false,
+      photorealistic: isPhotorealisticArtworkRequested(input.idea),
       groqConfigured: Boolean(env.GROQ_API_KEY),
       cloudflareConfigured: cloudflareAiConfigured,
     });

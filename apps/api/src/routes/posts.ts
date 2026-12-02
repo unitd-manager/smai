@@ -459,7 +459,7 @@ router.get("/", async (req, res, next) => {
           }
           if (typeof mediaItem.storageKey === "string") {
             try {
-              return [{ type, url: makeInstagramMediaUrl(target.id, index, type), index }];
+              return [{ type, url: makeInstagramMediaUrl(target.id, req.workspace!.id, index, type), index }];
             } catch {
               return [];
             }
@@ -646,7 +646,7 @@ router.post("/", requireWritableWorkspace, async (req, res, next) => {
             id: input.mediaAssetId,
             workspaceId: req.workspace!.id,
             brandId: content.brandId,
-            OR: [{ storageKey: "database-upload" }, { storageKey: { startsWith: "s3://" } }],
+            OR: [{ storageKey: "database-upload" }, { storageKey: { startsWith: "s3://" } }, { storageKey: { startsWith: "local://" } }],
           },
           select: { id: true, mimeType: true },
         })

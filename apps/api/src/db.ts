@@ -1,3 +1,43 @@
-import { PrismaClient } from "@prisma/client";
+import { PrismaClient as LegacyPrismaClient } from "@prisma/client";
+import { PrismaClient as CentralPrismaClient } from "./generated/central/index.js";
+import { tenantDatabaseContext } from "./database-context.js";
+import { env } from "./env.js";
 
-export const prisma = new PrismaClient();
+export const centralPrisma = new CentralPrismaClient({
+  datasources: { db: { url: env.CENTRAL_DATABASE_URL } },
+});
+
+const centralModels = new Set([
+  "user",
+  "reseller",
+  "workspace",
+  "membership",
+  "subscription",
+  "plan",
+  "refreshToken",
+  "passwordResetToken",
+  "teamInvite",
+  "metaDataDeletionRequest",
+  "contactMessage",
+  "demoRequest",
+  "partnerApplication",
+  "newsletterSubscriber",
+  "tenantDatabase",
+]);
+
+export const prisma = new Proxy({} as LegacyPrismaClient, {
+  get(_target, property) {
+    if (typeof property !== "string") return undefined;
+    const contextClient = tenantDatabaseContext.getStore()?.client;
+    const client = centralModels.has(property)
+      ? centralPrisma
+      : property.startsWith("$")
+        ? contextClient ?? centralPrisma
+        : contextClient ?? null;
+    if (!client) {
+      throw new Error("Workspace database context is required for tenant data access.");
+    }
+    const value = Reflect.get(client, property, client) as unknown;
+    return typeof value === "function" ? value.bind(client) : value;
+  },
+});

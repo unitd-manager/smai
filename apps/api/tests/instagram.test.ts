@@ -177,26 +177,28 @@ test("Instagram access tokens are encrypted and signed media links expire", () =
   assert.notEqual(encryptedToken, accessToken);
   assert.ok(!encryptedToken.includes(accessToken));
 
-  const mediaUrl = new URL(instagram.makeInstagramMediaUrl("target-123"));
+  const mediaUrl = new URL(instagram.makeInstagramMediaUrl("target-123", "workspace-1"));
   const expires = mediaUrl.searchParams.get("expires")!;
   const signature = mediaUrl.searchParams.get("signature")!;
   assert.equal(mediaUrl.origin, "https://api.example.test");
   assert.equal(mediaUrl.pathname, "/api/social-accounts/instagram-media/target-123");
   assert.equal(mediaUrl.searchParams.get("index"), "0");
-  assert.equal(instagram.verifyInstagramMediaSignature("target-123", expires, signature), true);
-  assert.equal(instagram.verifyInstagramMediaSignature("different-target", expires, signature), false);
-  assert.equal(instagram.verifyInstagramMediaSignature("target-123", "1", signature), false);
-  const slideUrl = new URL(instagram.makeInstagramMediaUrl("target-123", 5));
+  assert.equal(mediaUrl.searchParams.get("workspaceId"), "workspace-1");
+  assert.equal(instagram.verifyInstagramMediaSignature("target-123", "workspace-1", expires, signature), true);
+  assert.equal(instagram.verifyInstagramMediaSignature("different-target", "workspace-1", expires, signature), false);
+  assert.equal(instagram.verifyInstagramMediaSignature("target-123", "workspace-2", expires, signature), false);
+  assert.equal(instagram.verifyInstagramMediaSignature("target-123", "workspace-1", "1", signature), false);
+  const slideUrl = new URL(instagram.makeInstagramMediaUrl("target-123", "workspace-1", 5));
   assert.equal(slideUrl.searchParams.get("index"), "5");
-  assert.equal(instagram.verifyInstagramMediaSignature("target-123", slideUrl.searchParams.get("expires")!, slideUrl.searchParams.get("signature")!, 5), true);
-  assert.equal(instagram.verifyInstagramMediaSignature("target-123", slideUrl.searchParams.get("expires")!, slideUrl.searchParams.get("signature")!, 4), false);
+  assert.equal(instagram.verifyInstagramMediaSignature("target-123", "workspace-1", slideUrl.searchParams.get("expires")!, slideUrl.searchParams.get("signature")!, 5), true);
+  assert.equal(instagram.verifyInstagramMediaSignature("target-123", "workspace-1", slideUrl.searchParams.get("expires")!, slideUrl.searchParams.get("signature")!, 4), false);
 
-  const videoUrl = new URL(instagram.makeInstagramMediaUrl("target-video", 0, "video"));
+  const videoUrl = new URL(instagram.makeInstagramMediaUrl("target-video", "workspace-1", 0, "video"));
   const videoExpires = videoUrl.searchParams.get("expires")!;
   const videoSignature = videoUrl.searchParams.get("signature")!;
   assert.equal(videoUrl.searchParams.get("type"), "video");
-  assert.equal(instagram.verifyInstagramMediaSignature("target-video", videoExpires, videoSignature, 0, "video"), true);
-  assert.equal(instagram.verifyInstagramMediaSignature("target-video", videoExpires, videoSignature, 0, "image"), false);
+  assert.equal(instagram.verifyInstagramMediaSignature("target-video", "workspace-1", videoExpires, videoSignature, 0, "video"), true);
+  assert.equal(instagram.verifyInstagramMediaSignature("target-video", "workspace-1", videoExpires, videoSignature, 0, "image"), false);
 });
 
 test("Instagram single-image publishing still creates and publishes one image container", async () => {
@@ -226,6 +228,7 @@ test("Instagram single-image publishing still creates and publishes one image co
 
   try {
     const result = await instagram.publishInstagramPost({
+      workspaceId: "workspace-1",
       targetId: "image-target",
       socialAccountId: "instagram-account",
       providerAccountId: "instagram-user",
@@ -280,6 +283,7 @@ test("Instagram publishes all carousel slides in one post with one caption", asy
 
   try {
     const result = await instagram.publishInstagramPost({
+      workspaceId: "workspace-1",
       targetId: "carousel-target",
       socialAccountId: "instagram-account",
       providerAccountId: "instagram-user",
@@ -332,6 +336,7 @@ test("Instagram publishes a rendered video as a Reel", async () => {
 
   try {
     const result = await instagram.publishInstagramPost({
+      workspaceId: "workspace-1",
       targetId: "video-target",
       socialAccountId: "instagram-account",
       providerAccountId: "instagram-user",
@@ -376,6 +381,7 @@ test("Instagram publishes an imported video through its signed media link", asyn
 
   try {
     const result = await instagram.publishInstagramPost({
+      workspaceId: "workspace-1",
       targetId: "upload-target",
       socialAccountId: "instagram-account",
       providerAccountId: "instagram-user",
@@ -419,6 +425,7 @@ test("Instagram publishes an imported image through its signed media link", asyn
 
   try {
     const result = await instagram.publishInstagramPost({
+      workspaceId: "workspace-1",
       targetId: "upload-image-target",
       socialAccountId: "instagram-account",
       providerAccountId: "instagram-user",

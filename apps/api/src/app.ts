@@ -33,9 +33,10 @@ import { listeningRouter } from "./routes/listening.js";
 import { inboxRouter } from "./routes/inbox.js";
 import { metaRouter } from "./routes/meta.js";
 import { requireAuth, requireWorkspace } from "./middleware/auth.js";
-import { prisma } from "./db.js";
+import { centralPrisma, prisma } from "./db.js";
 import { Prisma } from "@prisma/client";
 import { isClientDisconnectError } from "./http-errors.js";
+import { runWithTenantContext, TenantDatabaseUnavailable } from "./services/tenant-db.js";
 
 export const app = express();
 
@@ -98,11 +99,11 @@ app.use("/api/agency", agencyRouter);
 app.get("/api/workspaces", requireAuth, async (req, res, next) => {
   try {
     const [user, memberships] = await Promise.all([
-      prisma.user.findUnique({
+      centralPrisma.user.findUnique({
         where: { id: req.auth!.userId },
         select: { name: true, email: true },
       }),
-      prisma.membership.findMany({
+      centralPrisma.membership.findMany({
         where: { userId: req.auth!.userId, workspace: { status: "ACTIVE" } },
         orderBy: { createdAt: "asc" },
         select: {
@@ -121,38 +122,44 @@ app.get("/api/workspaces", requireAuth, async (req, res, next) => {
                 },
               },
               reseller: { select: { ownerUserId: true } },
-              brands: {
-                select: { id: true, name: true, profile: { select: { accountType: true } } },
-                orderBy: { createdAt: "asc" },
-              },
+              tenantDatabase: { select: { status: true } },
             },
           },
         },
       }),
     ]);
+    const workspaces = [];
+    for (const { role, workspace } of memberships) {
+      const brands = workspace.tenantDatabase?.status === "READY"
+        ? await runWithTenantContext(workspace.id, () => prisma.brand.findMany({
+            where: { workspaceId: workspace.id },
+            select: { id: true, name: true, profile: { select: { accountType: true } } },
+            orderBy: { createdAt: "asc" },
+          }))
+        : [];
+      const subscription = workspace.billingWorkspace?.subscription ?? workspace.subscription;
+      const trialEndsAt = workspace.billingWorkspace?.trialEndsAt ?? workspace.trialEndsAt;
+      const reseller = workspace.reseller;
+      workspaces.push({
+        id: workspace.id,
+        name: workspace.name,
+        billingWorkspaceId: workspace.billingWorkspaceId,
+        trialEndsAt,
+        brands: brands.map(({ id, name }) => ({ id, name })),
+        role,
+        subscriptionStatus: subscription?.status ?? null,
+        subscriptionPlan: subscription?.plan ?? null,
+        tenantStatus: workspace.tenantDatabase?.status ?? "MISSING",
+        agencyOwner: reseller?.ownerUserId === req.auth!.userId ||
+          brands.some((brand) => brand.profile?.accountType === "AGENCY"),
+        trialDaysRemaining:
+          subscription?.status === "trialing"
+            ? Math.max(0, Math.ceil((trialEndsAt.getTime() - Date.now()) / 86400000))
+            : 0,
+      });
+    }
     res.json({
-      workspaces: memberships.map(({ role, workspace }) => {
-        const subscription = workspace.billingWorkspace?.subscription ?? workspace.subscription;
-        const trialEndsAt = workspace.billingWorkspace?.trialEndsAt ?? workspace.trialEndsAt;
-        const reseller = workspace.reseller;
-        const brands = workspace.brands;
-        return {
-          id: workspace.id,
-          name: workspace.name,
-          billingWorkspaceId: workspace.billingWorkspaceId,
-          trialEndsAt,
-          brands: brands.map(({ id, name }) => ({ id, name })),
-          role,
-          subscriptionStatus: subscription?.status ?? null,
-          subscriptionPlan: subscription?.plan ?? null,
-          agencyOwner: reseller?.ownerUserId === req.auth!.userId ||
-            brands.some((brand) => brand.profile?.accountType === "AGENCY"),
-          trialDaysRemaining:
-            subscription?.status === "trialing"
-              ? Math.max(0, Math.ceil((trialEndsAt.getTime() - Date.now()) / 86400000))
-              : 0,
-        };
-      }),
+      workspaces,
       user: user ? { name: user.name, email: user.email } : null,
       isSuperAdmin: Boolean(
         user?.email &&
@@ -210,8 +217,12 @@ const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
     res.status(409).json({ error: "That value is already in use." });
     return;
   }
+  if (error instanceof TenantDatabaseUnavailable) {
+    res.status(503).json({ error: error.message, code: error.code });
+    return;
+  }
   if (error instanceof Prisma.PrismaClientKnownRequestError && ["P1001", "P1002"].includes(error.code)) {
-    res.status(503).json({ error: "The workspace database is unavailable. Start MySQL in XAMPP and confirm it is listening on localhost:3306, then retry." });
+    res.status(503).json({ error: "The workspace database is unavailable. Check its configured host and retry." });
     return;
   }
   if (error instanceof Error && "type" in error && error.type === "entity.too.large") {

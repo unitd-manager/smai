@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { apiRequest } from "@/lib/api";
+import { CompactSelect } from "@/components/compact-select";
 
 type Pillar = {
   name: string;
@@ -68,7 +69,18 @@ type StrategyResponse = {
   latestJob: { id: string; status: string; stage: string; error: string | null; createdAt: string; completedAt: string | null } | null;
 };
 
-export function ContentStrategyClient() {
+const strategyFormats = [
+  "post", "carousel", "story", "poster", "brochure", "flyer", "thumbnail", "video",
+  "linkedin-banner", "pinterest-pin", "facebook-cover", "business-card", "festival-greeting", "offer-sale",
+] as const;
+
+export function ContentStrategyClient({
+  embedded = false,
+  onDirectionUpdated,
+}: {
+  embedded?: boolean;
+  onDirectionUpdated?: () => void | Promise<void>;
+}) {
   const [data, setData] = useState<StrategyResponse | null>(null);
   const [draft, setDraft] = useState<Strategy | null>(null);
   const [cadence, setCadence] = useState(3);
@@ -77,21 +89,28 @@ export function ContentStrategyClient() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const directionVersionRef = useRef<string | null | undefined>(undefined);
 
   const load = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true);
     try {
       const result = await apiRequest<StrategyResponse>("/api/content-strategy");
+      const directionVersion = result.latestVersion ? `${result.latestVersion.id}:${result.latestVersion.status}` : null;
+      const previousDirectionVersion = directionVersionRef.current;
+      directionVersionRef.current = directionVersion;
       setData(result);
       setCadence(result.strategy?.cadencePerWeek ?? result.latestVersion?.strategyJson.weeklyPlan.length ?? 3);
       setDraft(result.latestVersion?.strategyJson ?? null);
       setError("");
+      if (embedded && previousDirectionVersion !== undefined && previousDirectionVersion !== directionVersion) {
+        await onDirectionUpdated?.();
+      }
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not load the content strategy.");
     } finally {
       if (!quiet) setLoading(false);
     }
-  }, []);
+  }, [embedded, onDirectionUpdated]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => { void load(); }, 0);
@@ -100,10 +119,10 @@ export function ContentStrategyClient() {
 
   const jobActive = data?.latestJob?.status === "QUEUED" || data?.latestJob?.status === "RUNNING";
   useEffect(() => {
-    if (!jobActive) return;
-    const timer = window.setInterval(() => { void load(true); }, 5_000);
+    if (!jobActive && !embedded) return;
+    const timer = window.setInterval(() => { void load(true); }, jobActive ? 5_000 : 30_000);
     return () => window.clearInterval(timer);
-  }, [jobActive, load]);
+  }, [embedded, jobActive, load]);
 
   const pillarTotal = useMemo(
     () => draft?.pillars.reduce((sum, pillar) => sum + pillar.sharePercent, 0) ?? 0,
@@ -136,6 +155,15 @@ export function ContentStrategyClient() {
     }
     if (draft.weeklyPlan.length !== cadence) {
       setError("The weekly plan must match the selected publishing cadence. Regenerate to change cadence.");
+      return;
+    }
+    if (new Set(draft.weeklyPlan.map((item) => item.format)).size < Math.min(cadence, 3)) {
+      setError(`Use at least ${Math.min(cadence, 3)} different formats in the weekly plan.`);
+      return;
+    }
+    const topics = draft.weeklyPlan.map((item) => item.topic.trim().toLowerCase().replace(/\s+/g, " "));
+    if (new Set(topics).size !== topics.length) {
+      setError("Give each planned post a distinct topic.");
       return;
     }
     setBusy(true);
@@ -196,26 +224,48 @@ export function ContentStrategyClient() {
     }) : current);
   }
 
+  function updateWeeklyPost(index: number, changes: Partial<Strategy["weeklyPlan"][number]>) {
+    setDraft((current) => current ? ({
+      ...current,
+      weeklyPlan: current.weeklyPlan.map((item, itemIndex) =>
+        itemIndex === index ? { ...item, ...changes } : item,
+      ),
+    }) : current);
+  }
+
   const version = data?.latestVersion;
   const strategy = draft;
 
   return (
-    <section className="dashboard-content content-strategy-page">
-      <p className="eyebrow">Brand planning</p>
-      <div className="dashboard-tools-heading content-strategy-heading">
-        <div>
-          <h1>Content Strategy</h1>
-          <p className="dashboard-lead">A reviewable publishing direction built from your Brand Kit, goals, audience, and available evidence.</p>
+    <section className={`dashboard-content content-strategy-page${embedded ? " content-strategy-embedded" : ""}`}>
+      {!embedded && <>
+        <p className="eyebrow">Brand planning</p>
+        <div className="dashboard-tools-heading content-strategy-heading">
+          <div>
+            <h1>Content Strategy</h1>
+            <p className="dashboard-lead">A reviewable publishing direction built from your Brand Kit, goals, audience, and available evidence.</p>
+          </div>
+          {data?.brand && <span className="strategy-brand-label">{data.brand.name}{data.brand.profile?.industry ? ` · ${data.brand.profile.industry}` : ""}</span>}
         </div>
-        {data?.brand && <span className="strategy-brand-label">{data.brand.name}{data.brand.profile?.industry ? ` · ${data.brand.profile.industry}` : ""}</span>}
-      </div>
+      </>}
 
       {error && <div className="notice notice-error" role="alert"><p>{error}</p></div>}
       {notice && <div className="notice notice-gold" role="status"><p>{notice}</p></div>}
       {loading && <p className="loading-label">Loading your content strategy…</p>}
 
-      {!loading && data && !version && (
-        <section className="section-empty-state content-strategy-empty">
+      {!loading && data && !version && (embedded
+        ? <section className="strategy-compact strategy-compact-empty">
+          <div><span className="card-kicker">Publishing direction</span><h2>Set a direction for your content</h2></div>
+          <p>{jobActive
+            ? data.latestJob?.stage
+            : data.latestJob?.status === "FAILED"
+              ? data.latestJob.error ?? "Strategy generation failed. Try again."
+              : "Generate a short weekly plan from your brand, audience, and available competitor evidence."}</p>
+          <button className="button button-gold" type="button" onClick={() => void generate()} disabled={busy || jobActive}>
+            {jobActive ? "Generating…" : busy ? "Queueing…" : data.latestJob?.status === "FAILED" ? "Try again" : "Generate direction"}
+          </button>
+        </section>
+        : <section className="section-empty-state content-strategy-empty">
           <h2>{jobActive ? "Preparing your first strategy" : "Your brand strategy is not ready yet"}</h2>
           <p>{jobActive
             ? data.latestJob?.stage
@@ -236,6 +286,68 @@ export function ContentStrategyClient() {
 
       {!loading && data && version && strategy && (
         <>
+          {embedded && !editing && <section className="strategy-compact" aria-label="Publishing direction">
+            <div className="strategy-compact-head">
+              <div className="strategy-compact-title"><span className="card-kicker">Publishing direction</span><h2>{data.brand.name}</h2></div>
+              <div className="strategy-compact-actions">
+                <span className={`strategy-status strategy-status-${version.status.toLowerCase()}`}>{version.status.toLowerCase()}</span>
+                <button className="button button-outline" type="button" onClick={() => setEditing(true)} disabled={busy || jobActive}>Edit direction</button>
+                <button className="button button-outline" type="button" onClick={() => void generate()} disabled={busy || jobActive}>
+                  {jobActive ? "Generating…" : busy ? "Queueing…" : "Refresh direction"}
+                </button>
+                {version.status !== "APPROVED" && version.status !== "SUPERSEDED" &&
+                  <button className="button button-gold" type="button" onClick={() => void approve()} disabled={busy || jobActive}>{version.status === "PAUSED" ? "Resume plan" : "Approve plan"}</button>}
+              </div>
+            </div>
+            <p className="strategy-compact-summary">{strategy.businessUnderstanding.summary.length > 360 ? `${strategy.businessUnderstanding.summary.slice(0, 359).trimEnd()}…` : strategy.businessUnderstanding.summary}</p>
+            <div className="strategy-compact-pillars">
+              {strategy.pillars.slice(0, 3).map((pillar) => <div key={pillar.name}>
+                <strong>{pillar.name}</strong><span>{pillar.sharePercent}% · {pillar.formats.slice(0, 2).join(", ")}</span>
+              </div>)}
+            </div>
+            {strategy.weeklyPlan.length > 0 && <div className="strategy-compact-week">
+              {strategy.weeklyPlan.slice(0, 3).map((item, index) => <article key={`${item.day}-${index}`}>
+                <span>{item.day} · {item.format}</span><strong>{item.topic}</strong><small>{item.objective}</small>
+              </article>)}
+            </div>}
+            <p className="strategy-compact-note">{jobActive
+              ? data.strategy?.status === "APPROVED"
+                ? "A new draft is being prepared. The currently approved direction remains active until you approve it."
+                : "A new draft is being prepared from your brand profile and current competitor evidence."
+              : version.status === "APPROVED"
+              ? "This approved direction guides Autopilot and Campaign drafts."
+              : version.status === "PAUSED"
+                ? "This direction is paused and will not guide new Autopilot or Campaign drafts."
+                : data.strategy?.status === "APPROVED"
+                  ? "Your approved direction remains active until you approve this new draft."
+                : "Approve this direction to use it in Autopilot and Campaign drafts."}</p>
+          </section>}
+          {embedded && editing && <section className="strategy-inline-editor" aria-labelledby="strategy-inline-editor-title">
+            <header className="strategy-inline-editor-header">
+              <div><span className="card-kicker">Publishing direction</span><h2 id="strategy-inline-editor-title">Edit the first three planned posts</h2></div>
+              <p>Update each post’s idea, format, goal, and creative direction. Other strategy settings stay unchanged.</p>
+            </header>
+            <div className="strategy-inline-posts">
+              {strategy.weeklyPlan.slice(0, 3).map((item, index) => <fieldset className="strategy-inline-post" key={`${item.day}-${index}`}>
+                <legend>{item.day}</legend>
+                <label>Post idea<input value={item.topic} onChange={(event) => updateWeeklyPost(index, { topic: event.target.value })} /></label>
+                <div className="strategy-inline-fields">
+                  <label>Format<CompactSelect aria-label={`Format for ${item.day}`} value={item.format} onChange={(event) => updateWeeklyPost(index, { format: event.target.value })}>
+                    {strategyFormats.map((format) => <option key={format} value={format}>{format.replaceAll("-", " ")}</option>)}
+                  </CompactSelect></label>
+                  <label>Goal<input value={item.objective} onChange={(event) => updateWeeklyPost(index, { objective: event.target.value })} /></label>
+                </div>
+                <label>Creative direction<textarea rows={3} value={item.creativeBrief} onChange={(event) => updateWeeklyPost(index, { creativeBrief: event.target.value })} /></label>
+              </fieldset>)}
+            </div>
+            <div className="strategy-inline-actions">
+              <button className="button button-outline" type="button" onClick={() => { setEditing(false); setDraft(version.strategyJson); setCadence(data.strategy?.cadencePerWeek ?? 3); }}>Cancel</button>
+              <button className="button button-gold" type="button" onClick={() => void saveEdits()} disabled={busy || pillarTotal !== 100 || cadence !== strategy.weeklyPlan.length}>
+                {busy ? "Saving…" : "Save direction"}
+              </button>
+            </div>
+          </section>}
+          {!embedded && <>
           {jobActive && <div className="notice notice-gold" role="status"><p>{data.latestJob?.stage}. Your current version remains available while the new draft is prepared.</p></div>}
           {data.latestJob?.status === "FAILED" && <div className="notice notice-error" role="alert"><p>Latest generation failed: {data.latestJob.error ?? "Unknown error"}</p></div>}
           <section className="strategy-toolbar" aria-label="Strategy controls">
@@ -365,6 +477,7 @@ export function ContentStrategyClient() {
             <summary>Strategy versions ({data.versions.length})</summary>
             <ol>{data.versions.map((item) => <li key={item.id}><strong>Version {item.version}</strong><span>{item.status.toLowerCase()} · {new Date(item.createdAt).toLocaleString()} · {item.provider}</span></li>)}</ol>
           </details>}
+          </>}
         </>
       )}
     </section>

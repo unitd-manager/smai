@@ -40,6 +40,7 @@ export type BusinessContext = {
     version: number;
     pillars: Array<{ name: string; purpose: string; sharePercent: number }>;
     funnelDistribution: Array<{ stage: string; sharePercent: number }>;
+    weeklyPlan: Array<{ day: string; platform: string; format: string; objective: string; pillar: string; topic: string; creativeBrief: string }>;
     captionDirection: {
       voice: string;
       writingPrinciples: string[];
@@ -157,6 +158,24 @@ export async function getBusinessContext(workspaceId: string, brandId: string, b
         : [];
     })
     : [];
+  const strategyWeeklyPlan = strategyRecord && Array.isArray(strategyRecord.weeklyPlan)
+    ? strategyRecord.weeklyPlan.flatMap((item) => {
+      if (!item || Array.isArray(item) || typeof item !== "object") return [];
+      const slot = item as Record<string, unknown>;
+      const fields = ["day", "platform", "format", "objective", "pillar", "topic", "creativeBrief"] as const;
+      return fields.every((field) => typeof slot[field] === "string")
+        ? [{
+          day: slot.day as string,
+          platform: slot.platform as string,
+          format: slot.format as string,
+          objective: slot.objective as string,
+          pillar: slot.pillar as string,
+          topic: slot.topic as string,
+          creativeBrief: slot.creativeBrief as string,
+        }]
+        : [];
+    }).slice(0, 14)
+    : [];
   const strategyRestricted = strings(strategyRecord?.restrictedCategories);
   const strategy = approvedStrategy?.versions[0] && captionDirection &&
       typeof captionDirection.voice === "string" &&
@@ -167,6 +186,7 @@ export async function getBusinessContext(workspaceId: string, brandId: string, b
       version: approvedStrategy.versions[0].version,
       pillars: strategyPillars,
       funnelDistribution: strategyFunnel,
+      weeklyPlan: strategyWeeklyPlan,
       captionDirection: {
         voice: captionDirection.voice,
         writingPrinciples: strings(captionDirection.writingPrinciples),

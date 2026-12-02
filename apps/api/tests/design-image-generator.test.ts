@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { renderDesignPageSvg } from "@united-technologies/shared/design-document";
-import { buildImageDesignPrompt, createAiDesignDocument, generateCloudflareArtworkImage, generateCloudflareImageDesign, imageAspectRatio, sanitizeGroqArtworkSvg, selectArtworkProvider, type DesignCopy } from "../src/services/design-image-generator.js";
+import { buildImageDesignPrompt, createAiDesignDocument, generateCloudflareArtworkImage, generateCloudflareImageDesign, imageAspectRatio, isPhotorealisticArtworkRequested, sanitizeGroqArtworkSvg, selectArtworkProvider, type DesignCopy } from "../src/services/design-image-generator.js";
 
 const copy: DesignCopy = {
   headline: "Ideas that take off",
@@ -89,6 +89,12 @@ test("artwork provider selection follows photo mode and reports the provider act
   assert.equal(selectArtworkProvider({ photorealistic: false, groqConfigured: true, cloudflareConfigured: true }), "groq");
   assert.equal(selectArtworkProvider({ photorealistic: false, groqConfigured: false, cloudflareConfigured: true }), "cloudflare");
   assert.equal(selectArtworkProvider({ photorealistic: false, groqConfigured: false, cloudflareConfigured: false }), null);
+});
+
+test("photorealistic artwork uses explicit visual direction, not generic scene language", () => {
+  assert.equal(isPhotorealisticArtworkRequested("Create a realistic poster"), true);
+  assert.equal(isPhotorealisticArtworkRequested("Use a real-world scene and credible demonstration"), false);
+  assert.equal(isPhotorealisticArtworkRequested("Use an abstract composition"), false);
 });
 
 test("Cloudflare reference artwork uses image-to-image and returns validated editable copy", async () => {

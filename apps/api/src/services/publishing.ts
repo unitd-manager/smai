@@ -132,6 +132,7 @@ export async function publishDueJobs(postId?: string) {
           });
           if (!account) throw new Error("The connected Instagram account is no longer available. Reconnect it and retry.");
           result = await publishInstagramPost({
+            workspaceId: job.workspaceId,
             targetId: target.id,
             socialAccountId: account.id,
             providerAccountId: account.providerAccountId,
@@ -147,6 +148,7 @@ export async function publishDueJobs(postId?: string) {
           });
           if (!account) throw new Error("The connected Facebook Page is no longer available. Reconnect it and retry.");
           result = await publishFacebookPagePost({
+            workspaceId: job.workspaceId,
             pageId: account.providerAccountId,
             encryptedPageToken: account.encryptedTokens,
             targetId: target.id,

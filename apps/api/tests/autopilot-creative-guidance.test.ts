@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createDesignDocument, renderDesignPageSvg } from "@united-technologies/shared/design-document";
-import { buildAutopilotCompetitorGuidance, buildAutopilotMarketingBrainGuidance, getAutopilotRunProgress, getAutopilotWeeklyRunSettings, readAutopilotScheduleSettings } from "../src/services/instagram-autopilot.js";
+import { buildAutopilotCompetitorGuidance, buildAutopilotMarketingBrainGuidance, buildAutopilotStrategyGuidance, getAutopilotRunProgress, getAutopilotWeeklyRunSettings, readAutopilotScheduleSettings } from "../src/services/instagram-autopilot.js";
 import { starterTemplates } from "../src/services/template-library.js";
 
 test("competitor guidance summarizes strategy signals without using post copy", () => {
@@ -38,6 +38,20 @@ test("Autopilot applies Marketing Brain recommendations without promising outcom
   assert.match(guidance, /Test a distinct content angle/);
   assert.match(guidance, /not guaranteed outcomes/);
   assert.equal(buildAutopilotMarketingBrainGuidance([]), "");
+});
+
+test("Autopilot follows a distinct approved strategy slot for each generated post", () => {
+  const strategy = {
+    weeklyPlan: [
+      { day: "Tuesday", platform: "Instagram", format: "carousel", objective: "Explain a service", pillar: "Education", topic: "How to prepare", creativeBrief: "Use a numbered step-by-step sequence." },
+      { day: "Thursday", platform: "Instagram", format: "flyer", objective: "Invite enquiries", pillar: "Services", topic: "What to expect", creativeBrief: "Use a realistic service scene." },
+    ],
+  };
+
+  assert.match(buildAutopilotStrategyGuidance(strategy, 0), /Tuesday · Instagram · carousel/);
+  assert.match(buildAutopilotStrategyGuidance(strategy, 1), /Thursday · Instagram · flyer/);
+  assert.match(buildAutopilotStrategyGuidance(strategy, 2), /How to prepare/);
+  assert.equal(buildAutopilotStrategyGuidance(null, 0), "");
 });
 
 test("weekly settings preserve template choices and default older settings to AI", () => {
@@ -80,6 +94,16 @@ test("manual and weekly Autopilot batches keep separate format counts", () => {
   const weeklyRun = getAutopilotWeeklyRunSettings(configured);
   assert.deepEqual(weeklyRun.counts, configured.automationCounts);
   assert.equal(weeklyRun.creationMode, configured.automationCreationMode);
+});
+
+test("older Autopilot batches keep their saved format counts when new formats are added", () => {
+  const legacy = readAutopilotScheduleSettings({ counts: { post: 4, carousel: 3, brochure: 0 } });
+  assert.equal(legacy.counts.post, 4);
+  assert.equal(legacy.counts.carousel, 3);
+  assert.equal(legacy.counts.poster, 0);
+  assert.equal(legacy.counts.flyer, 0);
+  assert.equal(legacy.automationCounts.poster, 0);
+  assert.equal(legacy.automationCounts.flyer, 0);
 });
 
 test("Autopilot reports per-post generation progress from saved batch assets", () => {

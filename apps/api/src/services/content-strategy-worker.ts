@@ -75,6 +75,7 @@ export async function loadStrategyInput(workspaceId: string, brandId: string, ca
     },
     cadencePerWeek: cadencePerWeek ?? brand.brandStrategy?.cadencePerWeek ?? 3,
     recentContent: [],
+    previousStrategyPosts: [],
     performance: { available: false, snapshots: [] },
     competitorEvidence: [],
     seasonalMoments: getUpcomingSeasonalMoments(new Date(), profile.country).map((moment) => ({
@@ -103,7 +104,7 @@ export async function loadStrategyInput(workspaceId: string, brandId: string, ca
     };
   }
 
-  const [content, snapshots, competitors] = await Promise.all([
+  const [content, snapshots, competitors, previousVersions] = await Promise.all([
     prisma.generatedContent.findMany({
       where: { workspaceId, brandId },
       orderBy: { createdAt: "desc" },
@@ -129,6 +130,12 @@ export async function loadStrategyInput(workspaceId: string, brandId: string, ca
         },
       },
     }),
+    prisma.brandStrategyVersion.findMany({
+      where: { workspaceId, brandId },
+      orderBy: { version: "desc" },
+      take: 3,
+      select: { version: true, strategyJson: true },
+    }),
   ]);
   input.recentContent = content.map((item) => {
     const data = record(item.contentJson);
@@ -138,6 +145,25 @@ export async function loadStrategyInput(workspaceId: string, brandId: string, ca
       createdAt: item.createdAt.toISOString(),
     };
   });
+  input.previousStrategyPosts = previousVersions.flatMap((version) => {
+    const strategy = record(version.strategyJson);
+    return Array.isArray(strategy.weeklyPlan)
+      ? strategy.weeklyPlan.flatMap((value) => {
+        const item = record(value);
+        const { topic, format, pillar, creativeBrief } = item;
+        return typeof topic === "string" && typeof format === "string" &&
+          typeof pillar === "string" && typeof creativeBrief === "string"
+          ? [{
+            version: version.version,
+            topic,
+            format,
+            pillar,
+            creativeBrief,
+          }]
+          : [];
+      })
+      : [];
+  }).slice(0, 30);
   input.performance = {
     available: snapshots.length > 0,
     snapshots: snapshots.map((item) => ({
@@ -156,17 +182,39 @@ export async function loadStrategyInput(workspaceId: string, brandId: string, ca
         return typeof opportunity.title === "string" ? [opportunity.title] : [];
       }).slice(0, 5)
       : [];
+    const content = record(analysis.content);
+    const lessons = Array.isArray(content.reverseEngineering)
+      ? content.reverseEngineering.flatMap((value) => {
+        const item = record(value);
+        return typeof item.lesson === "string" && item.lesson.trim()
+          ? [`${typeof item.postReference === "string" ? `${item.postReference}: ` : ""}${item.lesson}`]
+          : [];
+      }).slice(0, 4)
+      : [];
     return [{
       name: competitor.name,
       observedAt: latest.observedAt.toISOString(),
       summary: analysis.summary,
       opportunities,
+      observedFormats: strings(content.formats).slice(0, 5),
+      contentPatterns: strings(content.patterns).slice(0, 5),
+      contentGaps: strings(content.repetitionAndGaps).slice(0, 4),
+      lessons,
     }];
   });
   return {
     input,
     complete: true,
-    fingerprint: fingerprint({ brand: input.brand, cadencePerWeek: input.cadencePerWeek }),
+    fingerprint: fingerprint({
+      brand: input.brand,
+      cadencePerWeek: input.cadencePerWeek,
+      recentContent: input.recentContent,
+      performance: input.performance,
+      competitorEvidence: input.competitorEvidence.map(({ name, summary, opportunities, observedFormats, contentPatterns, contentGaps, lessons }) => ({
+        name, summary, opportunities, observedFormats, contentPatterns, contentGaps, lessons,
+      })),
+      seasonalMoments: input.seasonalMoments,
+    }),
   };
 }
 
@@ -179,12 +227,26 @@ export async function enqueueContentStrategyGeneration(
 ) {
   const prepared = await loadStrategyInput(workspaceId, brandId, cadencePerWeek);
   if (!prepared?.complete) return null;
+  const dedupeKey = mode === "profile"
+    ? `profile-${prepared.fingerprint}`
+    : mode === "performance"
+      ? `performance-${fingerprint({ strategy: reviewEvidenceKey, profile: prepared.fingerprint })}`
+      : `manual-${randomUUID()}`;
+  if (mode === "profile") {
+    const existing = await prisma.brandStrategyVersion.findFirst({
+      where: { workspaceId, brandId, inputFingerprint: prepared.fingerprint },
+      select: { id: true },
+    });
+    if (existing) return null;
+  }
   const activeJob = await prisma.brandStrategyJob.findFirst({
     where: { workspaceId, brandId, status: { in: ["QUEUED", "RUNNING"] } },
     orderBy: { createdAt: "desc" },
-    select: { id: true, status: true, stage: true, createdAt: true },
+    select: { id: true, status: true, stage: true, createdAt: true, dedupeKey: true },
   });
-  if (activeJob) return activeJob;
+  if (activeJob && (mode !== "profile" || activeJob.dedupeKey === dedupeKey)) {
+    return { id: activeJob.id, status: activeJob.status, stage: activeJob.stage, createdAt: activeJob.createdAt };
+  }
   if (mode === "manual" && cadencePerWeek !== undefined) {
     await prisma.brandStrategy.upsert({
       where: { brandId },
@@ -192,22 +254,6 @@ export async function enqueueContentStrategyGeneration(
       update: { cadencePerWeek },
     });
   }
-  if (mode === "profile") {
-    const existing = await prisma.brandStrategyVersion.findFirst({
-      where: {
-        workspaceId,
-        brandId,
-        inputFingerprint: prepared.fingerprint,
-      },
-      select: { id: true },
-    });
-    if (existing) return null;
-  }
-  const dedupeKey = mode === "profile"
-    ? `profile-${prepared.fingerprint}`
-    : mode === "performance"
-      ? `performance-${fingerprint({ strategy: reviewEvidenceKey, profile: prepared.fingerprint })}`
-      : `manual-${randomUUID()}`;
   try {
     return await prisma.brandStrategyJob.create({
       data: { workspaceId, brandId, dedupeKey },
@@ -236,18 +282,19 @@ export async function enqueueDueContentStrategyReviews() {
         id: true,
         workspaceId: true,
         brandId: true,
+        currentVersion: true,
         versions: {
           where: { status: "APPROVED" },
           orderBy: { version: "desc" },
           take: 1,
-          select: { id: true, createdAt: true },
+          select: { id: true, version: true, createdAt: true },
         },
       },
     });
     if (!strategies.length) break;
     for (const strategy of strategies) {
       const activeVersion = strategy.versions[0];
-      if (!activeVersion) continue;
+      if (!activeVersion || activeVersion.version !== strategy.currentVersion) continue;
       const snapshots = await prisma.analyticsSnapshot.findMany({
         where: {
           workspaceId: strategy.workspaceId,
@@ -274,7 +321,7 @@ export async function enqueueDueContentStrategyReviews() {
   }
 }
 
-async function processJob(job: { id: string; workspaceId: string; brandId: string }) {
+async function processJob(job: { id: string; workspaceId: string; brandId: string; dedupeKey: string }) {
   const claimed = await prisma.brandStrategyJob.updateMany({
     where: { id: job.id, status: "QUEUED", runAt: { lte: new Date() } },
     data: { status: "RUNNING", stage: "Analyzing brand and planning content", startedAt: new Date(), attempts: { increment: 1 } },
@@ -283,6 +330,19 @@ async function processJob(job: { id: string; workspaceId: string; brandId: strin
   try {
     const prepared = await loadStrategyInput(job.workspaceId, job.brandId);
     if (!prepared?.complete) throw new Error("Complete the Brand Kit and profile before generating a strategy.");
+    if (job.dedupeKey.startsWith("profile-")) {
+      const currentVersion = await prisma.brandStrategyVersion.findFirst({
+        where: { workspaceId: job.workspaceId, brandId: job.brandId, inputFingerprint: prepared.fingerprint },
+        select: { id: true },
+      });
+      if (currentVersion) {
+        await prisma.brandStrategyJob.update({
+          where: { id: job.id },
+          data: { status: "COMPLETED", stage: "Current evidence is already reflected in the strategy", completedAt: new Date(), error: null },
+        });
+        return;
+      }
+    }
     const generated = await generateContentStrategy(prepared.input);
     const validation = {
       passed: true,
@@ -290,6 +350,8 @@ async function processJob(job: { id: string; workspaceId: string; brandId: strin
         "Pillar distribution totals 100 percent",
         "Funnel distribution totals 100 percent",
         "Weekly plan matches the selected cadence and platforms",
+        "Weekly plan uses varied formats, pillars, and topics",
+        "Recent strategy topics and format sequences are not repeated",
         "Seasonal opportunities match the supplied calendar",
       ],
       warnings: [
@@ -338,7 +400,7 @@ async function processJob(job: { id: string; workspaceId: string; brandId: strin
         data: {
           currentVersion: nextVersion,
           cadencePerWeek: prepared.input.cadencePerWeek,
-          status: current.status === "PAUSED" ? "PAUSED" : "DRAFT",
+          status: current.status === "PAUSED" || current.status === "APPROVED" ? current.status : "DRAFT",
         },
       });
       await tx.strategyValidationRun.create({
@@ -375,7 +437,7 @@ export async function runContentStrategyJobs() {
   const job = await prisma.brandStrategyJob.findFirst({
     where: { status: "QUEUED", runAt: { lte: new Date() } },
     orderBy: [{ runAt: "asc" }, { createdAt: "asc" }],
-    select: { id: true, workspaceId: true, brandId: true },
+    select: { id: true, workspaceId: true, brandId: true, dedupeKey: true },
   });
   if (job) await processJob(job);
 }

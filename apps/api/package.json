@@ -5,14 +5,21 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/server.ts",
+    "prebuild": "npm run prisma:generate:tenants",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
     "lint": "eslint src",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "tsx --test tests/*.test.ts",
     "prisma:generate": "prisma generate",
-    "prisma:migrate": "prisma migrate dev",
+    "prisma:migrate": "node prisma/migrate-local.mjs central",
+    "prisma:schema:split": "node prisma/split-schemas.mjs",
+    "prisma:generate:tenants": "npm run prisma:schema:split && prisma generate --schema prisma/central/schema.prisma && prisma generate --schema prisma/tenant/schema.prisma",
+    "prisma:migrate:central": "node prisma/migrate-local.mjs central",
+    "prisma:migrate:tenant": "node prisma/migrate-local.mjs tenant",
+    "prisma:migrate:existing-local-data": "tsx prisma/migrate-existing-local-data.ts",
     "prisma:seed": "tsx prisma/seed.ts",
+    "pretest": "npm run prisma:generate:tenants",
     "media:backfill:s3": "tsx src/scripts/migrate-media-to-s3.ts"
   },
   "dependencies": {

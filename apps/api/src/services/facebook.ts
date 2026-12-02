@@ -155,6 +155,7 @@ export async function exchangeFacebookCode(code: string, redirectUri?: string): 
 }
 
 export async function publishFacebookPagePost(input: {
+  workspaceId: string;
   pageId: string;
   encryptedPageToken: string;
   caption: string;
@@ -179,7 +180,7 @@ export async function publishFacebookPagePost(input: {
   const attachedMedia: Array<{ media_fbid: string }> = [];
   for (let index = 0; index < mediaCount; index += 1) {
     const body = new URLSearchParams({
-      url: makeInstagramMediaUrl(input.targetId, index),
+      url: makeInstagramMediaUrl(input.targetId, input.workspaceId, index),
       published: "false",
       access_token: token,
     });

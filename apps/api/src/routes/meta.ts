@@ -2,8 +2,9 @@ import { createHash, randomBytes } from "node:crypto";
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
 import { env } from "../env.js";
-import { prisma } from "../db.js";
+import { centralPrisma, prisma } from "../db.js";
 import { verifyMetaSignedRequest } from "../services/meta-signed-request.js";
+import { runWithTenantContext } from "../services/tenant-db.js";
 
 const router = Router();
 const statusLifetimeMs = 30 * 24 * 60 * 60 * 1000;
@@ -32,23 +33,27 @@ async function removeConnectedAccountData(userId: string, confirmationCode?: str
     ? createHash("sha256").update(confirmationCode).digest("hex")
     : null;
 
-  await prisma.$transaction(async (tx) => {
-    const accounts = await tx.socialAccount.findMany({
-      where: {
-        provider: { in: ["instagram", "facebook", "facebook-user"] },
-        OR: [
-          { providerUserId: userId },
-          { provider: "instagram", providerAccountId: userId },
-        ],
-      },
-      select: { id: true, provider: true, providerAccountId: true },
-    });
-    const accountIds = accounts.map(({ id }) => id);
-    const accountIdentifiers = [...new Set(accounts.flatMap(({ id, provider, providerAccountId }) =>
-      provider === "facebook-user" ? [id] : [id, providerAccountId],
-    ))];
-
-    if (accountIds.length) {
+  const tenants = await centralPrisma.tenantDatabase.findMany({
+    where: { status: "READY" },
+    select: { workspaceId: true },
+  });
+  for (const { workspaceId } of tenants) {
+    await runWithTenantContext(workspaceId, () => prisma.$transaction(async (tx) => {
+      const accounts = await tx.socialAccount.findMany({
+        where: {
+          provider: { in: ["instagram", "facebook", "facebook-user"] },
+          OR: [
+            { providerUserId: userId },
+            { provider: "instagram", providerAccountId: userId },
+          ],
+        },
+        select: { id: true, provider: true, providerAccountId: true },
+      });
+      const accountIds = accounts.map(({ id }) => id);
+      if (!accountIds.length) return;
+      const accountIdentifiers = [...new Set(accounts.flatMap(({ id, provider, providerAccountId }) =>
+        provider === "facebook-user" ? [id] : [id, providerAccountId],
+      ))];
       const targets = await tx.postTarget.findMany({
         where: { socialAccountId: { in: accountIds } },
         select: { id: true, postId: true },
@@ -79,9 +84,11 @@ async function removeConnectedAccountData(userId: string, confirmationCode?: str
       await tx.analyticsSnapshot.deleteMany({ where: { accountId: { in: accountIdentifiers } } });
       await tx.inboxItem.deleteMany({ where: { accountId: { in: accountIdentifiers } } });
       await tx.socialAccount.deleteMany({ where: { id: { in: accountIds } } });
-    }
+    }));
+  }
 
-    if (confirmationCodeHash) {
+  if (confirmationCodeHash) {
+    await centralPrisma.$transaction(async (tx) => {
       await tx.metaDataDeletionRequest.deleteMany({ where: { expiresAt: { lte: now } } });
       await tx.metaDataDeletionRequest.create({
         data: {
@@ -90,8 +97,8 @@ async function removeConnectedAccountData(userId: string, confirmationCode?: str
           expiresAt: new Date(now.getTime() + statusLifetimeMs),
         },
       });
-    }
-  });
+    });
+  }
 }
 
 function verifiedUserId(body: unknown) {

@@ -1,0 +1,269 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../src/generated/central"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum WorkspaceStatus {
+  ACTIVE
+  SUSPENDED
+
+}
+
+enum MembershipRole {
+  OWNER
+  ADMIN
+  EDITOR
+  CONTRIBUTOR
+  VIEWER
+
+}
+
+enum AccountType {
+  BUSINESS
+  AGENCY
+  CREATOR
+  PERSONAL
+
+}
+
+enum EmailType {
+  WORK
+  FREE
+
+}
+
+model User {
+  id                  String               @id @default(cuid())
+  name                String
+  email               String               @unique
+  passwordHash        String
+  emailVerifiedAt     DateTime?
+  themePreference     Json?
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  memberships         Membership[]
+  refreshTokens       RefreshToken[]
+  passwordResetTokens PasswordResetToken[]
+  ownedResellers      Reseller[]           @relation("ResellerOwner")
+  teamInvites         TeamInvite[]
+
+}
+
+model Reseller {
+  id                  String               @id @default(cuid())
+  ownerUserId         String?              @unique
+  name                String
+  status              String               @default("PENDING")
+  plan                String               @default("white-label-starter")
+  limits              Json?
+  createdAt           DateTime             @default(now())
+  ownerUser           User?                @relation("ResellerOwner", fields: [ownerUserId], references: [id], onDelete: SetNull)
+  workspaces          Workspace[]
+  contactMessages     ContactMessage[]
+  demoRequests        DemoRequest[]
+  partnerApplications PartnerApplication[]
+
+  @@index([status, createdAt])
+
+}
+
+model Workspace {
+  id                       String                    @id @default(cuid())
+  name                     String
+  status                   WorkspaceStatus           @default(ACTIVE)
+  resellerId               String?
+  billingWorkspaceId       String?
+  reseller                 Reseller?                 @relation(fields: [resellerId], references: [id], onDelete: SetNull)
+  billingWorkspace         Workspace?                @relation("WorkspaceBilling", fields: [billingWorkspaceId], references: [id], onDelete: SetNull)
+  billedWorkspaces         Workspace[]               @relation("WorkspaceBilling")
+  trialStartsAt            DateTime                  @default(now())
+  trialEndsAt              DateTime
+  approvalEmailRecipient   String?                   @db.VarChar(320)
+  themeDefaults            Json?
+  createdAt                DateTime                  @default(now())
+  updatedAt                DateTime                  @updatedAt
+  memberships              Membership[]
+  subscription             Subscription?
+  teamInvites              TeamInvite[]
+  tenantDatabase           TenantDatabase?
+
+  @@index([resellerId])
+  @@index([billingWorkspaceId])
+
+}
+
+model Membership {
+  id          String         @id @default(cuid())
+  userId      String
+  workspaceId String
+  role        MembershipRole @default(OWNER)
+  createdAt   DateTime       @default(now())
+  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace   Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, workspaceId])
+  @@index([workspaceId])
+
+}
+
+model TenantDatabase {
+  id                     String    @id @default(cuid())
+  workspaceId            String    @unique
+  databaseName            String    @unique @db.VarChar(64)
+  databaseUser            String    @unique @db.VarChar(32)
+  encryptedConnection     String    @db.Text
+  encryptedBootstrapData String?   @db.Text
+  status                  String    @default("QUEUED") @db.VarChar(24)
+  attempts                Int       @default(0)
+  nextAttemptAt           DateTime  @default(now())
+  lockedAt                DateTime?
+  lastError               String?   @db.Text
+  schemaVersion           String?   @db.VarChar(191)
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+  provisionedAt           DateTime?
+  workspace               Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAttemptAt])
+
+}
+
+model Subscription {
+  id          String    @id @default(cuid())
+  workspaceId String    @unique
+  plan        String    @default("trial")
+  status      String    @default("trialing")
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+}
+
+model Plan {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  name      String
+  limits    Json
+  features  Json?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  userId    String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+
+}
+
+model TeamInvite {
+  id          String         @id @default(cuid())
+  workspaceId String
+  inviterId   String
+  email       String
+  role        MembershipRole
+  tokenHash   String         @unique
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  createdAt   DateTime       @default(now())
+  workspace   Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  inviter     User           @relation(fields: [inviterId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, email])
+  @@index([workspaceId, expiresAt])
+
+}
+
+model MetaDataDeletionRequest {
+  id                   String   @id @default(cuid())
+  confirmationCodeHash String   @unique @db.VarChar(64)
+  status               String   @default("COMPLETED")
+  createdAt            DateTime @default(now())
+  completedAt          DateTime @default(now())
+  expiresAt            DateTime
+
+  @@index([expiresAt])
+
+}
+
+model ContactMessage {
+  id         String    @id @default(cuid())
+  resellerId String?
+  name       String
+  email      String
+  subject    String?
+  message    String    @db.Text
+  status     String    @default("NEW")
+  createdAt  DateTime  @default(now())
+  reseller   Reseller? @relation(fields: [resellerId], references: [id], onDelete: SetNull)
+
+  @@index([resellerId, status, createdAt])
+
+}
+
+model DemoRequest {
+  id            String    @id @default(cuid())
+  resellerId    String?
+  name          String
+  email         String
+  company       String
+  teamSize      String?
+  platforms     Json?
+  preferredTime String?
+  status        String    @default("NEW")
+  createdAt     DateTime  @default(now())
+  reseller      Reseller? @relation(fields: [resellerId], references: [id], onDelete: SetNull)
+
+  @@index([resellerId, status, createdAt])
+
+}
+
+model PartnerApplication {
+  id         String    @id @default(cuid())
+  resellerId String?
+  name       String
+  email      String
+  company    String
+  details    String?   @db.Text
+  status     String    @default("PENDING")
+  createdAt  DateTime  @default(now())
+  reseller   Reseller? @relation(fields: [resellerId], references: [id], onDelete: SetNull)
+
+  @@index([resellerId, status, createdAt])
+
+}
+
+model NewsletterSubscriber {
+  id          String    @id @default(cuid())
+  email       String    @unique
+  source      String    @default("website")
+  confirmedAt DateTime?
+  createdAt   DateTime  @default(now())
+
+}

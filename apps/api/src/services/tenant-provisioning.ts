@@ -1,0 +1,373 @@
+import { spawn } from "node:child_process";
+import { createRequire } from "node:module";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { type AccountType, type EmailType } from "@prisma/client";
+import { Prisma as CentralPrisma } from "../generated/central/index.js";
+import { PrismaClient as CentralPrismaClient } from "../generated/central/index.js";
+import { PrismaClient as TenantPrismaClient } from "../generated/tenant/index.js";
+import { centralPrisma } from "../db.js";
+import { env } from "../env.js";
+import { decryptTenantValue, createTenantConnection, encryptTenantValue } from "./tenant-credentials.js";
+import { starterTemplates } from "./template-library.js";
+
+type BootstrapData = {
+  companyWebsite?: string;
+  accountType: AccountType;
+  emailType: EmailType;
+  segment: string;
+  actorId: string;
+  creationEvent: "workspace.created" | "agency.client_workspace.created";
+};
+
+const apiRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const tenantSchemaPath = resolve(apiRoot, "prisma/tenant/schema.prisma");
+const require = createRequire(import.meta.url);
+const prismaCliPath = require.resolve("prisma/build/index.js");
+let provisioner: CentralPrismaClient | null = null;
+let workerRunning = false;
+
+function configured() {
+  return Boolean(env.CENTRAL_DATABASE_URL && env.TENANT_DATABASE_ADMIN_URL && env.TENANT_DB_ENCRYPTION_KEY);
+}
+
+export function assertTenantProvisioningConfigured() {
+  if (!configured()) {
+    throw new Error("Workspace registration is unavailable until central DB, tenant provisioner, and encryption settings are configured.");
+  }
+}
+
+export async function registerTenantDatabase(
+  tx: CentralPrisma.TransactionClient,
+  workspaceId: string,
+  bootstrap: BootstrapData,
+) {
+  assertTenantProvisioningConfigured();
+  const credentials = createTenantConnection(workspaceId);
+  return tx.tenantDatabase.create({
+    data: {
+      workspaceId,
+      databaseName: credentials.databaseName,
+      databaseUser: credentials.databaseUser,
+      encryptedConnection: credentials.encryptedConnection,
+      encryptedBootstrapData: encryptTenantValue(JSON.stringify(bootstrap)),
+      status: "QUEUED",
+      nextAttemptAt: new Date(),
+    },
+  });
+}
+
+function getProvisioner() {
+  if (!env.TENANT_DATABASE_ADMIN_URL) {
+    throw new Error("TENANT_DATABASE_ADMIN_URL is not configured.");
+  }
+  provisioner ??= new CentralPrismaClient({
+    datasources: { db: { url: env.TENANT_DATABASE_ADMIN_URL } },
+  });
+  return provisioner;
+}
+
+function quoteIdentifier(identifier: string) {
+  if (!/^[a-z][a-z0-9_]{1,63}$/.test(identifier)) {
+    throw new Error("Generated tenant database identifier is invalid.");
+  }
+  return `\`${identifier}\``;
+}
+
+function quoteLiteral(value: string) {
+  return `'${value.replace(/'/g, "''")}'`;
+}
+
+async function createDatabaseAndUser(input: {
+  databaseName: string;
+  databaseUser: string;
+  encryptedConnection: string;
+}) {
+  const admin = getProvisioner();
+  const databaseUrl = new URL(decryptTenantValue(input.encryptedConnection));
+  const password = decodeURIComponent(databaseUrl.password);
+  const database = quoteIdentifier(input.databaseName);
+  const user = quoteLiteral(input.databaseUser);
+  const host = quoteLiteral("%");
+  await admin.$executeRawUnsafe(
+    `CREATE DATABASE IF NOT EXISTS ${database} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+  );
+  await admin.$executeRawUnsafe(
+    `CREATE USER IF NOT EXISTS ${user}@${host} IDENTIFIED BY ${quoteLiteral(password)}`,
+  );
+  await admin.$executeRawUnsafe(`GRANT ALL PRIVILEGES ON ${database}.* TO ${user}@${host}`);
+  return databaseUrl.toString();
+}
+
+function runTenantMigrations(databaseUrl: string) {
+  return new Promise<void>((resolvePromise, rejectPromise) => {
+    const child = spawn(process.execPath, [
+      prismaCliPath,
+      "migrate",
+      "deploy",
+      "--schema",
+      tenantSchemaPath,
+    ], {
+      cwd: apiRoot,
+      env: { ...process.env, DATABASE_URL: databaseUrl },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stderr = "";
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (chunk: string) => { stderr = `${stderr}${chunk}`.slice(-3000); });
+    child.once("error", rejectPromise);
+    child.once("close", (code) => {
+      if (code === 0) {
+        resolvePromise();
+        return;
+      }
+      const safeDetail = stderr
+        .replace(/mysql:\/\/[^\s@]+@[^\s]+/gi, "[tenant database URL]")
+        .replace(/password=[^\s&]+/gi, "password=[redacted]")
+        .trim();
+      rejectPromise(new Error(`Tenant schema migration failed (exit ${code ?? "unknown"}). ${safeDetail}`));
+    });
+  });
+}
+
+function parseBootstrapData(encryptedBootstrapData: string | null): BootstrapData {
+  if (!encryptedBootstrapData) throw new Error("Tenant bootstrap data is missing.");
+  const parsed: unknown = JSON.parse(decryptTenantValue(encryptedBootstrapData));
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("Tenant bootstrap data is invalid.");
+  }
+  const value = parsed as Record<string, unknown>;
+  const accountTypes: AccountType[] = ["BUSINESS", "AGENCY", "CREATOR", "PERSONAL"];
+  const emailTypes: EmailType[] = ["WORK", "FREE"];
+  if (!accountTypes.includes(value.accountType as AccountType) ||
+    !emailTypes.includes(value.emailType as EmailType) ||
+    typeof value.segment !== "string" ||
+    typeof value.actorId !== "string" ||
+    !["workspace.created", "agency.client_workspace.created"].includes(String(value.creationEvent)) ||
+    (value.companyWebsite !== undefined && typeof value.companyWebsite !== "string")) {
+    throw new Error("Tenant bootstrap data is invalid.");
+  }
+  return {
+    ...(typeof value.companyWebsite === "string" ? { companyWebsite: value.companyWebsite } : {}),
+    accountType: value.accountType as AccountType,
+    emailType: value.emailType as EmailType,
+    segment: value.segment,
+    actorId: value.actorId,
+    creationEvent: value.creationEvent as BootstrapData["creationEvent"],
+  };
+}
+
+async function initializeTenant(input: {
+  workspaceId: string;
+  resellerId: string | null;
+  encryptedConnection: string;
+  encryptedBootstrapData: string | null;
+}) {
+  const url = decryptTenantValue(input.encryptedConnection);
+  const tenant = new TenantPrismaClient({ datasources: { db: { url } } });
+  try {
+    const workspace = await centralPrisma.workspace.findUnique({
+      where: { id: input.workspaceId },
+      select: { name: true },
+    });
+    if (!workspace) throw new Error("The central workspace was removed during tenant provisioning.");
+    const bootstrap = parseBootstrapData(input.encryptedBootstrapData);
+    await tenant.$transaction(async (tx) => {
+      await tx.workspace.upsert({
+        where: { id: input.workspaceId },
+        create: { id: input.workspaceId },
+        update: {},
+      });
+      const existingBrand = await tx.brand.findFirst({
+        where: { workspaceId: input.workspaceId },
+        select: { id: true },
+      });
+      if (existingBrand) return;
+      const brand = await tx.brand.create({
+        data: {
+          workspaceId: input.workspaceId,
+          resellerId: input.resellerId,
+          name: workspace.name,
+        },
+        select: { id: true },
+      });
+      await tx.companyProfile.create({
+        data: {
+          workspaceId: input.workspaceId,
+          resellerId: input.resellerId,
+          brandId: brand.id,
+          companyWebsite: bootstrap.companyWebsite,
+          accountType: bootstrap.accountType,
+          emailType: bootstrap.emailType,
+          segment: bootstrap.segment,
+        },
+      });
+      for (const template of starterTemplates) {
+        await tx.template.upsert({
+          where: { id: template.id },
+          update: {
+            name: template.name,
+            format: template.format,
+            language: template.language,
+            templateJson: template.templateJson,
+            active: true,
+          },
+          create: {
+            id: template.id,
+            name: template.name,
+            format: template.format,
+            language: template.language,
+            templateJson: template.templateJson,
+            workspaceId: null,
+            resellerId: null,
+            active: true,
+          },
+        });
+      }
+      await tx.auditLog.create({
+        data: {
+          workspaceId: input.workspaceId,
+          actorId: bootstrap.actorId || null,
+          action: bootstrap.creationEvent,
+          targetType: "workspace",
+          targetId: input.workspaceId,
+          metadata: {
+            accountType: bootstrap.accountType,
+            segment: bootstrap.segment,
+          },
+        },
+      });
+    });
+  } finally {
+    await tenant.$disconnect();
+  }
+}
+
+function redactError(error: unknown) {
+  const message = error instanceof Error ? error.message : "Unexpected tenant provisioning error.";
+  return message
+    .replace(/mysql:\/\/[^\s@]+@[^\s]+/gi, "[tenant database URL]")
+    .replace(/password=[^\s&]+/gi, "password=[redacted]")
+    .slice(0, 2000);
+}
+
+async function provision(mapping: {
+  id: string;
+  workspaceId: string;
+  databaseName: string;
+  databaseUser: string;
+  encryptedConnection: string;
+  encryptedBootstrapData: string | null;
+  attempts: number;
+}) {
+  const workspace = await centralPrisma.workspace.findUnique({
+    where: { id: mapping.workspaceId },
+    select: { resellerId: true },
+  });
+  if (!workspace) throw new Error("The central workspace is missing.");
+  const databaseUrl = await createDatabaseAndUser(mapping);
+  await runTenantMigrations(databaseUrl);
+  await initializeTenant({
+    workspaceId: mapping.workspaceId,
+    resellerId: workspace.resellerId,
+    encryptedConnection: mapping.encryptedConnection,
+    encryptedBootstrapData: mapping.encryptedBootstrapData,
+  });
+
+  const migrationFolders = await import("node:fs/promises").then(({ readdir }) =>
+    readdir(resolve(apiRoot, "prisma/tenant/migrations"), { withFileTypes: true }),
+  );
+  const schemaVersion = migrationFolders.filter((item) => item.isDirectory()).map((item) => item.name).sort().at(-1) ?? null;
+  await centralPrisma.tenantDatabase.update({
+    where: { id: mapping.id },
+    data: {
+      status: "READY",
+      schemaVersion,
+      encryptedBootstrapData: null,
+      lastError: null,
+      lockedAt: null,
+      nextAttemptAt: new Date(),
+      provisionedAt: new Date(),
+    },
+  });
+}
+
+export async function runTenantProvisioningJobs() {
+  if (workerRunning) return;
+  workerRunning = true;
+  try {
+    const now = new Date();
+    const staleBefore = new Date(now.getTime() - 15 * 60 * 1000);
+    const candidates = await centralPrisma.tenantDatabase.findMany({
+      where: {
+        OR: [
+          { status: { in: ["QUEUED", "PROVISIONING", "RETRY_WAIT"] }, nextAttemptAt: { lte: now } },
+          { status: "RUNNING", updatedAt: { lte: staleBefore } },
+        ],
+      },
+      orderBy: [{ nextAttemptAt: "asc" }, { createdAt: "asc" }],
+      take: 2,
+      select: {
+        id: true,
+        workspaceId: true,
+        databaseName: true,
+        databaseUser: true,
+        encryptedConnection: true,
+        encryptedBootstrapData: true,
+        attempts: true,
+        status: true,
+        updatedAt: true,
+      },
+    });
+
+    for (const candidate of candidates) {
+      if (!configured()) {
+        console.error("Tenant provisioning is queued but local central/provisioner/encryption configuration is incomplete.", {
+          workspaceId: candidate.workspaceId,
+        });
+        return;
+      }
+      const claimed = await centralPrisma.tenantDatabase.updateMany({
+        where: {
+          id: candidate.id,
+          status: candidate.status,
+          updatedAt: candidate.updatedAt,
+        },
+        data: { status: "RUNNING", lockedAt: now, attempts: { increment: 1 }, lastError: null },
+      });
+      if (claimed.count !== 1) continue;
+
+      try {
+        await provision({ ...candidate, attempts: candidate.attempts + 1 });
+        console.info("Tenant workspace database is ready.", { workspaceId: candidate.workspaceId });
+      } catch (error) {
+        const delayMs = Math.min(30_000 * (2 ** Math.min(candidate.attempts, 10)), 6 * 60 * 60 * 1000);
+        const message = redactError(error);
+        await centralPrisma.tenantDatabase.update({
+          where: { id: candidate.id },
+          data: {
+            status: "RETRY_WAIT",
+            lockedAt: null,
+            nextAttemptAt: new Date(Date.now() + delayMs),
+            lastError: message,
+          },
+        });
+        console.error("Tenant workspace database provisioning failed; it will retry.", {
+          workspaceId: candidate.workspaceId,
+          attempt: candidate.attempts + 1,
+          error: message,
+        });
+      }
+    }
+  } finally {
+    workerRunning = false;
+  }
+}
+
+export async function closeTenantProvisioner() {
+  if (provisioner) {
+    await provisioner.$disconnect();
+    provisioner = null;
+  }
+}
+

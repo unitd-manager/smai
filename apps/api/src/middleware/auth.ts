@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
 import jwt, { type JwtPayload } from "jsonwebtoken";
 import { env } from "../env.js";
-import { prisma } from "../db.js";
+import { centralPrisma, prisma } from "../db.js";
+import { attachTenantContext } from "../services/tenant-db.js";
 
 export const hashToken = (token: string): string =>
   createHash("sha256").update(token).digest("hex");
@@ -34,7 +35,7 @@ export async function requireWorkspace(req: Request, res: Response, next: NextFu
   }
 
   const requestedId = req.header("x-workspace-id");
-  const membership = await prisma.membership.findFirst({
+  const membership = await centralPrisma.membership.findFirst({
     where: {
       userId: req.auth.userId,
       ...(requestedId ? { workspaceId: requestedId } : {}),
@@ -65,6 +66,20 @@ export async function requireWorkspace(req: Request, res: Response, next: NextFu
     return;
   }
 
+  const tenantDatabase = await centralPrisma.tenantDatabase.findUnique({
+    where: { workspaceId: membership.workspace.id },
+    select: { status: true },
+  });
+  if (!tenantDatabase || tenantDatabase.status !== "READY") {
+    res.status(503).json({
+      error: tenantDatabase?.status === "RETRY_WAIT"
+        ? "Workspace database setup is retrying. Try again shortly."
+        : "Workspace database setup is still in progress. Try again shortly.",
+      code: "TENANT_DATABASE_NOT_READY",
+    });
+    return;
+  }
+
   req.workspace = {
     id: membership.workspace.id,
     resellerId: membership.workspace.resellerId,
@@ -81,7 +96,7 @@ export async function requireWorkspace(req: Request, res: Response, next: NextFu
     res.status(403).json({ error: "Viewer access is read-only. Ask a workspace administrator for editing access." });
     return;
   }
-  next();
+  await attachTenantContext(req.workspace.id, res, next);
 }
 
 export async function requireCompleteBrandProfile(req: Request, res: Response, next: NextFunction) {
