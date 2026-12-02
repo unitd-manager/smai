@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Files } from "lucide-react";
+import { Files, MoreHorizontal } from "lucide-react";
 import { apiRequest } from "@/lib/api";
 import { CompactSelect } from "@/components/compact-select";
 
@@ -69,6 +69,26 @@ export function ContentLibraryClient() {
   const [sortOrder, setSortOrder] = useState("newest");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [openActionsItemId, setOpenActionsItemId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!openActionsItemId) return;
+    const closeOnOutsideClick = (event: MouseEvent) => {
+      if (event.target instanceof Element &&
+        event.target.closest("[data-library-menu-id]")?.getAttribute("data-library-menu-id") !== openActionsItemId) {
+        setOpenActionsItemId(null);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpenActionsItemId(null);
+    };
+    document.addEventListener("mousedown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("mousedown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [openActionsItemId]);
 
   const filteredItems = items.filter((item) => {
     const query = search.trim().toLocaleLowerCase();
@@ -331,7 +351,7 @@ export function ContentLibraryClient() {
         <article className="section-empty-state"><h2>No matching content</h2><p>Try a different search or update your filters.</p><button className="button button-outline" type="button" onClick={clearFilters}>Clear filters</button></article>
       ) : (
         <div className="library-card-grid">{visibleItems.map((item) => (
-          <article className={`library-item${selectedIds.includes(item.id) ? " is-selected" : ""}`} key={item.id}>
+          <article className={`library-item${selectedIds.includes(item.id) ? " is-selected" : ""}${openActionsItemId === item.id ? " is-menu-open" : ""}`} key={item.id}>
             <div className="library-item-type">{(item.contentJson.format ?? "content").slice(0, 1).toUpperCase()}</div>
             <div className="library-item-copy">
               <div className="library-item-badges"><span className="library-badge">{item.contentJson.format ?? "content"}</span><span className="library-badge">{item.provider === "cloudflare" || item.provider === "cloudflare-image" ? "Cloudflare Workers AI" : item.provider === "groq" ? "Groq" : item.provider === "openai" ? "OpenAI" : item.provider === "media-upload" ? "Imported" : "Legacy"}</span><span className="library-status" data-status={item.status.toLowerCase()}>{item.status.replaceAll("_", " ").toLocaleLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase())}</span></div>
@@ -377,16 +397,6 @@ export function ContentLibraryClient() {
                     <p><strong>Platforms:</strong> {item.contentJson.platforms?.join(", ") || "Not set"}</p>
                     {item.contentJson.firstComment && <p><strong>First comment:</strong> {item.contentJson.firstComment}</p>}
                   </details>
-                  <div className="library-actions library-primary-actions">
-                    <button type="button" onClick={() => beginEdit(item)}>Edit</button>
-                    <button type="button" onClick={() => void duplicateItem(item.id)}>Duplicate</button>
-                    <details className="library-more-actions"><summary>More</summary><div>
-                      <button type="button" onClick={() => void loadHistory(item.id)}>Version history</button>
-                      <button type="button" disabled={Boolean(refinements[item.id]?.trim()) === false} onClick={() => void regenerate(item, refinements[item.id])}>Refine</button>
-                      <button type="button" onClick={() => void regenerate(item)}>Regenerate</button>
-                      <button type="button" onClick={() => void deleteItem(item.id)}>Delete</button>
-                    </div></details>
-                  </div>
                   {historyItemId === item.id && <div className="content-version-list">
                     <h3>Saved versions</h3>
                     {historyVersions.length === 0 ? <p>No saved versions yet.</p> : historyVersions.map((version) => (
@@ -404,7 +414,29 @@ export function ContentLibraryClient() {
                 </>
               )}
             </div>
-            <label className="library-item-select"><input type="checkbox" checked={selectedIds.includes(item.id)} aria-label={`Select ${item.contentJson.title ?? "content item"}`} onChange={(event) => setSelectedIds((current) => event.target.checked ? [...new Set([...current, item.id])] : current.filter((id) => id !== item.id))} /></label>
+            <div className="library-item-controls">
+              <label className="library-item-select"><input type="checkbox" checked={selectedIds.includes(item.id)} aria-label={`Select ${item.contentJson.title ?? "content item"}`} onChange={(event) => setSelectedIds((current) => event.target.checked ? [...new Set([...current, item.id])] : current.filter((id) => id !== item.id))} /></label>
+              <div className="library-item-actions-menu" data-library-menu-id={item.id}>
+                <button
+                  type="button"
+                  className="library-item-actions-trigger"
+                  aria-label={`Actions for ${item.contentJson.title ?? "content item"}`}
+                  aria-haspopup="menu"
+                  aria-expanded={openActionsItemId === item.id}
+                  aria-controls={openActionsItemId === item.id ? `library-actions-${item.id}` : undefined}
+                  onClick={() => setOpenActionsItemId((current) => current === item.id ? null : item.id)}
+                ><MoreHorizontal size={20} aria-hidden="true" /></button>
+                {openActionsItemId === item.id && <div className="library-item-actions-popover" id={`library-actions-${item.id}`} role="menu" aria-label="Content actions">
+                  <strong>Content actions</strong>
+                  <button type="button" role="menuitem" onClick={() => { setOpenActionsItemId(null); beginEdit(item); }}>Edit</button>
+                  <button type="button" role="menuitem" onClick={() => { setOpenActionsItemId(null); void duplicateItem(item.id); }}>Duplicate</button>
+                  <button type="button" role="menuitem" onClick={() => { setOpenActionsItemId(null); void loadHistory(item.id); }}>Version history</button>
+                  <button type="button" role="menuitem" disabled={!refinements[item.id]?.trim()} onClick={() => { setOpenActionsItemId(null); void regenerate(item, refinements[item.id]); }}>Refine</button>
+                  <button type="button" role="menuitem" onClick={() => { setOpenActionsItemId(null); void regenerate(item); }}>Regenerate</button>
+                  <button type="button" role="menuitem" onClick={() => { setOpenActionsItemId(null); void deleteItem(item.id); }}>Delete</button>
+                </div>}
+              </div>
+            </div>
             {item.contentJson.hashtags && <div className="library-tags">{item.contentJson.hashtags.map((tag) => <span key={tag}>{tag}</span>)}</div>}
           </article>
         ))}</div>

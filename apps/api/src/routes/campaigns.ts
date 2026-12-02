@@ -53,6 +53,37 @@ function jsonStrings(value: Prisma.JsonValue | null | undefined) {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 }
 
+function approvedBrandStrategy(value: Prisma.JsonValue | undefined, version: number | undefined) {
+  if (version === undefined || !isJsonObject(value)) return null;
+  const pillars = Array.isArray(value.pillars)
+    ? value.pillars.flatMap((item) => isRecord(item) &&
+      typeof item.name === "string" && typeof item.purpose === "string" && typeof item.sharePercent === "number"
+      ? [{ name: item.name, purpose: item.purpose, sharePercent: item.sharePercent }]
+      : [])
+    : [];
+  const funnelDistribution = Array.isArray(value.funnelDistribution)
+    ? value.funnelDistribution.flatMap((item) => isRecord(item) &&
+      typeof item.stage === "string" && typeof item.sharePercent === "number"
+      ? [{ stage: item.stage, sharePercent: item.sharePercent }]
+      : [])
+    : [];
+  const direction = isRecord(value.captionDirection) ? value.captionDirection : null;
+  if (!pillars.length || !funnelDistribution.length || !direction ||
+    typeof direction.voice !== "string" || typeof direction.creativeDirection !== "string") return null;
+  return {
+    version,
+    pillars,
+    funnelDistribution,
+    captionDirection: {
+      voice: direction.voice,
+      writingPrinciples: Array.isArray(direction.writingPrinciples)
+        ? direction.writingPrinciples.filter((item): item is string => typeof item === "string")
+        : [],
+      creativeDirection: direction.creativeDirection,
+    },
+  };
+}
+
 function campaignFromPlan(planJson: Prisma.JsonValue) {
   if (!isJsonObject(planJson) || !isJsonObject(planJson.campaign)) return null;
   return planJson.campaign;
@@ -137,8 +168,19 @@ router.post("/", requireWritableWorkspace, async (req, res, next) => {
       select: {
         id: true,
         name: true,
-        profile: { select: { industry: true, description: true, products: true, audience: true, offers: true, tone: true, brandVoiceRules: true, bannedWords: true } },
+        profile: { select: { industry: true, subIndustry: true, businessModel: true, description: true, products: true, audience: true, offers: true, tone: true, brandVoiceRules: true, bannedWords: true } },
         kit: { select: { colors: true } },
+        brandStrategy: {
+          select: {
+            status: true,
+            versions: {
+              where: { status: "APPROVED" },
+              orderBy: { version: "desc" },
+              take: 1,
+              select: { version: true, strategyJson: true },
+            },
+          },
+        },
       },
     });
     if (!brand) {
@@ -239,6 +281,8 @@ router.post("/", requireWritableWorkspace, async (req, res, next) => {
       brand: {
         name: brand.name,
         industry: brand.profile?.industry ?? null,
+        subIndustry: brand.profile?.subIndustry ?? null,
+        businessModel: brand.profile?.businessModel ?? null,
         description: brand.profile?.description ?? null,
         products: brand.profile?.products ?? null,
         audience: brand.profile?.audience ?? null,
@@ -263,6 +307,9 @@ router.post("/", requireWritableWorkspace, async (req, res, next) => {
       marketingBrainInsights,
       competitorInsights,
       history: histories,
+      brandStrategy: brand.brandStrategy && brand.brandStrategy.status !== "PAUSED"
+        ? approvedBrandStrategy(brand.brandStrategy.versions[0]?.strategyJson, brand.brandStrategy.versions[0]?.version)
+        : null,
     } as const;
     let strategy: Awaited<ReturnType<typeof generateCampaignStrategy>>;
     try {

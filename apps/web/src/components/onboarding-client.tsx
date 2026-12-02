@@ -15,6 +15,8 @@ type BrandProfile = {
   timezone?: string | null;
   profile: {
     industry?: string | null;
+    subIndustry?: string | null;
+    businessModel?: string | null;
     description?: string | null;
     products?: string | null;
     audience?: string | null;
@@ -44,6 +46,8 @@ const brandTemplateFormats = [
 
 const initialForm = {
   industry: "",
+  subIndustry: "",
+  businessModel: "",
   description: "",
   products: "",
   audience: "",
@@ -170,6 +174,8 @@ export function OnboardingClient() {
         setPreferredTemplateIds(kit?.templateIds ?? []);
         setForm({
           industry: profile?.industry ?? "",
+          subIndustry: profile?.subIndustry ?? "",
+          businessModel: profile?.businessModel ?? "",
           description: profile?.description ?? "",
           products: profile?.products ?? "",
           audience: profile?.audience ?? "",
@@ -260,12 +266,14 @@ export function OnboardingClient() {
       if (!list(form.fonts).length) {
         throw new Error("Add at least one brand font to continue.");
       }
-      await apiRequest("/api/brand-profile", {
+      const saved = await apiRequest<{ strategyGenerationJob: { status: string } | null }>("/api/brand-profile", {
         method: "PUT",
         body: JSON.stringify({
           brandName,
           timezone,
           industry: form.industry,
+          subIndustry: form.subIndustry,
+          businessModel: form.businessModel,
           description: form.description,
           products: form.products,
           audience: form.audience,
@@ -286,9 +294,12 @@ export function OnboardingClient() {
           templateIds: preferredTemplateIds,
         }),
       });
+      const strategyMessage = saved.strategyGenerationJob
+        ? " Your initial Content Strategy is being prepared as a draft for review; no posts will publish automatically."
+        : " Your existing Content Strategy remains available in the workspace.";
       setMessage(instagramAutopilotEnabled
-        ? "Your profile is saved and Instagram Autopilot is enabled. It will prepare 13 posts per week, including Reels, for email approval. Connect Instagram and configure approval email delivery to publish approved content."
-        : "Your brand profile has been saved. Instagram Autopilot is paused.");
+        ? `Your profile is saved and Instagram Autopilot is enabled. It will prepare 13 posts per week, including Reels, for email approval. Connect Instagram and configure approval email delivery to publish approved content.${strategyMessage}`
+        : `Your brand profile has been saved. Instagram Autopilot is paused.${strategyMessage}`);
       await new Promise((resolve) => setTimeout(resolve, 900));
       router.replace("/dashboard");
     } catch (requestError) {
@@ -326,6 +337,8 @@ export function OnboardingClient() {
             <div className="field-grid">
               <label>Business or brand name<input required minLength={2} maxLength={120} value={brandName} onChange={(event) => setBrandName(event.target.value)} placeholder="The name customers know you by" /></label>
               <label>Industry<input required value={form.industry} onChange={(event) => updateField("industry", event.target.value)} placeholder="e.g. Hospitality" /></label>
+              <label>Sub-industry<input value={form.subIndustry} onChange={(event) => updateField("subIndustry", event.target.value)} placeholder="e.g. Boutique hotels" /></label>
+              <label>Business model<input value={form.businessModel} onChange={(event) => updateField("businessModel", event.target.value)} placeholder="e.g. Direct-to-consumer, subscription, local service" /></label>
               <label>City<input value={form.city} onChange={(event) => updateField("city", event.target.value)} placeholder="e.g. Jaipur" /></label>
               <div className="country-field">
                 <span className="country-field-label">Country</span>

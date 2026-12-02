@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { renderDesignPageSvg } from "@united-technologies/shared/design-document";
-import { buildImageDesignPrompt, createAiDesignDocument, generateCloudflareImageDesign, imageAspectRatio, sanitizeGroqArtworkSvg, selectArtworkProvider, type DesignCopy } from "../src/services/design-image-generator.js";
+import { buildImageDesignPrompt, createAiDesignDocument, generateCloudflareArtworkImage, generateCloudflareImageDesign, imageAspectRatio, sanitizeGroqArtworkSvg, selectArtworkProvider, type DesignCopy } from "../src/services/design-image-generator.js";
 
 const copy: DesignCopy = {
   headline: "Ideas that take off",
@@ -21,6 +21,34 @@ test("image-art prompts preserve user direction and include explicit platform ic
   assert.match(prompt, /sculpted rocket with a glowing Instagram icon/);
   assert.match(prompt, /Include recognizable logos, social platform marks, or specific symbols only when the user explicitly asks/);
   assert.match(prompt, /creative services/);
+});
+
+test("prompt-led artwork generation sends the brief directly to the image model without a layout preset", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+  const expectedImage = Buffer.from("image-fixture");
+  globalThis.fetch = async (input, init) => {
+    calls.push({ url: String(input), body: JSON.parse(String(init?.body)) as Record<string, unknown> });
+    return new Response(JSON.stringify({ success: true, result: { image: expectedImage.toString("base64") } }), { status: 200 });
+  };
+  try {
+    const image = await generateCloudflareArtworkImage({
+      accountId: "test-account",
+      apiToken: "test-token",
+      model: "@cf/test/image",
+      prompt: "A ceramic bowl of steaming ramen with crisp seaweed and soft window light.",
+      format: "post",
+      brandName: "North Studio",
+      colors: ["#243B72", "#20A4F3"],
+    });
+    assert.deepEqual(image, expectedImage);
+    assert.equal(calls.length, 1);
+    assert.match(calls[0]?.url ?? "", /\/ai\/run\/@cf\/test\/image$/);
+    assert.match(String(calls[0]?.body.prompt), /ceramic bowl of steaming ramen/);
+    assert.doesNotMatch(String(calls[0]?.body.prompt), /Visual composition:/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test("AI flyer artwork is saved as an editable image-backed design document", () => {
@@ -105,6 +133,43 @@ test("Cloudflare reference artwork uses image-to-image and returns validated edi
     assert.equal(calls[0]?.body.height, 1365);
     assert.equal(calls[1]?.url.endsWith("/ai/v1/chat/completions"), true);
     assert.equal(calls[1]?.authorization, "Bearer cf-test-token");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Cloudflare artwork copy is normalized when model text exceeds schema limits", async () => {
+  const originalFetch = globalThis.fetch;
+  const oversizedCopy = {
+    ...copy,
+    headline: "H".repeat(111),
+    supportingLine: "S".repeat(221),
+    callToAction: "C".repeat(61),
+    sections: copy.sections.map((section, index) => index === 0
+      ? { title: "T".repeat(71), body: "B".repeat(221) }
+      : section),
+  };
+  globalThis.fetch = async (input) => String(input).includes("/ai/run/")
+    ? new Response(JSON.stringify({ success: true, result: { image: Buffer.from("image-fixture").toString("base64") } }), { status: 200 })
+    : new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(oversizedCopy) } }] }), { status: 200 });
+
+  try {
+    const generated = await generateCloudflareImageDesign({
+      accountId: "a".repeat(32),
+      apiToken: "cf-test-token",
+      model: "@cf/black-forest-labs/flux-1-schnell",
+      textModel: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      prompt: "A warm restaurant launch poster",
+      format: "flyer",
+      brandName: "Juniper House",
+      colors: ["#253746"],
+    });
+    assert.equal(generated.copy.headline.length, 110);
+    assert.equal(generated.copy.supportingLine.length, 220);
+    assert.equal(generated.copy.callToAction.length, 60);
+    assert.equal(generated.copy.sections.length, 6);
+    assert.equal(generated.copy.sections[0]?.title.length, 70);
+    assert.equal(generated.copy.sections[0]?.body.length, 220);
   } finally {
     globalThis.fetch = originalFetch;
   }

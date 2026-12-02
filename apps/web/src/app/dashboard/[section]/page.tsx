@@ -10,6 +10,7 @@ export function generateStaticParams() {
       item.href.startsWith("/dashboard/") &&
       ![
         "/dashboard/create",
+        "/dashboard/content-strategy",
         "/dashboard/content-plans",
         "/dashboard/campaigns",
         "/dashboard/content",

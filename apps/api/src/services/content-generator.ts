@@ -87,6 +87,8 @@ export type GeneratedAsset = z.infer<typeof generatedAssetSchema>;
 export type BrandContext = {
   name: string;
   industry?: string | null;
+  subIndustry?: string | null;
+  businessModel?: string | null;
   description?: string | null;
   products?: string | null;
   audience?: string | null;
@@ -123,6 +125,19 @@ export type ContentRequest = {
     recentDesigns: Array<{ title: string; status: string; createdAt: string }>;
     analytics: { available: boolean; summary: string; postCount: number };
     knowledge: { guidance: string[]; limitation: string };
+    strategy?: {
+      version: number;
+      pillars: Array<{ name: string; purpose: string; sharePercent: number }>;
+      funnelDistribution: Array<{ stage: string; sharePercent: number }>;
+      captionDirection: {
+        voice: string;
+        writingPrinciples: string[];
+        captionStructure: string;
+        callToActionGuidance: string;
+        creativeDirection: string;
+      };
+      restrictedCategories: string[];
+    } | null;
   };
 };
 
@@ -239,7 +254,12 @@ function requestContent(request: ContentRequest) {
     brand: request.brand,
     ...(request.template ? { template: request.template } : {}),
     ...(request.videoBrief ? { videoBrief: request.videoBrief } : {}),
-    ...(request.businessContext ? { businessContext: request.businessContext } : {}),
+    ...(request.businessContext ? {
+      businessContext: request.businessContext,
+      ...(request.businessContext.strategy ? {
+        approvedStrategyInstruction: "Align this draft with the approved content strategy below. Use its pillar mix, funnel emphasis, caption direction, and restrictions without overriding the user's brief or inventing facts.",
+      } : {}),
+    } : {}),
   });
 }
 

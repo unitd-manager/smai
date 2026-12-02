@@ -145,6 +145,8 @@ export type CampaignStrategyRequest = {
   brand: {
     name: string;
     industry: string | null;
+    subIndustry: string | null;
+    businessModel: string | null;
     description: string | null;
     products: string | null;
     audience: string | null;
@@ -162,6 +164,16 @@ export type CampaignStrategyRequest = {
   marketingBrainInsights: Array<{ title: string; explanation: string }>;
   competitorInsights: Array<{ competitorName: string; summary: string; opportunities: string[] }>;
   history: Array<{ name: string; objective: string; status: string }>;
+  brandStrategy?: {
+    version: number;
+    pillars: Array<{ name: string; purpose: string; sharePercent: number }>;
+    funnelDistribution: Array<{ stage: string; sharePercent: number }>;
+    captionDirection: {
+      voice: string;
+      writingPrinciples: string[];
+      creativeDirection: string;
+    };
+  } | null;
 };
 
 export function buildCampaignChannelStrategy(request: CampaignStrategyRequest) {
@@ -212,6 +224,7 @@ Rules:
 - Existing content and media are listed in contentAudit. Suggest reuse where relevant; do not claim performance without analytics.
 - Apply the supplied active Marketing Brain insights where relevant; do not turn recommendations into proven performance claims.
 - Apply supplied competitor insights only as evidence-limited strategic hypotheses. Do not copy competitor wording, creative assets, claims, or branding; generate differentiated original work.
+- ${request.brandStrategy ? `Align campaign choices with approved brand strategy version ${request.brandStrategy.version}, especially its pillar shares, funnel mix, voice, and visual direction. The campaign goal and selected platforms still take priority.` : "No approved brand-wide content strategy was supplied; use only the campaign brief and confirmed brand profile."}
 - If no analyzed competitor evidence is supplied, do not invent competitive strengths, weaknesses, or activity.
 - Do not recommend or invent discounts, offers, prices, scarcity, guarantees, or incentives. Set the offer recommendation to "No offer recommended; focus on the supplied products, services, and experience." Keep confirmationRequired=true and use a non-promotional safeguard.
 - Paid media is optional advice only. Do not imply campaigns can be launched through ad integrations. Use relative budget guidance, not a currency forecast.

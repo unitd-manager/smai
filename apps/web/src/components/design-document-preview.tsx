@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import { ChevronLeft, ChevronRight, Download, MoreHorizontal, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -13,16 +12,19 @@ export function DesignImagePreview({
   subtitle,
   modalDetails,
   modalActions,
+  onImageError,
 }: {
   previewUrl: string;
   title: string;
   subtitle: string;
   modalDetails?: ReactNode;
   modalActions?: ReactNode;
+  onImageError?: (viewerOpen: boolean) => void;
 }) {
   const [viewerOpen, setViewerOpen] = useState(false);
   const [error, setError] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
+  const modalImageFailureReported = useRef(false);
 
   useEffect(() => {
     if (!viewerOpen) return;
@@ -42,16 +44,22 @@ export function DesignImagePreview({
     }
   }
 
+  function reportModalImageError() {
+    if (modalImageFailureReported.current) return;
+    modalImageFailureReported.current = true;
+    onImageError?.(viewerOpen);
+  }
+
   return (
     <>
       <button type="button" className="design-image-preview-trigger" onClick={() => setViewerOpen(true)} aria-label={`Open ${title} preview`}>
-        <Image src={previewUrl} alt={title} fill unoptimized sizes="(max-width: 700px) 100vw, 600px" />
+        <img src={previewUrl} alt={title} />
       </button>
       {viewerOpen && createPortal(
         <div className="design-lightbox-backdrop media-post-preview-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setViewerOpen(false); }}>
           <button type="button" className="media-post-preview-close" aria-label="Close preview" onClick={() => setViewerOpen(false)}><X size={24} /></button>
           <section className="media-post-preview-dialog" role="dialog" aria-modal="true" aria-label={`${title} preview`}>
-            <div className="media-post-preview-media"><div className="design-image-lightbox-frame"><Image className="design-image-lightbox-image" src={previewUrl} alt={title} fill unoptimized sizes="(max-width: 700px) 100vw, 700px" /></div></div>
+            <div className="media-post-preview-media"><div className="design-image-lightbox-frame"><img className="design-image-lightbox-image" src={previewUrl} alt={title} onError={reportModalImageError} /></div></div>
             <aside className="media-post-preview-panel">
               <header className="media-post-preview-header">
                 <span className="media-post-preview-avatar" aria-hidden="true">{(subtitle || title).trim().charAt(0).toUpperCase()}</span>
@@ -75,7 +83,8 @@ export function DesignImagePreview({
               <div className="media-post-preview-caption">
                 <span className="media-post-preview-avatar media-post-preview-avatar-small" aria-hidden="true">{(subtitle || title).trim().charAt(0).toUpperCase()}</span>
                 <div>
-                  <p><strong>{subtitle?.split(" · ")[0] || title}</strong> {title}</p>
+                  <p><strong>{subtitle?.split(" · ")[0] || title}</strong></p>
+                  <p>{title}</p>
                   {modalDetails ?? <p>Saved design preview</p>}
                   {error && <p className="form-error" role="alert">{error}</p>}
                 </div>
@@ -162,12 +171,10 @@ export function DesignDocumentPreview({
     <div className="design-document-preview">
       <button type="button" className="design-document-page-trigger" onClick={() => setViewerOpen(true)} aria-label={`Open ${title} preview`}>
         <span className="design-document-page" style={{ aspectRatio: `${page.width} / ${page.height}` }}>
-          <Image
+          {/* Native rendering is more reliable for large encoded SVG documents than the Next image proxy. */}
+          <img
             src={renderDesignPageSvg(document, pageIndex)}
             alt={`${title}, page ${pageIndex + 1} of ${document.pages.length}`}
-            width={page.width}
-            height={page.height}
-            unoptimized
           />
           {document.pages.length > 1 && <span className="design-document-page-count">{pageIndex + 1}/{document.pages.length}</span>}
         </span>
@@ -200,7 +207,7 @@ export function DesignDocumentPreview({
               <div className="design-lightbox-stage">
                 {document.pages.length > 1 && <button type="button" className="design-lightbox-arrow is-previous" aria-label="Previous page" disabled={pageIndex === 0} onClick={() => setActivePage((current) => Math.max(0, current - 1))}><ChevronLeft size={28} /></button>}
                 <div className="design-lightbox-image" style={{ aspectRatio: `${page.width} / ${page.height}` }}>
-                  <Image src={renderDesignPageSvg(document, pageIndex)} alt={`${title}, page ${pageIndex + 1}`} width={page.width} height={page.height} unoptimized />
+                  <img src={renderDesignPageSvg(document, pageIndex)} alt={`${title}, page ${pageIndex + 1}`} />
                 </div>
                 {document.pages.length > 1 && <button type="button" className="design-lightbox-arrow is-next" aria-label="Next page" disabled={pageIndex === document.pages.length - 1} onClick={() => setActivePage((current) => Math.min(document.pages.length - 1, current + 1))}><ChevronRight size={28} /></button>}
               </div>
@@ -231,7 +238,8 @@ export function DesignDocumentPreview({
               <div className="media-post-preview-caption" ref={captionRef}>
                 <span className="media-post-preview-avatar media-post-preview-avatar-small" aria-hidden="true">{(subtitle || title).trim().charAt(0).toUpperCase()}</span>
                 <div>
-                  <p><strong>{subtitle?.split(" · ")[0] || title}</strong> {title}</p>
+                  <p><strong>{subtitle?.split(" · ")[0] || title}</strong></p>
+                  <p>{title}</p>
                   {modalDetails}
                   {error && <p className="form-error" role="alert">{error}</p>}
                 </div>

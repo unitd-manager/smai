@@ -90,25 +90,38 @@ function parseGeneratedCopy(value: string, prompt: string): DesignCopy {
       if (candidate && typeof candidate === "object" && !Array.isArray(candidate)) parsed = candidate as Record<string, unknown>;
     } catch { /* the fallback copy keeps an image generation useful if the text part is malformed */ }
   }
-  const sections = Array.isArray(parsed.sections) ? parsed.sections.flatMap((item) => {
-    if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+  const normalizeText = (input: unknown, fallback: string, maxLength: number) => {
+    const text = typeof input === "string" ? input.trim().replace(/\s+/g, " ") : "";
+    const value = text.length >= 2 ? text : fallback;
+    if (value.length <= maxLength) return value;
+    const truncated = value.slice(0, maxLength - 1);
+    const wordBoundary = truncated.lastIndexOf(" ");
+    return `${truncated.slice(0, wordBoundary > maxLength * 0.75 ? wordBoundary : truncated.length).trimEnd()}…`;
+  };
+  const fallbackSections: DesignCopy["sections"] = [
+    { title: "Made for your audience", body: "A thoughtful approach shaped around the people you serve." },
+    { title: "Clear next steps", body: "Practical ideas that make it easy to move forward." },
+    { title: "Built with care", body: "A dedicated team focused on useful, lasting results." },
+    { title: "A better experience", body: "Every detail works together to make a stronger impression." },
+    { title: "Progress you can see", body: "Meaningful work, measured against the goals that matter." },
+    { title: "Let’s get started", body: "Tell us what you want to achieve and we’ll plan the next step." },
+  ];
+  const sourceSections = Array.isArray(parsed.sections) ? parsed.sections : [];
+  const sections = fallbackSections.map((fallback, index) => {
+    const item = sourceSections[index];
+    if (!item || typeof item !== "object" || Array.isArray(item)) return fallback;
     const section = item as Record<string, unknown>;
-    if (typeof section.title !== "string" || typeof section.body !== "string") return [];
-    return [{ title: section.title.trim().slice(0, 70), body: section.body.trim().slice(0, 220) }];
-  }).slice(0, 6) : [];
+    return {
+      title: normalizeText(section.title, fallback.title, 70),
+      body: normalizeText(section.body, fallback.body, 220),
+    };
+  });
   const firstSentence = prompt.trim().split(/[.!?\n]/)[0]?.trim() || "A fresh idea, beautifully brought to life";
   return {
-    headline: (typeof parsed.headline === "string" ? parsed.headline.trim() : firstSentence).slice(0, 110),
-    supportingLine: (typeof parsed.supportingLine === "string" ? parsed.supportingLine.trim() : "Thoughtful ideas, brought to life.").slice(0, 220),
-    callToAction: (typeof parsed.callToAction === "string" ? parsed.callToAction.trim() : "DISCOVER MORE").slice(0, 60),
-    sections: sections.length ? sections : [
-      { title: "Made for your audience", body: "A thoughtful approach shaped around the people you serve." },
-      { title: "Clear next steps", body: "Practical ideas that make it easy to move forward." },
-      { title: "Built with care", body: "A dedicated team focused on useful, lasting results." },
-      { title: "A better experience", body: "Every detail works together to make a stronger impression." },
-      { title: "Progress you can see", body: "Meaningful work, measured against the goals that matter." },
-      { title: "Let’s get started", body: "Tell us what you want to achieve and we’ll plan the next step." },
-    ],
+    headline: normalizeText(parsed.headline, firstSentence, 110),
+    supportingLine: normalizeText(parsed.supportingLine, "Thoughtful ideas, brought to life.", 220),
+    callToAction: normalizeText(parsed.callToAction, "DISCOVER MORE", 60),
+    sections,
   };
 }
 
@@ -214,6 +227,25 @@ const generatedCopySchema = z.object({
   }).strict()).length(6),
 }).strict();
 
+export async function generateCloudflareArtworkImage(input: {
+  accountId: string;
+  apiToken: string;
+  model: string;
+  prompt: string;
+  format: ImageDesignFormat;
+  brandName: string;
+  brandContext?: string[];
+  colors: string[];
+}) {
+  return cloudflareImageGeneration({
+    accountId: input.accountId,
+    apiToken: input.apiToken,
+    model: input.model,
+    prompt: buildImageDesignPrompt(input),
+    steps: 4,
+  });
+}
+
 export async function generateCloudflareImageDesign(input: {
   accountId: string;
   apiToken: string;
@@ -243,8 +275,8 @@ export async function generateCloudflareImageDesign(input: {
     apiToken: input.apiToken,
     model: input.textModel,
     messages: [
-      { role: "system", content: "Return only valid JSON with headline, supportingLine, callToAction, and six concise sections. Keep all copy relevant to the user brief and brand. Do not place copy inside the generated image." },
-      { role: "user", content: `${buildImageDesignPrompt(input)}\n\nReturn one JSON object with the keys headline, supportingLine, callToAction, and sections. Each section must contain title and body.` },
+      { role: "system", content: "Return only valid JSON with headline, supportingLine, callToAction, and six concise sections. Limit headline to 110 characters, supportingLine to 220, callToAction to 60, each section title to 70, and each section body to 220. Keep all copy relevant to the user brief and brand. Do not place copy inside the generated image." },
+      { role: "user", content: `${buildImageDesignPrompt(input)}\n\nReturn one JSON object with the keys headline, supportingLine, callToAction, and sections. Each section must contain title and body and obey the stated character limits.` },
     ],
     responseFormat: { type: "json_object" },
     temperature: 0.7,
@@ -260,7 +292,7 @@ export async function generateCloudflareImageDesign(input: {
   return {
     image,
     mimeType: "image/jpeg",
-    copy: generatedCopySchema.parse(parsedCopy),
+    copy: generatedCopySchema.parse(parseGeneratedCopy(JSON.stringify(parsedCopy), input.prompt)),
     model: imageModel,
   };
 }
