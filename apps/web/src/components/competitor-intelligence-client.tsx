@@ -766,6 +766,19 @@ export function CompetitorIntelligenceClient() {
     { key: "evidence", label: "Sources & metrics", Icon: FileText, color: CHART.violet, count: 0 },
   ] as const;
   const activeTab = tabs.find((item) => item.key === tab) ?? tabs[0];
+  const savedPlatformMetricCount = data?.competitors.reduce(
+    (total, competitor) => total + (competitor.snapshots[0]?.observations.platformMetrics.length ?? 0),
+    0,
+  ) ?? 0;
+  const postsWithViewsCount = allCompetitorPosts.filter(({ post }) => typeof post.metrics.views === "number").length;
+  const postsWithInteractionsCount = allCompetitorPosts.filter(({ interactions }) => interactions !== null).length;
+  const analyzedCompetitorCount = data?.competitors.filter((competitor) => Boolean(competitor.snapshots[0]?.analysisJson)).length ?? 0;
+  const metricSources = [
+    ...(data?.dataCollection.instagramCompetitorInsightsAvailable ? ["Instagram Meta Business Discovery"] : []),
+    ...(data?.dataCollection.apifyConfiguredPlatforms ?? []),
+    ...(data?.dataCollection.youtubeApiAvailable && !data?.dataCollection.apifyConfiguredPlatforms?.includes("YouTube") ? ["YouTube Data API"] : []),
+    ...(data?.dataCollection.xApiAvailable && !data?.dataCollection.apifyConfiguredPlatforms?.includes("X") ? ["X API"] : []),
+  ];
 
   return (
     <section className="dashboard-content competitor-page ci-page">
@@ -2101,6 +2114,39 @@ html[data-theme-preset] body .app-shell .dashboard-content.ci-page .ci-record-fo
   html[data-theme-preset] body .app-shell .dashboard-content.ci-page .ci-record-form { grid-template-columns: minmax(0, 1fr); }
 }
 
+html[data-theme-preset] body .app-shell .dashboard-content.ci-page .ci-analytics-capabilities { display: grid; gap: 14px; border: 1px solid var(--studio-line, var(--ivory-300)); border-radius: 14px; padding: 18px; background: var(--studio-panel-raised, var(--ivory-50)); }
+html[data-theme-preset] body .app-shell .dashboard-content.ci-page .ci-analytics-capabilities > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
+html[data-theme-preset] body .app-shell .dashboard-content.ci-page .ci-analytics-capabilities > header > div { max-width: 760px; }
+html[data-theme-preset] body .app-shell .dashboard-content.ci-page .ci-analytics-capabilities h2 { margin: 4px 0 6px; color: var(--foreground); font-size: 19px; line-height: 1.35; }
+html[data-theme-preset] body .app-shell .dashboard-content.ci-page .ci-analytics-capabilities > header p:not(.ci-kicker) { margin: 0; color: var(--studio-muted, var(--navy-600)); font-size: 12px; line-height: 1.55; }
+html[data-theme-preset] body .app-shell .dashboard-content.ci-page .ci-analytics-capabilities > header > a { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px; margin-top: 5px; color: var(--accent-700); font-size: 12px; font-weight: 650; }
+html[data-theme-preset] body .app-shell .dashboard-content.ci-page .ci-analytics-capability-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+html[data-theme-preset] body .app-shell .dashboard-content.ci-page .ci-analytics-capability-grid > article { display: grid; align-content: start; gap: 8px; min-width: 0; border: 1px solid var(--studio-line, var(--ivory-300)); border-radius: 10px; padding: 14px; background: var(--studio-panel, var(--ivory-50)); }
+html[data-theme-preset] body .app-shell .dashboard-content.ci-page .ci-analytics-capability-grid > article > span { color: var(--studio-muted, var(--navy-600)); font-size: 10px; font-weight: 650; }
+html[data-theme-preset] body .app-shell .dashboard-content.ci-page .ci-analytics-capability-grid h3 { margin: 0; color: var(--foreground); font-size: 14px; line-height: 1.4; }
+html[data-theme-preset] body .app-shell .dashboard-content.ci-page .ci-analytics-capability-grid p { margin: 0; color: var(--studio-muted, var(--navy-600)); font-size: 11px; line-height: 1.55; }
+html[data-theme-preset] body .app-shell .dashboard-content.ci-page .ci-analytics-capability-grid small { align-self: end; margin-top: 4px; border-top: 1px solid var(--studio-line, var(--ivory-300)); padding-top: 8px; color: var(--foreground); font-size: 10px; line-height: 1.45; }
+html[data-theme-preset] body .app-shell .dashboard-content.ci-page .ci-analytics-limits { margin: 0; border-top: 1px solid var(--studio-line, var(--ivory-300)); padding-top: 11px; color: var(--studio-muted, var(--navy-600)); font-size: 11px; line-height: 1.55; }
+html[data-theme-preset] body .app-shell .dashboard-content.ci-page .ci-analytics-limits strong { color: var(--foreground); }
+html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-analytics-capabilities { border-color: var(--workspace-border); background: var(--workspace-surface); color: var(--workspace-text); }
+html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-analytics-capabilities h2,
+html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-analytics-capability-grid h3,
+html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-analytics-capability-grid small,
+html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-analytics-limits strong { color: var(--workspace-text); }
+html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-analytics-capabilities > header p:not(.ci-kicker),
+html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-analytics-capability-grid > article > span,
+html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-analytics-capability-grid > article > p,
+html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-analytics-limits { color: var(--workspace-muted); }
+html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-analytics-capability-grid > article { border-color: var(--workspace-border); background: var(--workspace-surface); }
+html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-analytics-capability-grid > article > small,
+html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-analytics-limits { border-top-color: var(--workspace-border); }
+@media (max-width: 900px) {
+  html[data-theme-preset] body .app-shell .dashboard-content.ci-page .ci-analytics-capability-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 680px) {
+  html[data-theme-preset] body .app-shell .dashboard-content.ci-page .ci-analytics-capabilities > header { flex-direction: column; }
+  html[data-theme-preset] body .app-shell .dashboard-content.ci-page .ci-analytics-capability-grid { grid-template-columns: minmax(0, 1fr); }
+}
 html[data-theme-preset] body .app-shell .dashboard-content.ci-page .ci-market-dashboard { display: grid; gap: 14px; margin: 22px 0; }
 html[data-theme-preset] body .app-shell .dashboard-content.ci-page .ci-comparison-card { min-width: 0; }
 html[data-theme-preset] body .app-shell .dashboard-content.ci-page .ci-comparison-card > .ci-card-head { align-items: flex-start; }
@@ -2332,6 +2378,39 @@ html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-pro
         <span className={data.dataCollection.xApiAvailable || data.dataCollection.apifyConfiguredPlatforms?.includes("X") ? "is-ready" : ""}>X {data.dataCollection.xApiAvailable ? "API ready" : data.dataCollection.apifyConfiguredPlatforms?.includes("X") ? "Public collection ready" : "API token needed"}</span>
         <Link href="/dashboard/system-status">Setup details <ArrowRight size={13} aria-hidden="true" /></Link>
       </div>}
+      {data && <section className="ci-analytics-capabilities" aria-labelledby="ci-analytics-capabilities-title">
+        <header>
+          <div><p className="ci-kicker">What you can learn</p><h2 id="ci-analytics-capabilities-title">Competitor analytics, explained</h2><p>These reports turn public profile, post, and website evidence into comparisons and testable content ideas. They do not use private competitor account data.</p></div>
+          <Link href="/dashboard/system-status">Check data sources <ArrowRight size={14} aria-hidden="true" /></Link>
+        </header>
+        <div className="ci-analytics-capability-grid">
+          <article>
+            <span>01 · Profile benchmark</span>
+            <h3>Compare public channel size</h3>
+            <p>Where a source provides them, compare followers, following, and total profile posts by platform. The comparison uses the latest saved profile snapshot, not estimated growth.</p>
+            <small>{savedPlatformMetricCount ? `${savedPlatformMetricCount} platform metric snapshots saved` : metricSources.length ? `Collection sources ready: ${metricSources.join(", ")}` : "Needs public profile metrics or a dated manual snapshot"}</small>
+          </article>
+          <article>
+            <span>02 · Post performance</span>
+            <h3>Find posts and formats with recorded response</h3>
+            <p>Review public views, likes, comments, and shares; rank standout posts; and compare average views or likes by format when those counts are present.</p>
+            <small>{allCompetitorPosts.length ? `${allCompetitorPosts.length} posts saved · ${postsWithViewsCount} with views · ${postsWithInteractionsCount} with interactions` : data.dataCollection.publicPostCollectionAvailable ? "A public post collector is configured; results depend on supported platforms and visible fields" : "Needs public post collection or manually saved post evidence"}</small>
+          </article>
+          <article>
+            <span>03 · Content patterns</span>
+            <h3>Understand what competitors publish</h3>
+            <p>Analyze observed topics, hooks, formats, calls to action, visual approaches, repeated themes, and content gaps. Each finding should be tied to the captured post evidence.</p>
+            <small>{analyzedCompetitorCount ? `${analyzedCompetitorCount} competitor profile${analyzedCompetitorCount === 1 ? "" : "s"} analyzed` : "Needs saved public post details; profile links alone do not reveal post tactics"}</small>
+          </article>
+          <article>
+            <span>04 · Positioning and next tests</span>
+            <h3>Turn market observations into original ideas</h3>
+            <p>Compare public website messaging, products, and visible calls to action with your brand profile, then create differentiated content and campaign hypotheses.</p>
+            <small>{data.dataCollection.websiteSearchAvailable ? `Public website search available via ${data.dataCollection.websiteSearchProvider ?? "configured provider"}` : "Saved websites can be reviewed; live website search needs a configured provider"}</small>
+          </article>
+        </div>
+        <p className="ci-analytics-limits"><strong>Limits</strong> Private reach and impressions, audience demographics, DMs, ad spend, conversions, and sales are not available from public competitor research. Missing values stay “Not captured”; averages describe the saved sample and do not prove what caused performance.</p>
+      </section>}
       {error && <div className="notice notice-error ci-error-alert" role="alert"><div className="ci-error-summary"><p>{error.length > 260 ? `${error.slice(0, 260).trimEnd()}…` : error}</p>{error.length > 260 && <details><summary>Show full error details</summary><pre>{error}</pre></details>}</div><button className="button button-outline" type="button" onClick={() => void load()}>Try again</button></div>}
       {notice && <p className="form-success" role="status">{notice}</p>}
       {loading && <p className="loading-label">Loading competitor research…</p>}

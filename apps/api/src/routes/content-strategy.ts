@@ -101,7 +101,7 @@ router.put("/versions/:versionId", requireWorkspaceRole("OWNER", "ADMIN"), requi
       loadStrategyInput(req.workspace!.id, brand.id, input.cadencePerWeek),
       prisma.brandStrategy.findFirst({
         where: { workspaceId: req.workspace!.id, brandId: brand.id },
-        select: { id: true, currentVersion: true },
+        select: { id: true, currentVersion: true, status: true },
       }),
     ]);
     if (!existing || !parent) {
@@ -116,7 +116,7 @@ router.put("/versions/:versionId", requireWorkspaceRole("OWNER", "ADMIN"), requi
       res.status(409).json({ error: "Only the latest strategy version can be edited. Regenerate or reopen the latest version." });
       return;
     }
-    const strategy = validateContentStrategy(input.strategy, generationInput.input);
+    const strategy = validateContentStrategy(input.strategy, generationInput.input, { enforceFreshness: false });
     const report = {
       passed: true,
       checks: ["Pillar distribution totals 100 percent", "Funnel distribution totals 100 percent", "Weekly plan matches the selected cadence and platforms"],
@@ -146,7 +146,11 @@ router.put("/versions/:versionId", requireWorkspaceRole("OWNER", "ADMIN"), requi
       });
       await tx.brandStrategy.update({
         where: { id: parent.id },
-        data: { currentVersion: next.version, cadencePerWeek: input.cadencePerWeek, status: "DRAFT" },
+        data: {
+          currentVersion: next.version,
+          cadencePerWeek: input.cadencePerWeek,
+          status: parent.status === "APPROVED" || parent.status === "PAUSED" ? parent.status : "DRAFT",
+        },
       });
       await tx.strategyValidationRun.create({
         data: {

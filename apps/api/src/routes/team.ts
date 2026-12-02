@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
 import { env } from "../env.js";
-import { prisma } from "../db.js";
+import { centralPrisma, prisma } from "../db.js";
 import { hashToken, requireAuth, requireWritableWorkspace, requireWorkspace, requireWorkspaceRole } from "../middleware/auth.js";
 import { sendTeamInviteEmail } from "../services/team-invite-email.js";
 
@@ -217,19 +217,19 @@ router.patch("/members/:id/owner", requireWorkspaceRole("OWNER"), requireWritabl
       return;
     }
 
-    await prisma.$transaction(async (tx) => {
+    await centralPrisma.$transaction(async (tx) => {
       await tx.membership.update({ where: { id: target.id }, data: { role: "OWNER" } });
       await tx.membership.update({ where: { id: ownerMembership.id }, data: { role: "ADMIN" } });
-      await tx.auditLog.create({
-        data: {
-          workspaceId: req.workspace!.id,
-          actorId: req.auth!.userId,
-          action: "team.owner.transferred",
-          targetType: "membership",
-          targetId: target.id,
-          metadata: { newOwnerUserId: target.userId },
-        },
-      });
+    });
+    await prisma.auditLog.create({
+      data: {
+        workspaceId: req.workspace!.id,
+        actorId: req.auth!.userId,
+        action: "team.owner.transferred",
+        targetType: "membership",
+        targetId: target.id,
+        metadata: { newOwnerUserId: target.userId },
+      },
     });
     res.json({ member: { id: target.id, role: "OWNER", user: target.user } });
   } catch (error) {
@@ -289,19 +289,17 @@ router.delete("/members/:id", requireWorkspaceRole("OWNER", "ADMIN"), requireWri
       res.status(403).json({ error: "Only the workspace owner can remove another administrator." });
       return;
     }
-    await prisma.$transaction([
-      prisma.membership.delete({ where: { id: target.id } }),
-      prisma.auditLog.create({
-        data: {
-          workspaceId: req.workspace!.id,
-          actorId: req.auth!.userId,
-          action: "team.member.removed",
-          targetType: "membership",
-          targetId: target.id,
-          metadata: { removedUserId: target.userId, role: target.role },
-        },
-      }),
-    ]);
+    await centralPrisma.membership.delete({ where: { id: target.id } });
+    await prisma.auditLog.create({
+      data: {
+        workspaceId: req.workspace!.id,
+        actorId: req.auth!.userId,
+        action: "team.member.removed",
+        targetType: "membership",
+        targetId: target.id,
+        metadata: { removedUserId: target.userId, role: target.role },
+      },
+    });
     res.status(204).end();
   } catch (error) {
     next(error);

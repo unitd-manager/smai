@@ -6,7 +6,7 @@ import { isInstagramMediaHostingConfigured } from "./instagram.js";
 import { createInstagramAutopilotSchedule, getNextWeeklyAutopilotRunAt } from "./instagram-autopilot-schedule.js";
 import { sendAutopilotApprovalEmail } from "./approval-email.js";
 
-export const autopilotFormatOptions = ["post", "carousel", "brochure", "video-product-demo", "video-avatar", "linkedin-banner", "facebook-cover"] as const;
+export const autopilotFormatOptions = ["post", "carousel", "poster", "brochure", "flyer", "video-product-demo", "video-avatar", "linkedin-banner", "facebook-cover"] as const;
 type AutopilotFormat = typeof autopilotFormatOptions[number];
 export type AutopilotSettings = {
   days: number;
@@ -43,8 +43,8 @@ export const defaultAutopilotVideoSettings: AutopilotVideoSettings = {
 export const defaultInstagramAutopilotSettings: AutopilotSettings = {
   days: 7,
   // The unattended weekly run should work without external video services or assets.
-  // It creates native Instagram image posts and carousels from the saved brand profile.
-  counts: { post: 4, carousel: 3, brochure: 0, "video-product-demo": 0, "video-avatar": 0, "linkedin-banner": 0, "facebook-cover": 0 },
+  // It creates a varied mix of static Instagram formats from the saved brand profile.
+  counts: { post: 2, carousel: 2, poster: 1, brochure: 1, flyer: 1, "video-product-demo": 0, "video-avatar": 0, "linkedin-banner": 0, "facebook-cover": 0 },
   campaignGoal: "",
   creationMode: "ai",
   templateIds: {},
@@ -94,9 +94,12 @@ function readSettings(value: Prisma.JsonValue | null | undefined): AutopilotSett
   if (!value || Array.isArray(value) || typeof value !== "object" || !("__settings" in value)) return defaultInstagramAutopilotSettings;
   const raw = value.__settings;
   if (!raw || Array.isArray(raw) || typeof raw !== "object") return defaultInstagramAutopilotSettings;
-  const counts = { ...defaultInstagramAutopilotSettings.counts };
+  const rawCounts = raw.counts && !Array.isArray(raw.counts) && typeof raw.counts === "object" ? raw.counts : null;
+  const counts = rawCounts
+    ? Object.fromEntries(autopilotFormatOptions.map((format) => [format, 0])) as Record<AutopilotFormat, number>
+    : { ...defaultInstagramAutopilotSettings.counts };
   for (const format of autopilotFormatOptions) {
-    const count = raw.counts && !Array.isArray(raw.counts) && typeof raw.counts === "object" ? raw.counts[format] : undefined;
+    const count = rawCounts?.[format];
     if (typeof count === "number" && Number.isInteger(count) && count >= 0) counts[format] = count;
   }
   return {
@@ -136,15 +139,20 @@ function readTemplateIds(value: unknown): Partial<Record<AutopilotFormat, string
 export function readAutopilotScheduleSettings(value: Prisma.JsonValue | null | undefined): AutopilotScheduleSettings {
   const defaults = defaultInstagramAutopilotScheduleSettings;
   if (!value || Array.isArray(value) || typeof value !== "object") return defaults;
-  const counts = { ...defaults.counts };
+  const rawCounts = value.counts && !Array.isArray(value.counts) && typeof value.counts === "object" ? value.counts : null;
+  const counts = rawCounts
+    ? Object.fromEntries(autopilotFormatOptions.map((format) => [format, 0])) as Record<AutopilotFormat, number>
+    : { ...defaults.counts };
   for (const format of autopilotFormatOptions) {
-    const count = value.counts && !Array.isArray(value.counts) && typeof value.counts === "object" ? value.counts[format] : undefined;
+    const count = rawCounts?.[format];
     if (typeof count === "number" && Number.isInteger(count) && count >= 0 && count <= 30) counts[format] = count;
   }
   const storedAutomationCounts = value.automationCounts && !Array.isArray(value.automationCounts) && typeof value.automationCounts === "object"
     ? value.automationCounts
     : value.counts;
-  const automationCounts = { ...counts };
+  const automationCounts = storedAutomationCounts && !Array.isArray(storedAutomationCounts) && typeof storedAutomationCounts === "object"
+    ? Object.fromEntries(autopilotFormatOptions.map((format) => [format, 0])) as Record<AutopilotFormat, number>
+    : { ...counts };
   for (const format of autopilotFormatOptions) {
     const count = storedAutomationCounts && !Array.isArray(storedAutomationCounts) && typeof storedAutomationCounts === "object"
       ? storedAutomationCounts[format]
@@ -225,6 +233,23 @@ export function buildAutopilotMarketingBrainGuidance(recommendations: Array<{ ti
   return `Current Marketing Brain priorities: ${guidance.join(" | ")}. Use them as evidence-based suggestions, not guaranteed outcomes.`;
 }
 
+export function buildAutopilotStrategyGuidance(strategy: unknown, index: number) {
+  const strategyRecord = record(strategy);
+  const weeklyPlan = Array.isArray(strategyRecord.weeklyPlan) ? strategyRecord.weeklyPlan : [];
+  if (!weeklyPlan.length) return "";
+  const slot = record(weeklyPlan[index % weeklyPlan.length]);
+  const parts = [
+    typeof slot.day === "string" ? slot.day : "",
+    typeof slot.platform === "string" ? slot.platform : "",
+    typeof slot.format === "string" ? slot.format : "",
+    typeof slot.objective === "string" ? `Objective: ${slot.objective}` : "",
+    typeof slot.pillar === "string" ? `Pillar: ${slot.pillar}` : "",
+    typeof slot.topic === "string" ? `Topic: ${slot.topic}` : "",
+    typeof slot.creativeBrief === "string" ? `Creative direction: ${slot.creativeBrief}` : "",
+  ].filter(Boolean);
+  return parts.length ? `Follow this approved brand strategy slot where it fits the requested format: ${parts.join(" · ")}.` : "";
+}
+
 async function getAutopilotCompetitorGuidance(workspaceId: string, brandId: string) {
   const snapshots = await prisma.competitorSnapshot.findMany({
     where: { workspaceId, brandId },
@@ -247,6 +272,21 @@ async function getAutopilotMarketingBrainGuidance(workspaceId: string, brandId: 
     select: { title: true, explanation: true },
   });
   return buildAutopilotMarketingBrainGuidance(recommendations);
+}
+
+async function getAutopilotApprovedStrategy(workspaceId: string, brandId: string) {
+  const strategy = await prisma.brandStrategy.findFirst({
+    where: { workspaceId, brandId, status: "APPROVED" },
+    select: {
+      versions: {
+        where: { status: "APPROVED" },
+        orderBy: { version: "desc" },
+        take: 1,
+        select: { strategyJson: true },
+      },
+    },
+  });
+  return strategy?.versions[0]?.strategyJson ?? null;
 }
 
 function selectedFormats(settings: AutopilotSettings) {
@@ -381,7 +421,7 @@ async function verifyPrerequisites(brand: BrandContext, settings = defaultInstag
         mimeType: { startsWith: "image/" },
         sizeBytes: { lte: BigInt(50 * 1024 * 1024) },
         AND: [
-          { OR: [{ fileData: { not: null } }, { storageKey: { startsWith: "s3://" } }] },
+          { OR: [{ fileData: { not: null } }, { storageKey: { startsWith: "s3://" } }, { storageKey: { startsWith: "local://" } }] },
           { OR: [{ brandId: brand.id }, { brandId: null }] },
         ],
       },
@@ -400,6 +440,7 @@ async function generateStaticContent(
   campaignGoal: string,
   competitorGuidance: string,
   marketingBrainGuidance: string,
+  strategyGuidance: string,
   templateId?: string,
 ) {
   const priorContent = await prisma.generatedContent.findMany({
@@ -429,9 +470,12 @@ async function generateStaticContent(
     campaignGoal ? `Campaign focus: ${campaignGoal}. Tie the post to this focus only when it fits the business and audience; do not invent offers or claims.` : "",
     competitorGuidance ? `Competitor intelligence: ${competitorGuidance}` : "",
     marketingBrainGuidance ? `Marketing Brain guidance: ${marketingBrainGuidance}` : "",
+    strategyGuidance,
     strings(brand.profile?.goals).length ? `Business goals: ${strings(brand.profile?.goals).join(", ")}.` : "",
     "Create content for this business as a service provider, not as one of its customers. Keep every post tied to its listed industry, audience, and services; do not invent discounts, prices, client results, or offers.",
-    format === "brochure" || format === "flyer"
+    format === "poster"
+      ? "Make a concise service-spotlight poster with one verified benefit, an original visual direction, and a clear inquiry call to action; do not invent an offer."
+      : format === "brochure" || format === "flyer"
       ? "Make the brochure or flyer explain this business's actual services to prospective clients with useful, specific sections and a clear inquiry call to action."
       : "For a promotion format without a listed current offer, create a service spotlight with no invented price, discount, deadline, or guarantee.",
   ].filter(Boolean).join(" ");
@@ -459,6 +503,7 @@ async function generateMagicHourVideo(
   campaignGoal: string,
   competitorGuidance: string,
   marketingBrainGuidance: string,
+  strategyGuidance: string,
   videoSettings: AutopilotVideoSettings,
 ) {
   const sources = await prisma.mediaAsset.findMany({
@@ -467,7 +512,7 @@ async function generateMagicHourVideo(
       mimeType: { startsWith: "image/" },
       sizeBytes: { lte: BigInt(50 * 1024 * 1024) },
       AND: [
-        { OR: [{ fileData: { not: null } }, { storageKey: { startsWith: "s3://" } }] },
+        { OR: [{ fileData: { not: null } }, { storageKey: { startsWith: "s3://" } }, { storageKey: { startsWith: "local://" } }] },
         { OR: [{ brandId: brand.id }, { brandId: null }] },
       ],
     },
@@ -490,6 +535,7 @@ async function generateMagicHourVideo(
     campaignGoal && `Campaign focus: ${campaignGoal}`,
     competitorGuidance && `Use competitor research for original strategy only: ${competitorGuidance}`,
     marketingBrainGuidance && `Use these Marketing Brain priorities as guidance, not promised outcomes: ${marketingBrainGuidance}`,
+    strategyGuidance,
   ].filter(Boolean).join(". ").slice(0, 1700);
   const spokenScript = [
     `Discover ${brand.name}.`,
@@ -529,9 +575,10 @@ async function prepareAssets(run: {
   const settings = readSettings(run.contentIds);
   const formats = selectedFormats(settings);
   if (formats.length === 0) throw new Error("Choose at least one post format for this Autopilot run.");
-  const [competitorGuidance, marketingBrainGuidance] = await Promise.all([
+  const [competitorGuidance, marketingBrainGuidance, approvedStrategy] = await Promise.all([
     getAutopilotCompetitorGuidance(run.brand.workspaceId, run.brand.id),
     getAutopilotMarketingBrainGuidance(run.brand.workspaceId, run.brand.id),
+    getAutopilotApprovedStrategy(run.brand.workspaceId, run.brand.id),
   ]);
   const contentIds = stringMap(run.contentIds);
   const videoJobIds = stringMap(run.videoJobIds);
@@ -539,8 +586,9 @@ async function prepareAssets(run: {
     const key = String(index);
     if (!contentIds[key]) {
       await prisma.instagramAutopilotRun.update({ where: { id: run.id }, data: { lockedAt: new Date() } });
+      const strategyGuidance = buildAutopilotStrategyGuidance(approvedStrategy, index);
       if (format === "video-product-demo" || format === "video-avatar") {
-        const generated = await generateMagicHourVideo(run.brand, userId, run.id, index, format, settings.campaignGoal, competitorGuidance, marketingBrainGuidance, settings.videoSettings);
+        const generated = await generateMagicHourVideo(run.brand, userId, run.id, index, format, settings.campaignGoal, competitorGuidance, marketingBrainGuidance, strategyGuidance, settings.videoSettings);
         contentIds[key] = generated.contentId;
         videoJobIds[key] = generated.jobId;
       } else {
@@ -555,6 +603,7 @@ async function prepareAssets(run: {
           settings.campaignGoal,
           competitorGuidance,
           marketingBrainGuidance,
+          strategyGuidance,
           templateId,
         );
       }

@@ -487,7 +487,7 @@ async function prepareLogo(logoUrl: string | null, publicDir: string, workspaceI
       where: {
         id: mediaMatch[1],
         workspaceId,
-        OR: [{ storageKey: "database-upload" }, { storageKey: { startsWith: "s3://" } }],
+        OR: [{ storageKey: "database-upload" }, { storageKey: { startsWith: "s3://" } }, { storageKey: { startsWith: "local://" } }],
         mimeType: { in: ["image/jpeg", "image/png", "image/webp"] },
       },
       select: { fileData: true, storageKey: true, mimeType: true, sizeBytes: true },

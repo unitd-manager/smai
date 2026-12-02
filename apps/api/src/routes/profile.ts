@@ -215,7 +215,7 @@ async function getInstagramAutopilotStatus(workspaceId: string, brandId?: string
       mimeType: { startsWith: "image/" },
       sizeBytes: { lte: BigInt(50 * 1024 * 1024) },
       AND: [
-        { OR: [{ fileData: { not: null } }, { storageKey: { startsWith: "s3://" } }] },
+        { OR: [{ fileData: { not: null } }, { storageKey: { startsWith: "s3://" } }, { storageKey: { startsWith: "local://" } }] },
         { OR: [{ brandId: brand.id }, { brandId: null }] },
       ],
     },

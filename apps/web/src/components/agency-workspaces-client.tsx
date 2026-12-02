@@ -8,6 +8,7 @@ type ClientWorkspace = {
   name: string;
   brandId: string | null;
   memberCount: number;
+  tenantStatus: string;
   createdAt: string;
 };
 
@@ -45,7 +46,17 @@ export function AgencyWorkspacesClient() {
     return () => window.clearTimeout(timer);
   }, []);
 
+  const hasPendingClients = clients.some(
+    (client) => client.tenantStatus !== "READY" && client.tenantStatus !== "MISSING",
+  );
+  useEffect(() => {
+    if (!hasPendingClients) return;
+    const interval = window.setInterval(() => void loadClients(), 3_000);
+    return () => window.clearInterval(interval);
+  }, [hasPendingClients]);
+
   function openWorkspace(client: ClientWorkspace, destination: "/onboarding" | "/dashboard" | "/dashboard/team") {
+    if (client.tenantStatus !== "READY") return;
     window.localStorage.setItem("united-technologies.workspaceId", client.id);
     if (client.brandId) window.localStorage.setItem("united-technologies.brandId", client.brandId);
     else window.localStorage.removeItem("united-technologies.brandId");
@@ -65,7 +76,7 @@ export function AgencyWorkspacesClient() {
       });
       setClients((current) => [...current, response.client]);
       setName("");
-      setNotice(`${response.client.name} workspace created. Set up its brand before use.`);
+      setNotice(`${response.client.name} workspace created. Its separate database is being prepared.`);
       openWorkspace(response.client, "/onboarding");
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not create client workspace.");
@@ -115,11 +126,15 @@ export function AgencyWorkspacesClient() {
             <article className="agency-client-row" key={client.id}>
               <div>
                 <h3>{client.name}</h3>
-                <p>{client.brandId ? "Brand setup started" : "Brand setup needed"} · {client.memberCount} {client.memberCount === 1 ? "member" : "members"}</p>
+                <p>{client.tenantStatus !== "READY"
+                  ? client.tenantStatus === "MISSING" ? "Database setup needs support" : "Separate database is being prepared"
+                  : client.brandId ? "Brand setup started" : "Brand setup needed"} · {client.memberCount} {client.memberCount === 1 ? "member" : "members"}</p>
               </div>
               <div className="agency-client-actions">
-                <button className="social-provider-action" type="button" onClick={() => openWorkspace(client, client.brandId ? "/dashboard" : "/onboarding")}>{client.brandId ? "View client workspace" : "Set up client workspace"}</button>
-                {client.brandId && <button className="social-provider-action" type="button" onClick={() => openWorkspace(client, "/dashboard/team")}>Manage client team</button>}
+                {client.tenantStatus === "READY" && <>
+                  <button className="social-provider-action" type="button" onClick={() => openWorkspace(client, client.brandId ? "/dashboard" : "/onboarding")}>{client.brandId ? "View client workspace" : "Set up client workspace"}</button>
+                  {client.brandId && <button className="social-provider-action" type="button" onClick={() => openWorkspace(client, "/dashboard/team")}>Manage client team</button>}
+                </>}
               </div>
             </article>
           ))

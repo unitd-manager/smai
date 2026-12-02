@@ -5,9 +5,11 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { z } from "zod";
 import { approvalEmailConfigured, env } from "../env.js";
-import { prisma } from "../db.js";
+import { centralPrisma, prisma } from "../db.js";
 import { hashToken, requireAuth } from "../middleware/auth.js";
 import { sendPasswordResetEmail } from "../services/password-reset-email.js";
+import { assertTenantProvisioningConfigured, registerTenantDatabase } from "../services/tenant-provisioning.js";
+import { runWithTenantContext } from "../services/tenant-db.js";
 
 const router = Router();
 const freeEmailDomains = new Set([
@@ -194,9 +196,17 @@ router.post("/signup-invite", async (req, res, next) => {
       res.status(409).json({ error: "An account with this email already exists. Sign in with it to accept the invitation." });
       return;
     }
+    const tenantDatabase = await centralPrisma.tenantDatabase.findUnique({
+      where: { workspaceId: invite.workspace.id },
+      select: { status: true },
+    });
+    if (!tenantDatabase || tenantDatabase.status !== "READY") {
+      res.status(503).json({ error: "The invited workspace database is not ready yet. Try again shortly.", code: "TENANT_DATABASE_NOT_READY" });
+      return;
+    }
 
     const passwordHash = await bcrypt.hash(input.password, 12);
-    const joinResult = await prisma.$transaction(async (tx) => {
+    const joinResult = await centralPrisma.$transaction(async (tx) => {
       const currentInvite = await tx.teamInvite.findUnique({
         where: { tokenHash },
         select: {
@@ -232,16 +242,6 @@ router.post("/signup-invite", async (req, res, next) => {
       await tx.membership.create({
         data: { userId: user.id, workspaceId: currentInvite.workspace.id, role: currentInvite.role },
       });
-      await tx.auditLog.create({
-        data: {
-          workspaceId: currentInvite.workspace.id,
-          actorId: user.id,
-          action: "team.invite.accepted",
-          targetType: "team-invite",
-          targetId: currentInvite.id,
-          metadata: { role: currentInvite.role, signup: true },
-        },
-      });
       return {
         kind: "joined" as const,
         user,
@@ -263,8 +263,27 @@ router.post("/signup-invite", async (req, res, next) => {
       return;
     }
 
+    let auditWarning: string | undefined;
+    try {
+      await runWithTenantContext(joinResult.workspace.id, () => prisma.auditLog.create({
+        data: {
+          workspaceId: joinResult.workspace.id,
+          actorId: joinResult.user.id,
+          action: "team.invite.accepted",
+          targetType: "team-invite",
+          metadata: { role: joinResult.role, signup: true },
+        },
+      }));
+    } catch (error) {
+      console.error("Could not record invite acceptance in the tenant audit log.", {
+        workspaceId: joinResult.workspace.id,
+        error,
+      });
+      auditWarning = "Invite accepted, but the workspace audit log could not be updated.";
+    }
+
     const refreshToken = issueSessionCookies(res, joinResult.user.id);
-    await prisma.refreshToken.create({
+    await centralPrisma.refreshToken.create({
       data: {
         userId: joinResult.user.id,
         tokenHash: hashToken(refreshToken),
@@ -276,6 +295,7 @@ router.post("/signup-invite", async (req, res, next) => {
       user: joinResult.user,
       workspace: joinResult.workspace,
       role: joinResult.role,
+      ...(auditWarning ? { warning: auditWarning } : {}),
     });
   } catch (error) {
     next(error);
@@ -285,6 +305,15 @@ router.post("/signup-invite", async (req, res, next) => {
 router.post("/signup", async (req, res, next) => {
   try {
     const input = signupSchema.parse(req.body);
+    try {
+      assertTenantProvisioningConfigured();
+    } catch (error) {
+      res.status(503).json({
+        error: error instanceof Error ? error.message : "Workspace registration is not configured.",
+        code: "TENANT_PROVISIONING_UNAVAILABLE",
+      });
+      return;
+    }
     const emailDomain = input.email.split("@")[1];
     if (!emailDomain || disposableDomains.has(emailDomain)) {
       res.status(400).json({ error: "Please use a non-disposable email address." });
@@ -312,7 +341,7 @@ router.post("/signup", async (req, res, next) => {
         : input.accountType;
     const passwordHash = await bcrypt.hash(input.password, 12);
 
-    const user = await prisma.$transaction(async (tx) => {
+    const result = await centralPrisma.$transaction(async (tx) => {
       const createdUser = await tx.user.create({
         data: { name: input.name, email: input.email, passwordHash },
       });
@@ -337,43 +366,31 @@ router.post("/signup", async (req, res, next) => {
           memberships: { create: { userId: createdUser.id, role: "OWNER" } },
         },
       });
-      const brand = await tx.brand.create({
-        data: { workspaceId: workspace.id, resellerId: workspace.resellerId, name: input.companyName },
+      await registerTenantDatabase(tx, workspace.id, {
+        companyWebsite: input.companyWebsite,
+        accountType,
+        emailType,
+        segment,
+        actorId: createdUser.id,
+        creationEvent: "workspace.created",
       });
-      await tx.companyProfile.create({
-        data: {
-          workspaceId: workspace.id,
-          resellerId: workspace.resellerId,
-          brandId: brand.id,
-          companyWebsite: input.companyWebsite,
-          accountType,
-          emailType,
-          segment,
-        },
-      });
-      await tx.auditLog.create({
-        data: {
-          workspaceId: workspace.id,
-          actorId: createdUser.id,
-          action: "workspace.created",
-          targetType: "workspace",
-          targetId: workspace.id,
-          metadata: { accountType: input.accountType, segment },
-        },
-      });
-      return createdUser;
+      return { user: createdUser, workspaceId: workspace.id };
     });
 
-    const refreshToken = issueSessionCookies(res, user.id);
-    await prisma.refreshToken.create({
+    const refreshToken = issueSessionCookies(res, result.user.id);
+    await centralPrisma.refreshToken.create({
       data: {
-        userId: user.id,
+        userId: result.user.id,
         tokenHash: hashToken(refreshToken),
         expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
       },
     });
 
-    res.status(201).json({ user: { id: user.id, name: user.name, email: user.email } });
+    res.status(201).json({
+      user: { id: result.user.id, name: result.user.name, email: result.user.email },
+      workspace: { id: result.workspaceId },
+      tenantStatus: "PROVISIONING",
+    });
   } catch (error) {
     next(error);
   }
@@ -623,7 +640,7 @@ router.delete("/account", requireAuth, async (req, res, next) => {
       return;
     }
 
-    const blockers = await prisma.$transaction(async (tx) => {
+    const blockers = await centralPrisma.$transaction(async (tx) => {
       const ownerMemberships = await tx.membership.findMany({
         where: { userId: user.id, role: "OWNER" },
         select: { workspaceId: true, workspace: { select: { name: true } } },
@@ -639,13 +656,6 @@ router.delete("/account", requireAuth, async (req, res, next) => {
       if (workspacesWithoutAnotherOwner.length || ownsReseller) {
         return { workspacesWithoutAnotherOwner, ownsReseller };
       }
-
-      await tx.mediaAsset.updateMany({ where: { ownerId: user.id }, data: { ownerId: null } });
-      await tx.notification.deleteMany({ where: { userId: user.id } });
-      await tx.auditLog.updateMany({ where: { actorId: user.id }, data: { actorId: null } });
-      await tx.membership.deleteMany({ where: { userId: user.id } });
-      await tx.refreshToken.deleteMany({ where: { userId: user.id } });
-      await tx.user.delete({ where: { id: user.id } });
       return null;
     });
 
@@ -659,6 +669,29 @@ router.delete("/account", requireAuth, async (req, res, next) => {
       res.status(409).json({ error: `Your account still owns data that needs another owner.${details}${resellerDetails}` });
       return;
     }
+
+    const memberships = await centralPrisma.membership.findMany({
+      where: { userId: user.id },
+      select: { workspaceId: true },
+    });
+    for (const { workspaceId } of memberships) {
+      const tenantDatabase = await centralPrisma.tenantDatabase.findUnique({
+        where: { workspaceId },
+        select: { status: true },
+      });
+      if (tenantDatabase?.status !== "READY") continue;
+      await runWithTenantContext(workspaceId, () => prisma.$transaction(async (tx) => {
+        await tx.mediaAsset.updateMany({ where: { ownerId: user.id }, data: { ownerId: null } });
+        await tx.notification.deleteMany({ where: { userId: user.id } });
+        await tx.auditLog.updateMany({ where: { actorId: user.id }, data: { actorId: null } });
+      }));
+    }
+
+    await centralPrisma.$transaction(async (tx) => {
+      await tx.membership.deleteMany({ where: { userId: user.id } });
+      await tx.refreshToken.deleteMany({ where: { userId: user.id } });
+      await tx.user.delete({ where: { id: user.id } });
+    });
 
     res.clearCookie("pf_access", { path: "/api" });
     res.clearCookie("pf_refresh", { path: "/api/auth" });
@@ -687,6 +720,14 @@ router.post("/accept-invite", requireAuth, async (req, res, next) => {
       res.status(410).json({ error: "This invitation is invalid, expired, or already used. Ask the workspace owner for a new link." });
       return;
     }
+    const tenantDatabase = await centralPrisma.tenantDatabase.findUnique({
+      where: { workspaceId: invite.workspaceId },
+      select: { status: true },
+    });
+    if (!tenantDatabase || tenantDatabase.status !== "READY") {
+      res.status(503).json({ error: "The invited workspace database is not ready yet. Try again shortly.", code: "TENANT_DATABASE_NOT_READY" });
+      return;
+    }
     const user = await prisma.user.findUnique({
       where: { id: req.auth!.userId },
       select: { id: true, email: true },
@@ -703,7 +744,7 @@ router.post("/accept-invite", requireAuth, async (req, res, next) => {
       res.status(409).json({ error: "You are already a member of this workspace." });
       return;
     }
-    await prisma.$transaction(async (tx) => {
+    await centralPrisma.$transaction(async (tx) => {
       const claimed = await tx.teamInvite.updateMany({
         where: { id: invite.id, acceptedAt: null, expiresAt: { gt: new Date() } },
         data: { acceptedAt: new Date() },
@@ -712,18 +753,28 @@ router.post("/accept-invite", requireAuth, async (req, res, next) => {
       await tx.membership.create({
         data: { userId: user.id, workspaceId: invite.workspaceId, role: invite.role },
       });
-      await tx.auditLog.create({
+    });
+    let auditWarning: string | undefined;
+    try {
+      await runWithTenantContext(invite.workspaceId, () => prisma.auditLog.create({
         data: {
           workspaceId: invite.workspaceId,
           actorId: user.id,
           action: "team.invite.accepted",
           targetType: "team-invite",
-          targetId: invite.id,
           metadata: { role: invite.role },
         },
-      });
+      }));
+    } catch (error) {
+      console.error("Could not record invite acceptance in the tenant audit log.", { workspaceId: invite.workspaceId, error });
+      auditWarning = "Invite accepted, but the workspace audit log could not be updated.";
+    }
+    res.json({
+      accepted: true,
+      workspace: { id: invite.workspaceId, name: invite.workspace.name },
+      role: invite.role,
+      ...(auditWarning ? { warning: auditWarning } : {}),
     });
-    res.json({ accepted: true, workspace: { id: invite.workspaceId, name: invite.workspace.name }, role: invite.role });
   } catch (error) {
     next(error);
   }

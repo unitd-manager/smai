@@ -20,6 +20,13 @@ import {
   readObjectPrefix,
   toObjectStorageKey,
 } from "../services/object-storage.js";
+import {
+  deleteLocalStoredObject,
+  fromLocalStorageKey,
+  openLocalStoredObject,
+  putLocalStoredObject,
+  toLocalStorageKey,
+} from "../services/local-media-storage.js";
 
 const router = Router();
 const megabyte = 1024 * 1024;
@@ -84,7 +91,7 @@ router.get("/uploads", async (req, res, next) => {
     const assets = await prisma.mediaAsset.findMany({
       where: {
         workspaceId: req.workspace!.id,
-        OR: [{ storageKey: "database-upload" }, { storageKey: { startsWith: "s3://" } }],
+        OR: [{ storageKey: "database-upload" }, { storageKey: { startsWith: "s3://" } }, { storageKey: { startsWith: "local://" } }],
         ...(library ? { inGallery: library === "gallery" } : {}),
       },
       orderBy: { createdAt: "desc" },
@@ -144,14 +151,16 @@ router.post(
       }
 
       const contentFormat = mimeType.startsWith("image/") ? "post" : mimeType === "video/mp4" ? "video" : null;
-      const objectKey = isObjectStorageConfigured()
-        ? `workspaces/${req.workspace!.id}/media/${randomUUID()}`
-        : null;
+      const localKey = `workspaces/${req.workspace!.id}/media/${randomUUID()}`;
+      const objectKey = isObjectStorageConfigured() ? localKey : null;
+      const storageKey = objectKey ? toObjectStorageKey(objectKey) : toLocalStorageKey(localKey);
       if (objectKey) {
         await putStoredObject(objectKey, req.body, mimeType, {
           workspaceid: req.workspace!.id,
           ownerid: req.auth!.userId,
         });
+      } else {
+        await putLocalStoredObject(localKey, req.body);
       }
       const result = await (async () => {
         try {
@@ -164,26 +173,12 @@ router.post(
                 ownerId: req.auth!.userId,
                 inGallery,
                 fileName,
-                storageKey: objectKey ? toObjectStorageKey(objectKey) : "database-upload",
+                storageKey,
                 mimeType,
                 sizeBytes: BigInt(req.body.length),
               },
               select: { id: true, fileName: true, mimeType: true, sizeBytes: true, brandId: true, metadata: true, createdAt: true },
             });
-            if (!objectKey) {
-              await tx.mediaAsset.update({
-                where: { id: asset.id },
-                data: { fileData: req.body },
-                select: { id: true },
-              });
-              const storedFile = await tx.mediaAsset.findUnique({
-                where: { id: asset.id },
-                select: { fileData: true },
-              });
-              if (!storedFile?.fileData || storedFile.fileData.byteLength !== req.body.length) {
-                throw new Error("The database did not store the complete upload. Increase MariaDB max_allowed_packet and restart MySQL before retrying.");
-              }
-            }
             const content = contentFormat
               ? await tx.generatedContent.create({
                   data: {
@@ -215,9 +210,7 @@ router.post(
             return { asset: updatedAsset, content };
           });
         } catch (error) {
-          if (objectKey) {
-            console.error(`Upload metadata could not be confirmed for object ${objectKey}; the object was retained to avoid deleting data after an ambiguous database result.`, error);
-          }
+          console.error(`Upload metadata could not be confirmed for stored media ${storageKey}; the file was retained to avoid deleting data after an ambiguous database result.`, error);
           throw error;
         }
       })();
@@ -416,7 +409,7 @@ router.get("/uploads/:id/file", async (req, res, next) => {
       where: {
         id,
         workspaceId: req.workspace!.id,
-        OR: [{ storageKey: "database-upload" }, { storageKey: { startsWith: "s3://" } }],
+        OR: [{ storageKey: "database-upload" }, { storageKey: { startsWith: "s3://" } }, { storageKey: { startsWith: "local://" } }],
       },
       select: { fileName: true, mimeType: true, fileData: true, storageKey: true, sizeBytes: true },
     });
@@ -451,6 +444,25 @@ router.get("/uploads/:id/file", async (req, res, next) => {
       await pipeline(Readable.from(object.Body.transformToWebStream() as AsyncIterable<Uint8Array>), res);
       return;
     }
+    const localKey = fromLocalStorageKey(asset.storageKey);
+    if (localKey) {
+      try {
+        const localObject = await openLocalStoredObject(localKey, req.header("range"));
+        res.setHeader("Accept-Ranges", "bytes");
+        res.setHeader("Content-Length", localObject.contentLength);
+        if (localObject.contentRange) res.setHeader("Content-Range", localObject.contentRange);
+        res.status(localObject.statusCode);
+        await pipeline(localObject.stream, res);
+      } catch (error) {
+        if (error instanceof RangeError) {
+          res.status(416).setHeader("Content-Range", `bytes */${asset.sizeBytes}`);
+          res.end();
+          return;
+        }
+        throw error;
+      }
+      return;
+    }
     if (!asset.fileData) {
       res.status(404).json({ error: "This imported file is no longer available." });
       return;
@@ -468,7 +480,7 @@ router.delete("/uploads/:id", requireWritableWorkspace, async (req, res, next) =
       where: {
         id,
         workspaceId: req.workspace!.id,
-        OR: [{ storageKey: "database-upload" }, { storageKey: { startsWith: "s3://" } }],
+        OR: [{ storageKey: "database-upload" }, { storageKey: { startsWith: "s3://" } }, { storageKey: { startsWith: "local://" } }],
       },
       select: { id: true, storageKey: true },
     });
@@ -503,7 +515,7 @@ router.delete("/uploads/:id", requireWritableWorkspace, async (req, res, next) =
         where: {
           id,
           workspaceId: req.workspace!.id,
-          OR: [{ storageKey: "database-upload" }, { storageKey: { startsWith: "s3://" } }],
+          OR: [{ storageKey: "database-upload" }, { storageKey: { startsWith: "s3://" } }, { storageKey: { startsWith: "local://" } }],
         },
       });
       return { deleted: result.count === 1, reason: null };
@@ -516,6 +528,8 @@ router.delete("/uploads/:id", requireWritableWorkspace, async (req, res, next) =
     }
     const objectKey = fromObjectStorageKey(asset.storageKey);
     if (objectKey) await deleteStoredObject(objectKey);
+    const localKey = fromLocalStorageKey(asset.storageKey);
+    if (localKey) await deleteLocalStoredObject(localKey);
     res.status(204).end();
   } catch (error) {
     next(error);

@@ -103,11 +103,24 @@ const envSchema = z.object({
   S3_ACCESS_KEY_ID: z.preprocess((value) => (value === "" ? undefined : value), z.string().optional()),
   S3_SECRET_ACCESS_KEY: z.preprocess((value) => (value === "" ? undefined : value), z.string().optional()),
   S3_FORCE_PATH_STYLE: z.enum(["true", "false"]).default("false"),
+  MEDIA_STORAGE_DIR: z.preprocess((value) => typeof value === "string" && value.trim() ? value.trim() : undefined, z.string().optional()),
   SUPER_ADMIN_EMAIL: z.preprocess(
     (value) => (value === "" ? undefined : value),
     z.string().email().optional(),
   ),
   DATABASE_URL: z.string().min(1),
+  CENTRAL_DATABASE_URL: z.preprocess((value) => value === "" ? undefined : value, z.string().url().optional()),
+  TENANT_DATABASE_ADMIN_URL: z.preprocess((value) => value === "" ? undefined : value, z.string().url().optional()),
+  TENANT_DATABASE_TARGET: z.enum(["local", "aapanel"]).default("local"),
+  AAPANEL_MYSQL_HOST: z.preprocess((value) => typeof value === "string" && value.trim() ? value.trim() : undefined, z.string().optional()),
+  TENANT_DB_ENCRYPTION_KEY: z.preprocess(
+    (value) => value === "" ? undefined : value,
+    z.string().regex(/^[0-9a-f]{64}$/i).optional(),
+  ),
+  TENANT_DB_PREFIX: z.string().regex(/^[a-z][a-z0-9_]{1,20}$/).default("smai_tenant_"),
+  TENANT_DB_MAX_CLIENTS: z.coerce.number().int().min(1).max(100).default(20),
+  TENANT_DB_CONNECTION_LIMIT: z.coerce.number().int().min(1).max(10).default(3),
+  TENANT_DB_IDLE_MS: z.coerce.number().int().min(10_000).max(3_600_000).default(300_000),
   JWT_ACCESS_SECRET: z.string().min(32),
   JWT_REFRESH_SECRET: z.string().min(32),
   COOKIE_SECURE: z.enum(["true", "false"]).default("false"),
@@ -116,7 +129,46 @@ const envSchema = z.object({
 export const env = envSchema.parse({
   ...process.env,
   PUBLIC_API_URL: process.env.PUBLIC_API_URL || process.env.RENDER_EXTERNAL_URL,
+  CENTRAL_DATABASE_URL: process.env.CENTRAL_DATABASE_URL || process.env.DATABASE_URL,
+  TENANT_DATABASE_ADMIN_URL: process.env.TENANT_DATABASE_ADMIN_URL || process.env.DATABASE_URL,
 });
+
+function databaseHost(databaseUrl: string) {
+  try {
+    return new URL(databaseUrl).hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  } catch {
+    throw new Error("Database URLs must be valid MySQL connection URLs.");
+  }
+}
+
+function isLoopbackHost(host: string) {
+  return ["localhost", "127.0.0.1", "::1"].includes(host);
+}
+
+if (env.NODE_ENV === "production") {
+  if (env.TENANT_DATABASE_TARGET !== "aapanel" || !env.AAPANEL_MYSQL_HOST ||
+    !process.env.CENTRAL_DATABASE_URL || !process.env.TENANT_DATABASE_ADMIN_URL || !env.TENANT_DB_ENCRYPTION_KEY) {
+    throw new Error("Production requires aaPanel-only central/provisioner URLs, AAPANEL_MYSQL_HOST, and TENANT_DB_ENCRYPTION_KEY.");
+  }
+  const expectedHost = env.AAPANEL_MYSQL_HOST.toLowerCase();
+  if (databaseHost(env.DATABASE_URL) !== expectedHost ||
+    databaseHost(env.CENTRAL_DATABASE_URL ?? "") !== expectedHost ||
+    databaseHost(env.TENANT_DATABASE_ADMIN_URL ?? "") !== expectedHost) {
+    throw new Error("Production database URLs must use the configured aaPanel MySQL host.");
+  }
+  if (!env.S3_BUCKET || !env.S3_REGION) {
+    throw new Error("Production requires S3-compatible object storage; media files cannot be stored in tenant databases.");
+  }
+} else {
+  if (env.TENANT_DATABASE_TARGET !== "local") {
+    throw new Error("Development and test processes may only target local databases.");
+  }
+  for (const databaseUrl of [env.DATABASE_URL, env.CENTRAL_DATABASE_URL, env.TENANT_DATABASE_ADMIN_URL]) {
+    if (databaseUrl && !isLoopbackHost(databaseHost(databaseUrl))) {
+      throw new Error("Development and test central/provisioner database URLs must resolve to localhost.");
+    }
+  }
+}
 
 export const cloudflareAiConfigured = Boolean(env.CLOUDFLARE_ACCOUNT_ID && env.CLOUDFLARE_API_TOKEN);
 export const smtpApprovalEmailConfigured = Boolean(env.SMTP_HOST && env.SMTP_USER && env.SMTP_PASSWORD && (env.SMTP_FROM || env.SMTP_USER));

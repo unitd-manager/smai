@@ -111,6 +111,7 @@ model Workspace {
   strategyValidationRuns   StrategyValidationRun[]
   teamInvites              TeamInvite[]
   contentVersions          ContentVersion[]
+  tenantDatabase           TenantDatabase?
 
   @@index([resellerId])
   @@index([billingWorkspaceId])
@@ -127,6 +128,27 @@ model Membership {
 
   @@unique([userId, workspaceId])
   @@index([workspaceId])
+}
+
+model TenantDatabase {
+  id                     String    @id @default(cuid())
+  workspaceId            String    @unique
+  databaseName            String    @unique @db.VarChar(64)
+  databaseUser            String    @unique @db.VarChar(32)
+  encryptedConnection     String    @db.Text
+  encryptedBootstrapData String?   @db.Text
+  status                  String    @default("PROVISIONING") @db.VarChar(24)
+  attempts                Int       @default(0)
+  nextAttemptAt           DateTime  @default(now())
+  lockedAt                DateTime?
+  lastError               String?   @db.Text
+  schemaVersion           String?   @db.VarChar(191)
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+  provisionedAt           DateTime?
+  workspace               Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAttemptAt])
 }
 
 model Brand {

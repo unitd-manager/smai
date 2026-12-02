@@ -3,6 +3,7 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { env } from "../env.js";
+import { fromLocalStorageKey, readLocalStoredObject } from "./local-media-storage.js";
 
 const s3ObjectPrefix = "s3://";
 let client: S3Client | null = null;
@@ -93,10 +94,14 @@ export async function readObjectPrefix(key: string) {
 
 export async function readStoredBytes(storageKey: string, fileData: Uint8Array | null) {
   const key = fromObjectStorageKey(storageKey);
-  if (!key) return fileData ? Buffer.from(fileData) : null;
-  const object = await getStoredObject(key);
-  if (!object.Body) return null;
-  return Buffer.from(await object.Body.transformToByteArray());
+  if (key) {
+    const object = await getStoredObject(key);
+    if (!object.Body) return null;
+    return Buffer.from(await object.Body.transformToByteArray());
+  }
+  const localKey = fromLocalStorageKey(storageKey);
+  if (localKey) return readLocalStoredObject(localKey);
+  return fileData ? Buffer.from(fileData) : null;
 }
 
 export async function putStoredObject(

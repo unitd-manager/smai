@@ -24,6 +24,7 @@ const input: StrategyGenerationInput = {
   },
   cadencePerWeek: 2,
   recentContent: [],
+  previousStrategyPosts: [],
   performance: { available: false, snapshots: [] },
   competitorEvidence: [],
   seasonalMoments: [{ name: "Local Food Week", date: "2026-12-10", region: ["United States"], source: "Local calendar" }],
@@ -107,4 +108,29 @@ test("rejects wrong cadence, unselected platforms, and invented seasonal dates",
   const wrongSeason = validStrategy();
   wrongSeason.seasonalOpportunities[0]!.date = "2026-12-11";
   assert.throws(() => validateContentStrategy(wrongSeason, input), /supplied calendar/i);
+});
+
+test("requires varied formats, distinct weekly topics, and rotation from the previous strategy", () => {
+  const repeatedFormat = validStrategy();
+  repeatedFormat.weeklyPlan[1]!.format = "post";
+  assert.throws(() => validateContentStrategy(repeatedFormat, input), /distinct formats/i);
+
+  const repeatedTopic = validStrategy();
+  repeatedTopic.weeklyPlan[1]!.topic = repeatedTopic.weeklyPlan[0]!.topic;
+  assert.throws(() => validateContentStrategy(repeatedTopic, input), /distinct topic/i);
+
+  const previousPosts = [
+    { version: 4, topic: "Older seasonal story", format: "post", pillar: "Seasonal menu", creativeBrief: "A previous single image." },
+    { version: 4, topic: "Earlier kitchen story", format: "carousel", pillar: "Kitchen stories", creativeBrief: "A previous sequence." },
+  ];
+  const sameFormatSequence = validStrategy();
+  assert.throws(
+    () => validateContentStrategy(sameFormatSequence, { ...input, previousStrategyPosts: previousPosts }),
+    /change its format sequence/i,
+  );
+  assert.doesNotThrow(() => validateContentStrategy(
+    sameFormatSequence,
+    { ...input, previousStrategyPosts: previousPosts },
+    { enforceFreshness: false },
+  ));
 });

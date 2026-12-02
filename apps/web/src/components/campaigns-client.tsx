@@ -335,7 +335,7 @@ export function CampaignsClient() {
   const [primaryKpi, setPrimaryKpi] = useState("Reach");
   const [primaryTarget, setPrimaryTarget] = useState("");
   const [budget, setBudget] = useState("");
-  const [formats, setFormats] = useState<CampaignFormat[]>(["post", "carousel"]);
+  const [formats, setFormats] = useState<CampaignFormat[]>(["post", "carousel", "story", "poster", "brochure", "flyer"]);
   const [selectedPlatforms, setSelectedPlatforms] = useState(["Instagram", "LinkedIn"]);
   const [startDate, setStartDate] = useState(() => localDateOffset(1));
   const [occasionDate, setOccasionDate] = useState("");
@@ -677,7 +677,7 @@ export function CampaignsClient() {
             language: "English",
             useBrandProfile: true,
             useBrandTemplate: true,
-            useWorkspaceContext: false,
+            useWorkspaceContext: true,
           }),
         });
         items.push(...dailyResponse.items);

@@ -19,6 +19,10 @@ export type DesignReferenceImage = { mimeType: "image/jpeg" | "image/png" | "ima
 export type DesignCopy = { headline: string; supportingLine: string; callToAction: string; sections: Array<{ title: string; body: string }> };
 export type ArtworkGenerationProvider = "groq" | "cloudflare";
 
+export function isPhotorealisticArtworkRequested(brief: string) {
+  return /\b(?:photorealistic|photo[- ]realistic|realistic|real[- ]life(?:\s+(?:photo|photograph|image))?)\b/i.test(brief);
+}
+
 export function selectArtworkProvider(input: {
   photorealistic: boolean;
   groqConfigured: boolean;

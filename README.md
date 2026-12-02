@@ -1,6 +1,6 @@
 # United Technologies
 
-United Technologies is a multi-tenant social content workspace. The working implementation includes the monorepo foundation, shared brand and plan configuration, cookie-based signup/login, workspace trials, tenant-scoped dashboard data, brand-profile onboarding, a responsive logged-in shell, and database-backed content review and design workflows. The public website includes dedicated Features, How it works, Pricing, About, and Contact pages with shared navigation.
+United Technologies is a multi-tenant social content workspace. Authentication, accounts, memberships, and tenant-to-database mappings live in a central database; each workspace receives its own database through the provisioning worker. Local development is restricted to loopback databases. Production configuration is restricted to the configured aaPanel MySQL host.
 
 The logged-in app includes Overview, Create, Content Plans, Content Sets, Content, Designs, Videos, Media Library, Gallery, Import files, Templates, Calendar, Posts and Queue, Social Accounts, Approvals, Inbox, Analytics, Listening, Brand Profile and Brand Kit, Team, Billing and Plan, and Settings. Workspace owners and admins also see System Status; configured super-admin accounts see administrative pages. New and returning users must complete the required brand foundation before workspace tools and creation APIs become available. The dashboard surfaces live publishing counts, a week-by-week post calendar, account connection status, and brand-aware recommendations; it does not invent performance metrics. Gallery is a separate collection: assets can be moved from Media Library to Gallery and moved back without duplication. The top bar includes a Gallery shortcut, active-page label, tool search, and account menu. Settings includes appearance preferences, account details, password changes, and self-service account deletion. Account deletion verifies the current password and explicit confirmation, preserves workspace data, and requires transferring workspace ownership first; reseller owners must contact support. Appearance settings include light/dark/system modes, multiple color palettes, custom colors, and workspace-default or user-specific preferences. Each sidebar route has its own screen or tailored workflow guidance, with unconfigured integrations identified rather than presented as working. The starter library provides 60 named template variants for each of 14 formats, with original compositions, palette variations, format shelves, and search/filter browsing. Instagram Autopilot includes a one-time test action in the Library and an optional recurring mode in the brand profile. It can generate 13 posts per batch (11 static-format creatives and two rendered Reels), schedule three posts each Monday through Wednesday and two each Thursday and Friday using the brand time zone, and send one approval batch to the workspace owner grouped by day. It does not publish until the batch is approved. During the 14-day trial, app-level monthly AI generation quotas do not apply; the trial still expires at its configured end, and AI provider, platform, setup, and security limits still apply. Autopilot also requires an Instagram Professional account, email delivery configuration, and public HTTPS media hosting. Rendered video is still stored on the API's local filesystem, so persistent storage is required for reliable production use. See [PROGRESS.md](./PROGRESS.md) for verified features and remaining work.
 
@@ -18,23 +18,20 @@ The campaign strategist uses the submitted brief, saved brand profile, existing 
 
 Historical content already stored in a workspace is not deleted by this update. Imported media records and visual layout templates are not generated copy; starter templates supply composition metadata only. The existing deterministic Marketing Brain rules and local seasonal calendar provide planning metadata, not generated captions or scripts. Non-Instagram publishing simulations remain clearly labeled as simulations.
 
-## Free test deployment
+## Deployment status and data safety
 
-The [Render Blueprint](./render.yaml) creates a free web service for the Next.js app and a Docker-based free API service with FFmpeg and Piper voice support. The web service receives the API hostname automatically. The API derives its public URL from Render's `RENDER_EXTERNAL_URL`; set `WEB_ORIGIN` to the exact public hostname of the web service when creating the Blueprint.
+The prior Render/shared-database deployment instructions are obsolete for the database-per-workspace architecture. Do not deploy this version or run production migrations until a separate aaPanel rollout and existing-workspace migration plan has been reviewed and approved. No production database or data migration is part of local development.
 
-Before deploying, create a MySQL-compatible hosted database (for example, a free TiDB Cloud Serverless cluster if available to your account) and have its TLS-enabled connection URL ready. Render's free managed database is PostgreSQL and is not compatible with this app's MySQL Prisma schema. In Render, create a Blueprint from the GitHub repository and select `render.yaml`; enter the database URL, the web service's public hostname, and a 64-character hexadecimal `SOCIAL_TOKEN_ENCRYPTION_KEY` when prompted. Keep the generated JWT secrets in Render and do not copy credentials into this repository.
-
-After both services deploy, configure the Meta app with the API's exact callback URL, `https://YOUR_API_HOST/api/social-accounts/instagram/callback`, then add the Instagram app ID, app secret, and that same redirect URL to the API service's environment in Render. For video publishing, enable the social-token encryption key and verify the API readiness check from the app. Add the Cloudflare account ID and Workers AI token for text and image generation, and a Pexels key only if the optional stock-visual workflow is needed.
-
-To run Instagram Autopilot, configure Gmail with `GMAIL_USER` and `GMAIL_APP_PASSWORD`, or use Resend with `RESEND_API_KEY` and `EMAIL_FROM`, in `apps/api/.env`, then restart the API. For Gmail, enable 2-Step Verification on the sender account and create an app password; do not use the normal Gmail password. In Settings → Publishing, set the recipient Gmail address. Complete the brand profile, connect an eligible Instagram Professional account, and keep `PUBLIC_API_URL` reachable over HTTPS. In the Library, open Instagram Autopilot and select **Generate 13 posts now** for a one-time test batch; it uses the saved brand profile and does not ask for a prompt. The approval email groups the posts by scheduled day. To continue generating batches weekly, enable recurring Autopilot in the brand profile. Nothing publishes before email approval. Generated Reels are rendered locally and moved to S3 when object storage is configured; reliable production still needs suitable always-on hosting for background workers.
-
-Imports support files up to 5 GB each. Configure private S3-compatible storage using `S3_BUCKET`, `S3_REGION`, and provider credentials (plus `S3_ENDPOINT` when required) to store all new uploads and generated videos outside MySQL; MySQL retains asset metadata. Uploads above 100 MB require S3 and go directly from the browser to the bucket, while smaller files are sent through the API. Configure bucket CORS to allow `PUT` from the web app origin and the signed `Content-Type`, `x-amz-meta-workspaceid`, and `x-amz-meta-ownerid` headers. For Cloudflare R2, use the account endpoint, region `auto`, and path-style addressing as required by the provider. Keep the bucket private and never commit credentials.
+Development uploads up to 100 MB use the local filesystem (`MEDIA_STORAGE_DIR`, default `apps/api/uploads`); files are never newly written to the tenant database. Larger direct-to-browser uploads require private S3-compatible storage. Production requires S3-compatible storage for media. Configure `S3_BUCKET`, `S3_REGION`, and provider credentials (plus `S3_ENDPOINT` when required). Configure bucket CORS to allow `PUT` from the web app origin and the signed `Content-Type`, `x-amz-meta-workspaceid`, and `x-amz-meta-ownerid` headers. For Cloudflare R2, use the account endpoint, region `auto`, and path-style addressing as required by the provider. Keep the bucket private and never commit credentials.
 
 Existing database-backed uploads and locally rendered videos remain readable. After configuring S3, preview the backfill with `npm run media:backfill:s3` from `apps/api`; run `npm run media:backfill:s3 -- --apply` to copy and verify each object before clearing a database blob or removing a local video. This command is opt-in and should be run with a current database backup and the existing rendered-video directory available. There is no application-wide storage quota; object storage is billed and capacity-limited by the provider. Existing AI generation controls remain in place, including applicable plan allowances and provider credits/costs.
 
 The web app forwards browser `/api/*` requests through a same-origin runtime proxy, including authentication cookies and streamed media. This is important on Render because the web and API `onrender.com` subdomains are separate browser sites; direct cross-site API cookies can be blocked and cause a successful sign-in to bounce back to the sign-in page. Keep `NEXT_PUBLIC_API_BASE_URL` set to the API origin in the web service and `WEB_ORIGIN` set to the exact web origin in the API service. While a signed-in dashboard is open, it checks connected Instagram media every five minutes and marks locally published Instagram targets that no longer appear in the account's media list; it preserves local history and other platform targets. Newly published posts are allowed ten minutes to appear in Instagram's media list before a deletion check applies. Instagram does not provide this integration with a media-deletion webhook, so this check does not run while the app is closed and may be delayed if Instagram is unavailable. This is a test deployment, not a production hosting setup. Free Render services can sleep, have limited CPU and memory, and do not provide durable local disk. Configure S3-compatible storage for durable uploaded and generated media; always-on background processing still requires suitable hosting. Real Instagram publishing also depends on Meta app roles, permissions, account eligibility, and access review; a successful deploy alone does not guarantee posts or analytics access.
 
-If the API deploy reports Prisma `P3009` for `20261102100000_mysql_media_uploads`, stop retrying deploys until the production schema has been checked. The migration adds the `PostTarget.mediaAssetId` column, its index, and its foreign key in separate statements because the database rejected creating the index in the same `ALTER TABLE` as the column. Back up the database, then inspect the state with:
+Historical single-database migration note: do not execute the following SQL or `prisma migrate resolve` against the tenant architecture or production. Production rollout and any existing-workspace data migration are deferred for separate review. Use only the guarded local migration commands in the Windows setup section.
+
+<details>
+<summary>Retired single-database migration reference — do not run</summary>
 
 ```sql
 SELECT TABLE_NAME, COLUMN_NAME
@@ -69,7 +66,9 @@ ALTER TABLE `PostTarget`
   ON DELETE RESTRICT ON UPDATE CASCADE;
 ```
 
-Once all four schema elements match `apps/api/prisma/migrations/20261102100000_mysql_media_uploads/migration.sql`, mark the failed migration applied with `npx prisma migrate resolve --applied 20261102100000_mysql_media_uploads --schema apps/api/prisma/schema.prisma` using the API workspace and the same production `DATABASE_URL`. Then redeploy the API so remaining migrations can run. Never mark the migration applied before verifying every schema element, and never drop tables or blindly rerun the migration.
+This historical procedure is not valid for the tenant architecture. Do not run these SQL statements or resolve the migration.
+
+</details>
 
 ## Design document foundation
 
@@ -77,13 +76,15 @@ The shared `DesignDocument` version 1 type stores a palette and ordered pages wi
 
 ## Windows development setup
 
-Requirements: Node.js 20 or newer, npm, and MySQL 8 or a compatible XAMPP MariaDB service running locally.
+Requirements: Node.js 20 or newer, npm, and MySQL 8 or a compatible XAMPP MariaDB service running locally. Local API database URLs must use loopback hosts.
 
-1. Create a database in MySQL:
+1. Create the local central database in MySQL:
 
    ```sql
-   CREATE DATABASE united_technologies CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+   CREATE DATABASE united_technologies_central CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
    ```
+
+   The tenant provisioning worker creates one tenant database per newly registered workspace. Do not pre-create tenant databases.
 
 2. From PowerShell in the repository root, install packages and configure the API:
 
@@ -93,11 +94,11 @@ Requirements: Node.js 20 or newer, npm, and MySQL 8 or a compatible XAMPP MariaD
    Copy-Item apps\web\.env.example apps\web\.env.local
    ```
 
-3. Edit `apps\api\.env` and set `DATABASE_URL`, `JWT_ACCESS_SECRET`, and `JWT_REFRESH_SECRET`. Use different random secrets of at least 32 characters. Keep `COOKIE_SECURE=false` for local HTTP.
+3. Edit `apps\api\.env` and set explicit local values for `CENTRAL_DATABASE_URL` and `TENANT_DATABASE_ADMIN_URL` (the local MySQL `mysql` system database), `TENANT_DATABASE_TARGET=local`, and a fresh 64-character hexadecimal `TENANT_DB_ENCRYPTION_KEY`. Keep `DATABASE_URL` local as well. Set `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` to different random secrets of at least 32 characters. Keep `COOKIE_SECURE=false` for local HTTP. Never point development configuration at aaPanel or another remote host.
 
    To enable real Magic Hour generation in Video Studio, set `MAGIC_HOUR_API_KEY` in `apps\api\.env` to your Magic Hour key, then restart the API. The key is read only by the backend and must never be added to the web app environment or committed. Magic Hour calls can use account credits. Product image, text-to-video, Talking Photo, and Lip Sync jobs are asynchronous and their finished files are copied into the app's Gallery.
 
-4. To test real Instagram publishing, deploy the API at a publicly reachable HTTPS address and configure a Meta Business app with Instagram Login. Add this exact redirect URI in Meta's Instagram business login settings:
+4. To test Meta OAuth while developing locally, expose the local API through a public HTTPS tunnel and configure a Meta Business app with Instagram Login. This does not connect the app to a production database. Add this exact redirect URI in Meta's Instagram business login settings:
 
    ```text
    https://YOUR_API_HOST/api/social-accounts/instagram/callback
@@ -116,7 +117,7 @@ Requirements: Node.js 20 or newer, npm, and MySQL 8 or a compatible XAMPP MariaD
 
    Add Instagram Login to the Meta app and request `instagram_business_basic` and `instagram_business_content_publish`. Use an Instagram Professional (Business or Creator) account and grant your Meta app user/tester access while the app is in Development mode. Use Meta's App Review and Advanced Access for accounts outside the app's roles. Never commit or share the app secret or encryption key.
 
-5. To connect Facebook Pages, configure the same Meta app with Facebook Login and register this exact callback URL:
+5. To connect Facebook Pages during local testing, configure the same Meta app with Facebook Login and register this exact callback URL:
 
    ```text
    https://YOUR_API_HOST/api/social-accounts/facebook/callback
@@ -128,15 +129,32 @@ Requirements: Node.js 20 or newer, npm, and MySQL 8 or a compatible XAMPP MariaD
 
    For local API development, `PUBLIC_API_URL` must be an active public HTTPS tunnel that forwards to the local API. Temporary tunnel URLs expire; update this setting and restart the API whenever the tunnel URL changes. Instagram cannot fetch media from `localhost`.
 
-5. Apply the schema, generate Prisma Client, and seed the administrator and starter templates. For a database that already contains applied migrations, do not reset it to resolve migration history or checksum errors; inspect the schema first and apply only reviewed additive migrations. The two current marketing migrations add a Content Sets table and optional profile voice-rule fields.
+6. Generate the central and tenant Prisma clients, apply only the guarded local central migrations, and seed the local administrator. Tenant schemas and starter templates are applied automatically by the provisioning worker for each workspace.
 
    ```powershell
-   npm run prisma:generate --workspace=@united-technologies/api
-   npm run prisma:migrate --workspace=@united-technologies/api
+   npm run prisma:generate:tenants --workspace=@united-technologies/api
+   npm run prisma:migrate:central --workspace=@united-technologies/api
    npm run prisma:seed --workspace=@united-technologies/api
    ```
 
-6. Install FFmpeg and configure offline Piper narration for Video Studio:
+   The central migration script refuses production and non-loopback databases. Direct tenant migrations are disabled; the provisioning worker migrates each new tenant database.
+
+   To preserve accounts and workspace data from an existing local single-database setup, stop the API and keep `DATABASE_URL` pointed at that local source database. First create a non-empty SQL backup, then run a read-only dry run:
+
+   ```powershell
+   $env:LOCAL_MIGRATION_BACKUP = "C:\path\to\local-database-backup.sql"
+   npm run prisma:migrate:existing-local-data --workspace=@united-technologies/api
+   ```
+
+   Review the source record counts. Only after confirming the backup and counts, apply the migration:
+
+   ```powershell
+   npm run prisma:migrate:existing-local-data --workspace=@united-technologies/api -- --apply
+   ```
+
+   This guarded command requires the API to be stopped, verifies that source and central databases are distinct local MySQL databases, provisions one tenant database per existing workspace, and moves database-backed media into local file storage. It never writes to the source database. Do not use it for production; production data migration requires a separately approved rollout plan.
+
+7. Install FFmpeg and configure offline Piper narration for Video Studio:
 
    ```powershell
    winget install Gyan.FFmpeg
@@ -152,7 +170,7 @@ Requirements: Node.js 20 or newer, npm, and MySQL 8 or a compatible XAMPP MariaD
 
    Add a Pexels API key to enable stock photos and clips in the existing guided video flow; the Idea to MP4 workflow always uses locally drawn scenes and never inserts stock footage. Remotion renders H.264 MP4 files through the system FFmpeg binaries. Each render bundles to its own local per-job directory, which the renderer uses directly rather than the web application's origin; the first render may automatically download Remotion's Chrome Headless Shell. The music manifest is `apps\api\assets\music\manifest.json`; add only royalty-free tracks you are licensed to use and record the title, mood, duration, and license note for every file. The included background tracks are original synthesized compositions, each with a distinct arrangement.
 
-7. In two PowerShell windows at the repository root, start the services:
+8. In two PowerShell windows at the repository root, start the services:
 
    ```powershell
    npm run dev --workspace=@united-technologies/api
@@ -185,7 +203,13 @@ Requirements: Node.js 20 or newer, npm, and MySQL 8 or a compatible XAMPP MariaD
 | API | `INSTAGRAM_GRAPH_API_VERSION` | Instagram Graph API version (default `v26.0`) |
 | API | `PRODUCT_NAME` | API log and seeded-admin product label |
 | API | `SUPER_ADMIN_EMAIL` | Email allowed to see the super-admin navigation |
-| API | `DATABASE_URL` | MySQL connection string |
+| API | `DATABASE_URL` | Local-only Prisma compatibility URL; runtime database clients use explicit central and tenant settings |
+| API | `CENTRAL_DATABASE_URL` | Central local MySQL database in development; must use the configured aaPanel MySQL host in production |
+| API | `TENANT_DATABASE_ADMIN_URL` | Local MySQL provisioner URL in development; aaPanel MySQL administrative URL in production |
+| API | `TENANT_DATABASE_TARGET` | Must be `local` outside production and `aapanel` in production |
+| API | `TENANT_DB_ENCRYPTION_KEY` | 32-byte hexadecimal key for encrypting tenant connection details and provisioning bootstrap data |
+| API | `TENANT_DB_MAX_CLIENTS` / `TENANT_DB_CONNECTION_LIMIT` | Bounds the tenant Prisma client cache and per-tenant pool |
+| API | `MEDIA_STORAGE_DIR` | Local filesystem root for development uploads; production uses required object storage |
 | API | `JWT_ACCESS_SECRET` | Access-cookie JWT signing secret, at least 32 characters |
 | API | `JWT_REFRESH_SECRET` | Refresh-token signing secret, at least 32 characters |
 | API | `COOKIE_SECURE` | Set `true` behind HTTPS; use `false` for local HTTP |

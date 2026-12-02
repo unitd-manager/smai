@@ -171,6 +171,7 @@ export async function apiRequest<T>(
     const body = (await response.json().catch(() => null)) as
       | {
           error?: string;
+          errorId?: string;
           message?: string;
           issues?: Array<{ path?: string; message?: string }>;
         }
@@ -186,8 +187,11 @@ export async function apiRequest<T>(
           ? "The service is temporarily unavailable. Please try again shortly."
           : `Request failed (${response.status}).`
       );
+    const messageWithReference = body?.error === "An unexpected error occurred." && body.errorId
+      ? `${fallbackMessage} Reference: ${body.errorId}.`
+      : fallbackMessage;
     const message = [
-      fallbackMessage,
+      messageWithReference,
       validationDetails,
     ].filter(Boolean).join(" ");
     throw new ApiError(message, response.status);

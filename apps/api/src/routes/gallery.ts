@@ -32,7 +32,7 @@ router.patch("/:kind/:id", requireWritableWorkspace, async (req, res, next) => {
               where: {
                 id,
                 workspaceId,
-                OR: [{ storageKey: "database-upload" }, { storageKey: { startsWith: "s3://" } }],
+                OR: [{ storageKey: "database-upload" }, { storageKey: { startsWith: "s3://" } }, { storageKey: { startsWith: "local://" } }],
               },
               data: { inGallery },
             });

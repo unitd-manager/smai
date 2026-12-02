@@ -99,11 +99,27 @@ export type StrategyGenerationInput = {
   };
   cadencePerWeek: number;
   recentContent: Array<{ title: string | null; format: string | null; createdAt: string }>;
+  previousStrategyPosts: Array<{
+    version: number;
+    topic: string;
+    format: string;
+    pillar: string;
+    creativeBrief: string;
+  }>;
   performance: {
     available: boolean;
     snapshots: Array<{ capturedAt: string; metrics: Record<string, unknown> }>;
   };
-  competitorEvidence: Array<{ name: string; observedAt: string; summary: string; opportunities: string[] }>;
+  competitorEvidence: Array<{
+    name: string;
+    observedAt: string;
+    summary: string;
+    opportunities: string[];
+    observedFormats: string[];
+    contentPatterns: string[];
+    contentGaps: string[];
+    lessons: string[];
+  }>;
   seasonalMoments: Array<{ name: string; date: string; region: string[]; source: string }>;
 };
 
@@ -135,7 +151,10 @@ Rules:
 - Return exactly ${input.cadencePerWeek} weeklyPlan entries, one per recommended post that week. Use only these platforms: ${input.brand.preferredPlatforms.join(", ")}. Choose weekdays that provide a sustainable cadence.
 - Return exactly four monthlyPlan entries, weeks 1 through 4. Use themes and topics consistent with the pillars and weekly cadence.
 - Every weekly plan pillar must exactly match a returned pillar name. Use practical formats from the supported formats list and describe specific creative direction.
-- Use only supplied competitor observations. They are hypotheses, not verified audience demand. Never copy a competitor.
+- Make the weekly plan varied: use at least ${Math.min(input.cadencePerWeek, 3)} distinct formats, at least two pillars when cadence permits, and a distinct topic and creative treatment for every slot. Do not repeat the last strategy version's format sequence or topics.
+- Balance static, sequential, and motion/story treatments where they fit the selected platforms and brand. Do not force an unsuitable format just to meet variety.
+- Use recentContent and previousStrategyPosts to avoid repeating recent topics, formats, and creative approaches. Bring forward a proven brand pillar only with a fresh angle.
+- Use competitor observations as evidence about observed formats, patterns, gaps, and opportunities. Turn them into original experiments for this brand; never copy competitor wording, creative, or claims, and do not infer that a format caused its engagement.
 - Seasonal opportunities must be selected only from the supplied seasonalMoments, with the exact supplied name/date. Return [] when none are relevant.
 - Do not invent facts, demographics, market size, search trends, performance metrics, results, customer stories, prices, offers, or guarantees. Treat unsupported conclusions as assumptions and state data gaps. If performance.available is false, say performance history is unavailable and recommend baseline measurement; do not claim optimization or improvement.
 - Never recommend a medical outcome or regulated claim without supplied evidence. Include relevant restricted categories and honor banned words and brand voice rules.
@@ -144,7 +163,11 @@ Rules:
 ${correction ? `\nThe previous response failed validation: ${correction}\nReturn a corrected complete JSON object only.` : ""}`;
 }
 
-export function validateContentStrategy(value: unknown, input: StrategyGenerationInput) {
+export function validateContentStrategy(
+  value: unknown,
+  input: StrategyGenerationInput,
+  options: { enforceFreshness?: boolean } = {},
+) {
   const strategy = strategySchema.parse(value);
   const pillarTotal = strategy.pillars.reduce((sum, pillar) => sum + pillar.sharePercent, 0);
   if (pillarTotal !== 100) throw new Error("Content pillar shares must add up to exactly 100 percent.");
@@ -157,6 +180,33 @@ export function validateContentStrategy(value: unknown, input: StrategyGeneratio
   }
   if (strategy.weeklyPlan.length !== input.cadencePerWeek) {
     throw new Error(`The weekly plan must contain exactly ${input.cadencePerWeek} entries.`);
+  }
+  const distinctFormats = new Set(strategy.weeklyPlan.map((item) => item.format));
+  if (distinctFormats.size < Math.min(input.cadencePerWeek, 3)) {
+    throw new Error(`The weekly plan must use at least ${Math.min(input.cadencePerWeek, 3)} distinct formats.`);
+  }
+  const normalize = (value: string) => value.trim().toLowerCase().replace(/\s+/g, " ");
+  const topics = strategy.weeklyPlan.map((item) => normalize(item.topic));
+  if (new Set(topics).size !== topics.length) {
+    throw new Error("Every weekly plan item must have a distinct topic.");
+  }
+  const recommendedFormats = strategy.recommendedFormats.map((item) => item.format);
+  if (new Set(recommendedFormats).size !== recommendedFormats.length) {
+    throw new Error("Recommended formats must be distinct.");
+  }
+  if (input.cadencePerWeek > 1 && new Set(strategy.weeklyPlan.map((item) => item.pillar)).size < 2) {
+    throw new Error("The weekly plan must rotate between at least two content pillars.");
+  }
+  if (options.enforceFreshness !== false) {
+    const previousVersion = input.previousStrategyPosts[0]?.version;
+    const previousPosts = input.previousStrategyPosts.filter((item) => item.version === previousVersion);
+    const previousTopics = new Set(previousPosts.map((item) => normalize(item.topic)));
+    if (strategy.weeklyPlan.some((item) => previousTopics.has(normalize(item.topic)))) {
+      throw new Error("Weekly plan topics must not repeat the latest strategy version.");
+    }
+    if (previousPosts.length >= input.cadencePerWeek && strategy.weeklyPlan.every((item, index) => item.format === previousPosts[index]?.format)) {
+      throw new Error("The new weekly plan must change its format sequence from the latest strategy version.");
+    }
   }
   const platforms = new Set(input.brand.preferredPlatforms.map((platform) => platform.toLowerCase()));
   if (strategy.weeklyPlan.some((item) => !platforms.has(item.platform.toLowerCase()))) {
