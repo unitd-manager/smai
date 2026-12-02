@@ -7,6 +7,7 @@ import { runStartupPreflight } from "./routes/system.js";
 import { sendDueApprovalEmails } from "./services/approval-email.js";
 import { runInstagramAutopilot } from "./services/instagram-autopilot.js";
 import { enqueueDueCompetitorRefreshes, runCompetitorResearchJobs } from "./services/competitor-research-worker.js";
+import { enqueueDueContentStrategyReviews, runContentStrategyJobs } from "./services/content-strategy-worker.js";
 
 app.listen(env.API_PORT, () => {
   console.info(`${env.PRODUCT_NAME} API listening on http://localhost:${env.API_PORT}`);
@@ -80,6 +81,24 @@ const competitorRefreshScheduler = setInterval(() => {
   });
 }, 60 * 60 * 1000);
 competitorRefreshScheduler.unref();
+const contentStrategyWorker = setInterval(() => {
+  void runContentStrategyJobs().catch((error: unknown) => {
+    console.error("Brand content strategy worker failed.", error);
+  });
+}, 10_000);
+contentStrategyWorker.unref();
+const contentStrategyReviewScheduler = setInterval(() => {
+  void enqueueDueContentStrategyReviews().catch((error: unknown) => {
+    console.error("Evidence-based content strategy review scheduling failed.", error);
+  });
+}, 60 * 60 * 1000);
+contentStrategyReviewScheduler.unref();
+void enqueueDueContentStrategyReviews().catch((error: unknown) => {
+  console.error("Content strategy review startup scheduling failed.", error);
+});
+void runContentStrategyJobs().catch((error: unknown) => {
+  console.error("Brand content strategy startup recovery failed.", error);
+});
 void enqueueDueCompetitorRefreshes().catch((error: unknown) => {
   console.error("Competitor refresh startup scheduling failed.", error);
 });

@@ -87,6 +87,7 @@ type GenerationResponse = {
   usage: { used: number; limit: number | null };
   items: CreatedItem[];
   designWarnings?: string[];
+  aiArtworkGenerated: boolean;
 };
 
 type TemplateChoice = { id: string; name: string; format: string };
@@ -241,12 +242,19 @@ export function CreateClient() {
   useEffect(() => {
     const timer = window.setTimeout(() => {
       try {
-        const competitorIdea = new URLSearchParams(window.location.search).get("idea");
+        const searchParams = new URLSearchParams(window.location.search);
+        const competitorIdea = searchParams.get("idea");
         if (competitorIdea) setIdea(competitorIdea);
-        const requestedDate = new URLSearchParams(window.location.search).get("date");
+        const requestedDate = searchParams.get("date");
         if (requestedDate && /^\d{4}-\d{2}-\d{2}$/.test(requestedDate)) {
           setCalendarDate(`${requestedDate}T09:00`);
         }
+        const requestedFormat = searchParams.get("format");
+        if (requestedFormat && (requestedFormat === "video" || formats.some(([format]) => format === requestedFormat))) {
+          setSelectedFormats([requestedFormat]);
+        }
+        const requestedPlatform = searchParams.get("platform");
+        if (requestedPlatform && platforms.includes(requestedPlatform)) setSelectedPlatforms([requestedPlatform]);
         const importedContentId = new URLSearchParams(window.location.search).get("importedContentId");
         if (importedContentId) {
           void apiRequest<SavedContentResponse>(`/api/content/${encodeURIComponent(importedContentId)}`)
@@ -367,8 +375,9 @@ export function CreateClient() {
       }
       setAiConfigured(response.configured);
       setUsage(response.usage);
-      const warningNote = response.designWarnings?.length ? ` Layout note: ${response.designWarnings[0]}` : "";
-      setNotice(`${response.items.length} draft${response.items.length === 1 ? " is" : "s are"} ready for your review, generated with ${response.provider} and rendered with the built-in vector templates. Nothing is scheduled or published until you choose an action.${warningNote}`);
+      const warningNote = response.designWarnings?.length ? ` Design note: ${response.designWarnings[0]}` : "";
+      const designNote = response.aiArtworkGenerated ? "prompt-matched AI artwork and editable layouts" : "editable layouts";
+      setNotice(`${response.items.length} draft${response.items.length === 1 ? " is" : "s are"} ready for your review, generated with ${response.provider} and saved with ${designNote}. Nothing is scheduled or published until you choose an action.${warningNote}`);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not create content.");
     } finally {
@@ -605,7 +614,7 @@ export function CreateClient() {
             <label htmlFor="create-content-idea"><span className="create-step-number">01</span><span><strong>Your brief</strong><small>Describe the idea, audience, and key message</small></span></label>
             <button type="button" className="text-button surprise-button" onClick={surpriseMe}><Sparkles size={16} aria-hidden="true" /> <span>Surprise me</span></button>
           </div>
-          <textarea id="create-content-idea" value={idea} onChange={(event) => setIdea(event.target.value)} placeholder="Share your topic, audience, key points, or existing copy. The chosen format and template shape the result." rows={4} />
+          <textarea id="create-content-idea" value={idea} onChange={(event) => setIdea(event.target.value)} placeholder={creationMode === "ai" ? "Describe the scene, subject, visual style, audience, and message. AI uses your brief for the artwork and post copy." : "Share your topic, audience, key points, or existing copy. The selected template shapes the result."} rows={4} />
         </div>
         <div className="create-configuration-grid">
         <section className="create-config-card" aria-labelledby="create-design-options-title">
@@ -616,7 +625,7 @@ export function CreateClient() {
             <label className="create-check"><input type="radio" name="creation-mode" checked={creationMode === "ai"} onChange={() => { setCreationMode("ai"); setTemplateId(""); setTemplateName(""); setTemplateCopy(null); }} />Create with AI</label>
             <label className="create-check"><input type="radio" name="creation-mode" checked={creationMode === "template"} onChange={() => setCreationMode("template")} />Use a template</label>
           </div>
-          <small>{creationMode === "ai" ? "AI writes the content and creates flexible editable layouts." : "Choose a distinct layout; AI writes original copy to fit it."}</small>
+          <small>{creationMode === "ai" ? "AI writes post copy and generates artwork from your brief, then creates an editable layout." : "Choose a distinct layout; AI writes original copy to fit it."}</small>
         </fieldset>
         <fieldset className="create-fieldset">
           <legend>Content format</legend>

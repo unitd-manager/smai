@@ -76,6 +76,49 @@ async function compactPreviewUrl(designId: string, previewUrl: string | null, ma
   }
 }
 
+async function previewFromSavedDesign(designId: string, workspaceId: string, title: string, format: string): Promise<string | null> {
+  const saved = await prisma.design.findFirst({
+    where: { id: designId, workspaceId },
+    select: {
+      designJson: true,
+      previewUrl: true,
+      brand: { select: { kit: { select: { colors: true } } } },
+    },
+  });
+  if (!saved) return null;
+  const storedPreview = await compactPreviewUrl(designId, saved.previewUrl, 16_000_000);
+  if (storedPreview) return storedPreview;
+
+  const colors = Array.isArray(saved.brand.kit?.colors)
+    ? saved.brand.kit.colors.filter((color): color is string => typeof color === "string")
+    : [];
+  const document = getLegacyDesignDocument(saved.designJson, title, colors, format);
+  if (!document) return null;
+  const renderedPreview = await compactPreviewUrl(designId, renderDesignPageSvg(document), 16_000_000);
+  if (renderedPreview) return renderedPreview;
+
+  const artworkLayer = document.pages.flatMap((page) => page.layers).find((layer) => layer.type === "image");
+  return artworkLayer?.type === "image"
+    ? compactPreviewUrl(designId, artworkLayer.src, 16_000_000)
+    : null;
+}
+
+async function thumbnailFromArtwork(designId: string, image: Buffer): Promise<string | null> {
+  try {
+    const thumbnail = await sharp(image, { limitInputPixels: 25_000_000 })
+      .resize({ width: 480, height: 480, fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 76 })
+      .toBuffer();
+    return `data:image/webp;base64,${thumbnail.toString("base64")}`;
+  } catch (error) {
+    console.warn("Could not create an AI design preview thumbnail", {
+      designId,
+      detail: error instanceof Error ? error.message : "Unknown image error",
+    });
+    return null;
+  }
+}
+
 router.use(requireAuth, requireWorkspace, requireCompleteBrandProfile);
 
 router.get("/image-generation-status", (_req, res) => {
@@ -232,7 +275,8 @@ router.post(
         model: generated.model,
       });
       const previewUrl = renderDesignPageSvg(document, 0);
-      const storedPreviewUrl = await compactPreviewUrl(designId, previewUrl, 5_000_000);
+      const storedPreviewUrl = await compactPreviewUrl(designId, previewUrl, 16_000_000)
+        ?? await thumbnailFromArtwork(designId, imageData);
       const generatedContentJson: Prisma.InputJsonObject = {
         format: input.format,
         title,
@@ -305,7 +349,7 @@ router.post(
         return;
       }
       res.status(201).json({
-        design: { ...saved.design, contentId: saved.contentId, format: input.format, previewUrl, document },
+        design: { ...saved.design, contentId: saved.contentId, format: input.format, previewUrl: storedPreviewUrl ?? previewUrl, document },
         usage: { used: usage + 1, limit },
       });
     } catch (error) {
@@ -360,7 +404,8 @@ router.get("/", async (req, res, next) => {
           brandId: design.brandId,
           templateId: design.templateId,
           title: design.title,
-          previewUrl: await compactPreviewUrl(design.id, design.previewUrl),
+          previewUrl: await compactPreviewUrl(design.id, design.previewUrl)
+            ?? await previewFromSavedDesign(design.id, req.workspace!.id, design.title, design.format ?? "post"),
           status: design.status,
           createdAt: design.createdAt,
           brand: { name: design.brandName, timezone: design.timezone },

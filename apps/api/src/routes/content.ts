@@ -1,4 +1,5 @@
 import { Router } from "express";
+import sharp from "sharp";
 import { createDesignDocument, renderDesignPageSvg, type DesignDocument } from "@united-technologies/shared/design-document";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -18,6 +19,7 @@ import { recordDesignVersion, recordGeneratedContentVersion } from "../services/
 import { getAiGenerationLimit } from "../services/plan-limits.js";
 import { fromObjectStorageKey, getStoredObject } from "../services/object-storage.js";
 import { createAiComposedDesign } from "../services/design-composition.js";
+import { generateCloudflareArtworkImage, generateGroqSvgDesign, imageDesignFormats, selectArtworkProvider } from "../services/design-image-generator.js";
 
 const router = Router();
 const templateMatchesFormat = (templateFormat: string | undefined, format: string) =>
@@ -366,7 +368,13 @@ router.post("/generate", requireWritableWorkspace, async (req, res, next) => {
 
     const designWarnings: string[] = [];
     const dynamicDocuments = new Map<string, ReturnType<typeof createDesignDocument>>();
-    const stockVisualQueries = new Map<string, string>();
+    const visualImagesByFormat = new Map<string, string[]>();
+    const aiArtworkFormats = new Set<string>();
+    const artworkProvider = selectArtworkProvider({
+      photorealistic: false,
+      groqConfigured: Boolean(env.GROQ_API_KEY),
+      cloudflareConfigured: cloudflareAiConfigured,
+    });
     await Promise.all(generated.map(async (asset) => {
       const queryParts = [
         brand.name,
@@ -375,7 +383,6 @@ router.post("/generate", requireWritableWorkspace, async (req, res, next) => {
         asset.title,
       ].filter((value): value is string => typeof value === "string" && value.trim().length > 0);
       const query = [...new Set(queryParts.join(" ").split(/\s+/))].slice(0, 12).join(" ");
-      stockVisualQueries.set(asset.format, query);
       const template = requestedTemplate ?? preferredTemplates.get(asset.format);
       if (templateMatchesFormat(template?.format, asset.format)) return;
       const baseDocument = createDesignDocument({
@@ -394,15 +401,80 @@ router.post("/generate", requireWritableWorkspace, async (req, res, next) => {
           ...(asset.posterText ? { posterText: asset.posterText } : {}),
         },
       });
-      try {
-        const composedDocument = await createAiComposedDesign(baseDocument, {
-          format: asset.format,
-          title: asset.title,
-          colors: brandColors,
-          fonts: brandFonts,
-        });
-        const stockImages = await fetchPexelsImageDataUrls(query, asset.format === "carousel" ? (asset.slides?.length ?? 6) : 3, env.PEXELS_API_KEY);
-        const visualDocument = addEditorialVisual(composedDocument, stockImages);
+      const compositionPromise = createAiComposedDesign(baseDocument, {
+        format: asset.format,
+        title: asset.title,
+        colors: brandColors,
+        fonts: brandFonts,
+      }).catch((error: unknown) => {
+        designWarnings.push(`${asset.title}: AI layout planning fell back to the built-in composition (${error instanceof Error ? error.message : "layout planning failed"}).`.slice(0, 360));
+        return null;
+      });
+      const imageFormat = imageDesignFormats.find((format) => format === asset.format);
+      let visualImages: string[] = [];
+      let artworkGenerationFailed = false;
+      if (artworkProvider && imageFormat) {
+        try {
+          const prompt = [
+            input.idea.trim() ? `User brief: ${input.idea.trim()}` : `Content idea: ${asset.idea}`,
+            `Post title: ${asset.title}`,
+            `Post copy context: ${asset.caption}`,
+          ].join("\n\n").slice(0, 2200);
+          const image = artworkProvider === "groq"
+            ? (await generateGroqSvgDesign({
+                apiKey: env.GROQ_API_KEY!,
+                model: env.GROQ_MODEL,
+                prompt,
+                format: imageFormat,
+                brandName: brand.name,
+                brandContext: [brand.profile?.description, brand.profile?.industry, brand.profile?.products, brand.profile?.audience].filter((value): value is string => Boolean(value)),
+                colors: brandColors,
+              })).image
+            : await generateCloudflareArtworkImage({
+                accountId: env.CLOUDFLARE_ACCOUNT_ID!,
+                apiToken: env.CLOUDFLARE_API_TOKEN!,
+                model: env.CLOUDFLARE_IMAGE_MODEL,
+                prompt,
+                format: imageFormat,
+                brandName: brand.name,
+                brandContext: [brand.profile?.description, brand.profile?.industry, brand.profile?.products, brand.profile?.audience].filter((value): value is string => Boolean(value)),
+                colors: brandColors,
+              });
+          const optimizedImage = await sharp(image, { limitInputPixels: 25_000_000 })
+            .rotate()
+            .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
+            .webp({ quality: 84, effort: 4 })
+            .toBuffer();
+          visualImages = [`data:image/webp;base64,${optimizedImage.toString("base64")}`];
+          aiArtworkFormats.add(asset.format);
+        } catch (error) {
+          artworkGenerationFailed = true;
+          const detail = error instanceof Error ? error.message
+            .replace(env.CLOUDFLARE_API_TOKEN ?? "\u0000", "[redacted]")
+            .replace(env.GROQ_API_KEY ?? "\u0000", "[redacted]")
+            .replace(/[\r\n\t]+/g, " ")
+            .slice(0, 240) : "Unknown artwork provider error";
+          console.warn("Prompt-led artwork generation failed; trying stock imagery.", {
+            format: asset.format,
+            provider: artworkProvider,
+            detail,
+          });
+        }
+      }
+      if (!visualImages.length) {
+        visualImages = await fetchPexelsImageDataUrls(query, asset.format === "carousel" ? (asset.slides?.length ?? 6) : 3, env.PEXELS_API_KEY);
+      }
+      if (artworkGenerationFailed && visualImages.length) {
+        designWarnings.push(`${asset.title}: prompt-matched artwork was unavailable, so stock imagery was used instead.`);
+      } else if ((!artworkProvider || !imageFormat) && visualImages.length) {
+        designWarnings.push(`${asset.title}: prompt-matched artwork is unavailable for this setup or format, so stock imagery was used instead.`);
+      } else if (!visualImages.length) {
+        designWarnings.push(`${asset.title}: no artwork image could be generated or found; the design contains editable copy only.`);
+      }
+      visualImagesByFormat.set(asset.format, visualImages);
+      const composedDocument = await compositionPromise;
+      if (composedDocument) {
+        const visualDocument = addEditorialVisual(composedDocument, visualImages);
         dynamicDocuments.set(asset.format, {
           ...visualDocument,
           pages: visualDocument.pages.map((page, index) => {
@@ -412,8 +484,6 @@ router.post("/generate", requireWritableWorkspace, async (req, res, next) => {
               : page;
           }),
         });
-      } catch (error) {
-        designWarnings.push(`${asset.title}: AI layout planning fell back to the built-in composition (${error instanceof Error ? error.message : "layout planning failed"}).`.slice(0, 360));
       }
     }));
 
@@ -494,14 +564,8 @@ router.post("/generate", requireWritableWorkspace, async (req, res, next) => {
             const dynamicDocument = variant === 0 && dynamicDocuments.has(asset.format)
               ? { ...dynamicDocuments.get(asset.format)!, id: `${content.id}-${variant}` }
               : null;
-            const stockImages = dynamicDocument
-              ? []
-              : await fetchPexelsImageDataUrls(
-                  stockVisualQueries.get(asset.format) ?? `${brand.name} ${brand.profile?.industry ?? ""} ${asset.title}`,
-                  asset.format === "carousel" ? (asset.slides?.length ?? 6) : 3,
-                  env.PEXELS_API_KEY,
-                );
-            const document = dynamicDocument ?? addEditorialVisual(fallbackDocument, stockImages);
+            const visualImages = visualImagesByFormat.get(asset.format) ?? [];
+            const document = dynamicDocument ?? addEditorialVisual(fallbackDocument, visualImages);
             const previewUrl = renderDesignPageSvg(document);
             return tx.design.create({
               data: {
@@ -559,7 +623,8 @@ router.post("/generate", requireWritableWorkspace, async (req, res, next) => {
       groqConfigured: Boolean(env.GROQ_API_KEY),
       openaiConfigured: Boolean(env.OPENAI_API_KEY),
       configured: Boolean(cloudflareAiConfigured || env.GROQ_API_KEY || env.OPENAI_API_KEY),
-      renderer: "built-in-svg",
+      renderer: aiArtworkFormats.size ? "prompt-led-ai-artwork" : "built-in-svg",
+      aiArtworkGenerated: aiArtworkFormats.size > 0,
       ...(designWarnings.length ? { designWarnings } : {}),
       generatedCount: generated.length,
       usage: { used: saved.used, limit: generationLimit },

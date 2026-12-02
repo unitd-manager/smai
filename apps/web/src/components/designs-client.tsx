@@ -112,10 +112,12 @@ export function DesignsClient() {
   const [sortOrder, setSortOrder] = useState("newest");
   const [favorites, setFavorites] = useState<string[]>([]);
   const [selectedVariants, setSelectedVariants] = useState<Record<string, string>>({});
+  const [previewDocumentId, setPreviewDocumentId] = useState("");
   const [brands, setBrands] = useState<BrandOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState("");
   const [error, setError] = useState("");
+  const [contentLoadError, setContentLoadError] = useState("");
   const [notice, setNotice] = useState("");
   const [historyDesignId, setHistoryDesignId] = useState("");
   const [designVersions, setDesignVersions] = useState<DesignVersion[]>([]);
@@ -151,19 +153,12 @@ export function DesignsClient() {
       const params = new URLSearchParams({ summary: "true" });
       if (selectedBrand !== "active") params.set("brandId", selectedBrand);
       const filter = `?${params}`;
-      const [designResult, contentResult] = await Promise.allSettled([
-        apiRequest<{ designs: Design[] }>(`/api/designs${filter}`),
-        apiRequest<{ items: GeneratedContent[] }>(`/api/content${filter}`),
-      ]);
-      if (designResult.status === "fulfilled") setDesigns(designResult.value.designs);
-      if (contentResult.status === "fulfilled") setContentById(Object.fromEntries(contentResult.value.items.map((item) => [item.id, item])));
-      if (designResult.status === "rejected" && contentResult.status === "rejected") {
-        const designError = designResult.reason;
-        throw designError instanceof Error ? designError : new Error("Could not load designs.");
-      }
-      if (designResult.status === "rejected") {
-        throw designResult.reason instanceof Error ? designResult.reason : new Error("Could not load designs.");
-      }
+      setContentLoadError("");
+      void apiRequest<{ items: GeneratedContent[] }>(`/api/content${filter}`)
+        .then((response) => setContentById(Object.fromEntries(response.items.map((item) => [item.id, item]))))
+        .catch((requestError: unknown) => setContentLoadError(requestError instanceof Error ? requestError.message : "Could not load related post details."));
+      const response = await apiRequest<{ designs: Design[] }>(`/api/designs${filter}`);
+      setDesigns(response.designs);
       setError("");
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not load designs.");
@@ -244,10 +239,11 @@ export function DesignsClient() {
     }
   }
 
-  async function loadDesignDocument(design: Design) {
+  async function loadDesignDocument(design: Design, openAfterLoad = false) {
     setBusyId(design.id);
     setError("");
     setNotice("");
+    if (openAfterLoad) setPreviewDocumentId(design.id);
     try {
       const response = await apiRequest<{ design: Design }>(`/api/designs/${encodeURIComponent(design.id)}`);
       setDesigns((current) => current.map((item) => item.id === design.id
@@ -255,6 +251,7 @@ export function DesignsClient() {
         : { ...item, designJson: { ...item.designJson, document: undefined } }));
       setNotice("Design preview loaded. Open it again to edit the artwork text.");
     } catch (requestError) {
+      if (openAfterLoad) setPreviewDocumentId("");
       setError(requestError instanceof Error ? requestError.message : "Could not load this design preview.");
     } finally {
       setBusyId("");
@@ -430,6 +427,7 @@ export function DesignsClient() {
       </div>
       <div className="design-library-summary"><span><strong>{visibleSets.length}</strong> design sets <span className="design-summary-divider">/</span> {designs.length} saved designs</span>{(query || format !== "all" || status !== "all" || platform !== "all" || favoritesOnly) && <button type="button" onClick={() => { setQuery(""); setFormat("all"); setStatus("all"); setPlatform("all"); setFavoritesOnly(false); }}>Clear filters</button>}</div>
       {error && <p className="form-error" role="alert">{error}</p>}
+      {contentLoadError && <p className="form-error" role="alert">Related post details could not be loaded: {contentLoadError}</p>}
       {notice && <p className="form-success" role="status">{notice}</p>}
       {loading ? <p role="status">Loading designs…</p> : designs.length === 0 ? (
         <article className="section-empty-state"><h2>No designs saved yet</h2><p>Create a post or campaign asset to save its design variations here.</p><Link className="button button-gold" href="/dashboard/create">Create content</Link></article>
@@ -498,6 +496,8 @@ export function DesignsClient() {
                       document={selectedDesign.designJson.document}
                       title={set.title}
                       compact
+                      open={previewDocumentId === selectedDesign.id}
+                      onOpenChange={(open) => setPreviewDocumentId(open ? selectedDesign.id : "")}
                       subtitle={`${selectedDesign.brand.name} · ${selectedDesign.status.toLowerCase()}${selectedDesign.templateId ? " · Template applied" : ""}`}
                       modalDetails={<>
                         <p className="design-post-date">{new Date(selectedDesign.createdAt).toLocaleDateString()} · {set.designs.length} style option{set.designs.length === 1 ? "" : "s"}</p>
@@ -516,7 +516,7 @@ export function DesignsClient() {
                         {content?.contentJson.caption && <p className="design-post-caption">{content.contentJson.caption}</p>}
                         {content?.contentJson.hashtags && content.contentJson.hashtags.length > 0 && <p className="design-post-hashtags">{content.contentJson.hashtags.map((tag) => tag.startsWith("#") ? tag : `#${tag}`).join(" ")}</p>}
                         {scheduleForm}
-                        {content?.request && <div className="design-source-brief"><strong>Original creation brief</strong><p>{content.request}</p></div>}
+                        {content?.request && <details className="design-source-brief"><summary>Original creation brief</summary><p>{content.request}</p></details>}
                         {editingDesignId === selectedDesign.id ? <div className="content-editor">
                           <label>Design title<input value={editedTitle} onChange={(event) => setEditedTitle(event.target.value)} /></label>
                           <div className="content-editor-actions"><button type="button" disabled={busy} onClick={() => void saveDesignTitle(selectedDesign)}>Save version</button><button type="button" onClick={() => setEditingDesignId("")}>Cancel</button></div>
@@ -548,12 +548,12 @@ export function DesignsClient() {
                       </>}
                     />
                   : selectedDesign.previewUrl
-                    ? <DesignImagePreview previewUrl={selectedDesign.previewUrl} title={set.title} subtitle={`${selectedDesign.brand.name} / ${selectedDesign.status.toLowerCase()}`} modalDetails={<>
-                        <p className="design-post-date">{new Date(selectedDesign.createdAt).toLocaleDateString()} / {set.designs.length} style option{set.designs.length === 1 ? "" : "s"}</p>
+                    ? <DesignImagePreview previewUrl={selectedDesign.previewUrl} title={set.title} subtitle={`${selectedDesign.brand.name} · ${selectedDesign.status.toLowerCase()}`} onImageError={(viewerOpen) => void loadDesignDocument(selectedDesign, viewerOpen)} modalDetails={<>
+                        <p className="design-post-date">{new Date(selectedDesign.createdAt).toLocaleDateString()} · {set.designs.length} style option{set.designs.length === 1 ? "" : "s"}</p>
                         {content?.contentJson.caption && <p className="design-post-caption">{content.contentJson.caption}</p>}
                         {content?.contentJson.hashtags?.length ? <p className="design-post-hashtags">{content.contentJson.hashtags.map((tag) => tag.startsWith("#") ? tag : `#${tag}`).join(" ")}</p> : null}
                         {scheduleForm}
-                        {content?.request && <div className="design-source-brief"><strong>Original creation brief</strong><p>{content.request}</p></div>}
+                        {content?.request && <details className="design-source-brief"><summary>Original creation brief</summary><p>{content.request}</p></details>}
                       </>} modalActions={<>
                         <button type="button" role="menuitem" disabled={busy} onClick={() => void loadDesignDocument(selectedDesign)}>Load artwork for editing</button>
                         {generatedContentId && content && <button type="button" role="menuitem" disabled={busy} onClick={toggleScheduleForm}>{schedulingDesignId === selectedDesign.id ? "Close schedule" : "Schedule post"}</button>}

@@ -105,6 +105,10 @@ model Workspace {
   auditLogs                AuditLog[]
   marketingRecommendations MarketingRecommendation[]
   instagramAutopilotRuns   InstagramAutopilotRun[]
+  brandStrategies           BrandStrategy[]
+  brandStrategyJobs         BrandStrategyJob[]
+  brandStrategyVersions    BrandStrategyVersion[]
+  strategyValidationRuns   StrategyValidationRun[]
   teamInvites              TeamInvite[]
   contentVersions          ContentVersion[]
 
@@ -145,6 +149,10 @@ model Brand {
   competitorResearchJobs   CompetitorResearchJob[]
   marketingRecommendations MarketingRecommendation[]
   instagramAutopilotRuns   InstagramAutopilotRun[]
+  brandStrategy            BrandStrategy?
+  brandStrategyJobs        BrandStrategyJob[]
+  brandStrategyVersions    BrandStrategyVersion[]
+  strategyValidationRuns   StrategyValidationRun[]
   posts                    Post[]
   videoRenderJobs          VideoRenderJob[]
 
@@ -162,6 +170,8 @@ model CompanyProfile {
   emailType                   EmailType   @default(WORK)
   segment                     String
   industry                    String?     @db.Text
+  subIndustry                 String?     @db.Text
+  businessModel               String?     @db.Text
   description                 String?     @db.Text
   products                    String?     @db.Text
   audience                    String?     @db.Text
@@ -197,6 +207,87 @@ model BrandKit {
   updatedAt   DateTime @updatedAt
 
   @@index([workspaceId, resellerId])
+}
+
+model BrandStrategy {
+  id              String                 @id @default(cuid())
+  workspaceId     String
+  brandId         String                 @unique
+  currentVersion  Int                    @default(0)
+  status          String                 @default("DRAFT") @db.VarChar(32)
+  cadencePerWeek  Int                    @default(3)
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+  workspace       Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  brand           Brand                  @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  versions        BrandStrategyVersion[]
+
+  @@index([workspaceId, status])
+}
+
+model BrandStrategyVersion {
+  id               String                 @id @default(cuid())
+  workspaceId      String
+  brandId          String
+  strategyId       String
+  version          Int
+  inputFingerprint String                 @db.VarChar(64)
+  inputSnapshot    Json
+  strategyJson     Json
+  validationJson   Json
+  provider         String                 @db.VarChar(32)
+  model            String?                @db.VarChar(191)
+  status           String                 @default("DRAFT") @db.VarChar(32)
+  createdById      String?
+  approvedAt       DateTime?
+  createdAt        DateTime               @default(now())
+  workspace        Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  brand            Brand                  @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  strategy         BrandStrategy          @relation(fields: [strategyId], references: [id], onDelete: Cascade)
+  validationRuns   StrategyValidationRun[]
+
+  @@unique([strategyId, version])
+  @@index([workspaceId, brandId, createdAt])
+  @@index([brandId, inputFingerprint])
+}
+
+model BrandStrategyJob {
+  id          String    @id @default(cuid())
+  workspaceId String
+  brandId     String
+  dedupeKey   String    @db.VarChar(191)
+  status      String    @default("QUEUED") @db.VarChar(32)
+  stage       String    @default("Queued") @db.VarChar(80)
+  attempts    Int       @default(0)
+  error       String?   @db.Text
+  startedAt   DateTime?
+  completedAt DateTime?
+  runAt       DateTime  @default(now())
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  brand       Brand     @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, brandId, dedupeKey], map: "BrandStrategyJob_dedupe_unique")
+  @@index([status, runAt, createdAt], map: "BrandStrategyJob_queue_idx")
+  @@index([workspaceId, brandId, createdAt], map: "BrandStrategyJob_brand_idx")
+}
+
+model StrategyValidationRun {
+  id                 String               @id @default(cuid())
+  workspaceId        String
+  brandId            String
+  strategyVersionId  String
+  stage              String               @db.VarChar(40)
+  status             String               @db.VarChar(32)
+  reportJson         Json
+  createdAt          DateTime             @default(now())
+  workspace          Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  brand              Brand                @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  strategyVersion    BrandStrategyVersion @relation(fields: [strategyVersionId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, brandId, createdAt])
+  @@index([strategyVersionId, createdAt])
 }
 
 model Subscription {

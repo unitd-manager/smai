@@ -58,6 +58,7 @@ export const appNavigation: AppNavGroup[] = [
     items: [
       { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard, description: "See publishing totals, upcoming work, competitor signals, and your product shortcuts." },
       { label: "Create", href: "/dashboard/create", icon: Sparkles, description: "Turn a brief into on-brand social content and creative assets." },
+      { label: "Content Strategy", href: "/dashboard/content-strategy", icon: Brain, description: "Review and tune your brand-specific pillars, funnel mix, publishing cadence, and content calendar." },
       {
         label: "Content Plans",
         href: "/dashboard/content-plans",
@@ -327,7 +328,7 @@ export const workspaceNavigation: AppNavGroup[] = [
       description: "Manage separate client brands and switch into each client workspace.",
     }],
   },
-  workspaceGroup("CREATE", ["/dashboard/create", "/dashboard/campaigns", "/dashboard/videos"]),
+  workspaceGroup("CREATE", ["/dashboard/create", "/dashboard/content-strategy", "/dashboard/campaigns", "/dashboard/videos"]),
   workspaceGroup("LIBRARY", ["/dashboard/templates", "/dashboard/gallery", "/dashboard/designs", "/dashboard/content", "/dashboard/instagram-autopilot"]),
   workspaceGroup("PUBLISH", ["/dashboard/posts", "/dashboard/calendar", "/dashboard/social-accounts"]),
   workspaceGroup("GROW", ["/dashboard/marketing-brain", "/dashboard/competitors", "/dashboard/analytics", "/dashboard/inbox", "/dashboard/listening"]),

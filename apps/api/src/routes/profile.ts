@@ -15,6 +15,7 @@ import { autopilotFormatOptions, defaultAutopilotVideoSettings, defaultInstagram
 import { getNextWeeklyAutopilotRunAt } from "../services/instagram-autopilot-schedule.js";
 import { starterTemplates } from "../services/template-library.js";
 import { enqueueCompetitorResearch } from "../services/competitor-research-worker.js";
+import { enqueueContentStrategyGeneration } from "../services/content-strategy-worker.js";
 
 const router = Router();
 const supportedTimezones = new Set(["UTC", ...Intl.supportedValuesOf("timeZone")]);
@@ -277,6 +278,8 @@ const profileSchema = z.object({
     .refine((timezone) => supportedTimezones.has(timezone), "Choose a valid time zone.")
     .optional(),
   industry: z.string().trim().optional(),
+  subIndustry: z.string().trim().max(160).optional(),
+  businessModel: z.string().trim().max(160).optional(),
   description: z.string().trim().optional(),
   products: z.string().trim().optional(),
   audience: z.string().trim().optional(),
@@ -630,9 +633,10 @@ router.put("/", requireWorkspaceRole("OWNER", "ADMIN"), requireWritableWorkspace
     } catch (error) {
       console.error("Brand profile saved, but competitor research could not be queued.", { workspaceId: req.workspace!.id, brandId: saved.id, error });
     }
+    const strategyGenerationJob = await enqueueContentStrategyGeneration(req.workspace!.id, saved.id, "profile");
     res.json({ brand: saved, competitorResearchJob: competitorResearchJob ? {
       id: competitorResearchJob.id, status: competitorResearchJob.status, stage: competitorResearchJob.stage,
-    } : null });
+    } : null, strategyGenerationJob });
   } catch (error) {
     next(error);
   }
