@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { apiRequest } from "@/lib/api";
 import { ContentStrategyClient } from "@/components/content-strategy-client";
 
@@ -62,32 +62,67 @@ export function MarketingBrainClient() {
   const [data, setData] = useState<BrainResponse | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [generationActive, setGenerationActive] = useState(false);
+  const [refreshSignal, setRefreshSignal] = useState(0);
+  const generatedOnOpen = useRef(false);
+  const loadSequenceRef = useRef(0);
 
   const load = useCallback(async () => {
+    const requestSequence = ++loadSequenceRef.current;
     try {
-      const result = await apiRequest<BrainResponse>("/api/marketing-brain");
+      const result = await apiRequest<BrainResponse>("/api/marketing-brain", { cache: "no-store" });
+      if (requestSequence !== loadSequenceRef.current) return;
       setError("");
       setData(result);
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : "Could not load marketing recommendations.");
+      if (requestSequence === loadSequenceRef.current) {
+        setError(requestError instanceof Error ? requestError.message : "Could not load marketing recommendations.");
+      }
     } finally {
-      setLoading(false);
+      if (requestSequence === loadSequenceRef.current) setLoading(false);
     }
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    apiRequest<BrainResponse>("/api/marketing-brain")
-      .then((result) => {
-        if (active) setData(result);
-      })
-      .catch((requestError: unknown) => {
-        if (active) setError(requestError instanceof Error ? requestError.message : "Could not load marketing recommendations.");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
+  const generateFreshIdeas = useCallback(async () => {
+    setRefreshing(true);
+    setError("");
+    try {
+      await apiRequest("/api/content-strategy/generate", {
+        method: "POST",
+        body: JSON.stringify({}),
       });
-    return () => { active = false; };
+      setError("");
+      setGenerationActive(true);
+      setRefreshSignal((current) => current + 1);
+      await load();
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Could not generate fresh marketing ideas.");
+    } finally {
+      setRefreshing(false);
+    }
+  }, [load]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void load(); }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      loadSequenceRef.current += 1;
+    };
+  }, [load]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (generatedOnOpen.current) return;
+      generatedOnOpen.current = true;
+      void generateFreshIdeas();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [generateFreshIdeas]);
+
+  const updateGenerationStatus = useCallback((active: boolean, jobError: string | null) => {
+    setGenerationActive(active);
+    if (jobError) setError(`Could not create fresh ideas: ${jobError}`);
   }, []);
 
   const nextMove = data?.recommendations[0];
@@ -104,11 +139,16 @@ export function MarketingBrainClient() {
           <h1>Marketing Brain</h1>
           <p className="dashboard-lead">One clear content direction, backed by what competitors publish.</p>
         </div>
-        <button className="button button-outline" type="button" onClick={() => { setLoading(true); void load(); }} disabled={loading}>
-          {loading ? "Updating…" : "Refresh"}
+        <button className="button button-outline" type="button" onClick={() => { void generateFreshIdeas(); }} disabled={loading || refreshing || generationActive}>
+          {loading || refreshing ? "Updating…" : generationActive ? "Generating…" : "Refresh"}
         </button>
       </div>
-      {error && <div className="notice notice-error" role="alert"><p>{error}</p><button className="button button-outline" type="button" onClick={() => { setLoading(true); void load(); }}>Try again</button></div>}
+      {error && <div className="notice notice-error" role="alert"><p>{error}</p><button className="button button-outline" type="button" onClick={() => { void generateFreshIdeas(); }}>Try again</button></div>}
+      {(refreshing || generationActive) && <div className="notice notice-gold" role="status"><p>
+        Generating fresh ideas from your saved brand and competitor data. {data?.approvedStrategy
+          ? "Your approved direction stays active until you approve the new draft."
+          : "The new direction will be saved as a draft for review."}
+      </p></div>}
       {loading && <p className="loading-label">Preparing your next marketing actions…</p>}
       {!loading && data && <>
         <section className="brain-plan-grid" aria-label="Your content direction">
@@ -148,7 +188,12 @@ export function MarketingBrainClient() {
           </article>
         </section>
 
-        <ContentStrategyClient embedded onDirectionUpdated={load} />
+        <ContentStrategyClient
+          embedded
+          refreshSignal={refreshSignal}
+          onDirectionUpdated={load}
+          onGenerationStatusChange={updateGenerationStatus}
+        />
       </>}
     </section>
   );

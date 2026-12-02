@@ -76,10 +76,14 @@ const strategyFormats = [
 
 export function ContentStrategyClient({
   embedded = false,
+  refreshSignal,
   onDirectionUpdated,
+  onGenerationStatusChange,
 }: {
   embedded?: boolean;
+  refreshSignal?: number;
   onDirectionUpdated?: () => void | Promise<void>;
+  onGenerationStatusChange?: (active: boolean, error: string | null) => void;
 }) {
   const [data, setData] = useState<StrategyResponse | null>(null);
   const [draft, setDraft] = useState<Strategy | null>(null);
@@ -90,11 +94,14 @@ export function ContentStrategyClient({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const directionVersionRef = useRef<string | null | undefined>(undefined);
+  const loadSequenceRef = useRef(0);
 
   const load = useCallback(async (quiet = false) => {
+    const requestSequence = ++loadSequenceRef.current;
     if (!quiet) setLoading(true);
     try {
-      const result = await apiRequest<StrategyResponse>("/api/content-strategy");
+      const result = await apiRequest<StrategyResponse>("/api/content-strategy", { cache: "no-store" });
+      if (requestSequence !== loadSequenceRef.current) return;
       const directionVersion = result.latestVersion ? `${result.latestVersion.id}:${result.latestVersion.status}` : null;
       const previousDirectionVersion = directionVersionRef.current;
       directionVersionRef.current = directionVersion;
@@ -102,20 +109,33 @@ export function ContentStrategyClient({
       setCadence(result.strategy?.cadencePerWeek ?? result.latestVersion?.strategyJson.weeklyPlan.length ?? 3);
       setDraft(result.latestVersion?.strategyJson ?? null);
       setError("");
+      const jobActive = result.latestJob?.status === "QUEUED" || result.latestJob?.status === "RUNNING";
+      onGenerationStatusChange?.(
+        jobActive,
+        result.latestJob?.status === "FAILED" ? result.latestJob.error ?? "Fresh strategy generation failed." : null,
+      );
       if (embedded && previousDirectionVersion !== undefined && previousDirectionVersion !== directionVersion) {
         await onDirectionUpdated?.();
       }
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : "Could not load the content strategy.");
+      if (requestSequence === loadSequenceRef.current) {
+        setError(requestError instanceof Error ? requestError.message : "Could not load the content strategy.");
+      }
     } finally {
-      if (!quiet) setLoading(false);
+      if (requestSequence === loadSequenceRef.current) setLoading(false);
     }
-  }, [embedded, onDirectionUpdated]);
+  }, [embedded, onDirectionUpdated, onGenerationStatusChange]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => { void load(); }, 0);
     return () => window.clearTimeout(timer);
   }, [load]);
+
+  useEffect(() => {
+    if (!embedded || refreshSignal === undefined || refreshSignal === 0) return;
+    const timer = window.setTimeout(() => { void load(true); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [embedded, load, refreshSignal]);
 
   const jobActive = data?.latestJob?.status === "QUEUED" || data?.latestJob?.status === "RUNNING";
   useEffect(() => {

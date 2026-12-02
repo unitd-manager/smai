@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { cloudflareAiConfigured, env } from "../env.js";
-import { CloudflareAiError, cloudflareChatCompletion } from "./cloudflare-ai.js";
+import { cloudflareChatCompletion } from "./cloudflare-ai.js";
 
 const funnelStages = ["Awareness", "Consideration", "Conversion", "Retention"] as const;
 const strategyFormats = [
@@ -123,29 +123,106 @@ export type StrategyGenerationInput = {
   seasonalMoments: Array<{ name: string; date: string; region: string[]; source: string }>;
 };
 
+export function buildStrategyPromptExample(input: StrategyGenerationInput) {
+  const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] as const;
+  const examplePillars = ["Pillar one", "Pillar two", "Pillar three"];
+  const selectedPlatforms = input.brand.preferredPlatforms.map((platform) => platform.toLowerCase());
+  const exampleFormats = strategyFormats.filter((format) =>
+    (format !== "linkedin-banner" || selectedPlatforms.some((platform) => platform.includes("linkedin"))) &&
+    (format !== "pinterest-pin" || selectedPlatforms.some((platform) => platform.includes("pinterest"))) &&
+    (format !== "facebook-cover" || selectedPlatforms.some((platform) => platform.includes("facebook"))),
+  );
+  const weeklyPlanExample = Array.from({ length: input.cadencePerWeek }, (_, index) => {
+    const format = exampleFormats[index % exampleFormats.length] ?? "post";
+    const platformMatch = format === "linkedin-banner"
+      ? "linkedin"
+      : format === "pinterest-pin"
+        ? "pinterest"
+        : format === "facebook-cover"
+          ? "facebook"
+          : null;
+    const platform = platformMatch
+      ? input.brand.preferredPlatforms.find((value) => value.toLowerCase().includes(platformMatch))
+      : undefined;
+    return {
+      day: weekdays[index % weekdays.length],
+      platform: platform ?? input.brand.preferredPlatforms[index % input.brand.preferredPlatforms.length] ?? "Instagram",
+      format,
+      objective: `Example objective ${index + 1}`,
+      pillar: examplePillars[index % examplePillars.length],
+      topic: `Example topic ${index + 1}`,
+      creativeBrief: `Example creative treatment ${index + 1}`,
+    };
+  });
+  return {
+    businessUnderstanding: {
+      summary: "Example brand summary",
+      audience: "Example audience",
+      industryFit: "Example industry fit",
+      assumptions: [],
+      informationGaps: [],
+    },
+    pillars: examplePillars.map((name, index) => ({
+      name,
+      purpose: `Example purpose for ${name}`,
+      sharePercent: index === 0 ? 34 : 33,
+      topics: [`Example ${name} topic one`, `Example ${name} topic two`],
+      formats: ["post"],
+    })),
+    funnelDistribution: [
+      { stage: "Awareness", sharePercent: 40, rationale: "Example awareness rationale" },
+      { stage: "Consideration", sharePercent: 30, rationale: "Example consideration rationale" },
+      { stage: "Conversion", sharePercent: 20, rationale: "Example conversion rationale" },
+      { stage: "Retention", sharePercent: 10, rationale: "Example retention rationale" },
+    ],
+    industryRecommendations: ["Example recommendation one", "Example recommendation two"],
+    recommendedFormats: [
+      { format: "post", reason: "Example reason for a post" },
+      { format: "carousel", reason: "Example reason for a carousel" },
+    ],
+    weeklyPlan: weeklyPlanExample,
+    monthlyPlan: [1, 2, 3, 4].map((week) => ({
+      week,
+      focus: `Example week ${week} focus`,
+      objective: `Example week ${week} objective`,
+      topics: [`Example week ${week} topic one`, `Example week ${week} topic two`],
+    })),
+    captionDirection: {
+      voice: "Example brand voice",
+      writingPrinciples: ["Principle one", "Principle two", "Principle three"],
+      captionStructure: "Example caption structure",
+      callToActionGuidance: "Example call to action guidance",
+      creativeDirection: "Example creative direction",
+    },
+    campaignOpportunities: [{
+      name: "Example campaign",
+      objective: "Example campaign objective",
+      concept: "Example campaign concept",
+    }],
+    seasonalOpportunities: [],
+    restrictedCategories: [],
+    marketingObjectives: [
+      { objective: "Example objective one", kpis: ["Example KPI one"], measurementNote: "Example measurement note" },
+      { objective: "Example objective two", kpis: ["Example KPI two"], measurementNote: "Example measurement note" },
+    ],
+  };
+}
+
 function promptFor(input: StrategyGenerationInput, correction?: string) {
+  const schemaExample = buildStrategyPromptExample(input);
   return `Build an evidence-conscious, industry-specific social media content strategy.
 
 BRAND INPUT (the only source of customer facts):
 ${JSON.stringify(input)}
 
-Return ONLY JSON matching this shape:
-{
-  "businessUnderstanding":{"summary":"string","audience":"string","industryFit":"string","assumptions":["string"],"informationGaps":["string"]},
-  "pillars":[{"name":"string","purpose":"string","sharePercent":25,"topics":["string"],"formats":["post"]}],
-  "funnelDistribution":[{"stage":"Awareness","sharePercent":25,"rationale":"string"},{"stage":"Consideration","sharePercent":25,"rationale":"string"},{"stage":"Conversion","sharePercent":25,"rationale":"string"},{"stage":"Retention","sharePercent":25,"rationale":"string"}],
-  "industryRecommendations":["string"],
-  "recommendedFormats":[{"format":"post","reason":"string"}],
-  "weeklyPlan":[{"day":"Monday","platform":"Instagram","format":"post","objective":"string","pillar":"string","topic":"string","creativeBrief":"string"}],
-  "monthlyPlan":[{"week":1,"focus":"string","objective":"string","topics":["string","string"]}],
-  "captionDirection":{"voice":"string","writingPrinciples":["string"],"captionStructure":"string","callToActionGuidance":"string","creativeDirection":"string"},
-  "campaignOpportunities":[{"name":"string","objective":"string","concept":"string"}],
-  "seasonalOpportunities":[{"name":"string","date":"YYYY-MM-DD","reason":"string"}],
-  "restrictedCategories":["string"],
-  "marketingObjectives":[{"objective":"string","kpis":["string"],"measurementNote":"string"}]
-}
+Return ONLY JSON with exactly the same field names, value types, and nested object structure as this valid example. Replace every example value with brand-specific content. Do not turn objects into strings or add fields:
+${JSON.stringify(schemaExample, null, 2)}
 
 Rules:
+- The supported format values are exactly: ${strategyFormats.join(", ")}. Use only these exact lowercase values in every format field; never use alternatives such as "image", "reel", or "static post".
+- Use platform-specific formats only for their matching selected platform: linkedin-banner for LinkedIn, pinterest-pin for Pinterest, and facebook-cover for Facebook.
+- Keep all object arrays as objects: campaignOpportunities, recommendedFormats, funnelDistribution, and marketingObjectives must contain objects, not strings.
+- Include at least three pillars; at least two industryRecommendations; at least two distinct recommendedFormats; at least three captionDirection.writingPrinciples; at least one campaignOpportunities object; and at least two marketingObjectives objects, each with at least one KPI.
 - Adapt to this brand's actual industry, products/services, audience, location, voice, goals, platforms, recent content, and available performance data. Do not output a generic one-size-fits-all plan.
 - Allocate every content pillar a sharePercent and make all pillar shares sum to exactly 100. Make funnel shares sum to exactly 100 and include each of the four funnel stages exactly once.
 - Return exactly ${input.cadencePerWeek} weeklyPlan entries, one per recommended post that week. Use only these platforms: ${input.brand.preferredPlatforms.join(", ")}. Choose weekdays that provide a sustainable cadence.
@@ -160,7 +237,8 @@ Rules:
 - Never recommend a medical outcome or regulated claim without supplied evidence. Include relevant restricted categories and honor banned words and brand voice rules.
 - Use supplied business goals to define objectives and observable KPIs. Do not fabricate numeric targets.
 - Provide useful, concise, specific recommendations; avoid generic filler.
-${correction ? `\nThe previous response failed validation: ${correction}\nReturn a corrected complete JSON object only.` : ""}`;
+${correction ? `\nThe previous response failed validation: ${correction}\nReturn a corrected complete JSON object only.` : ""}
+`;
 }
 
 export function validateContentStrategy(
@@ -231,6 +309,16 @@ function parseStrategy(text: string, input: StrategyGenerationInput) {
   return validateContentStrategy(JSON.parse(cleaned) as unknown, input);
 }
 
+function describeValidationError(error: unknown) {
+  if (error instanceof z.ZodError) {
+    return error.issues.slice(0, 20).map((issue) => {
+      const path = issue.path.length ? issue.path.join(".") : "response";
+      return `${path}: ${issue.message}`;
+    }).join("; ");
+  }
+  return error instanceof Error ? error.message : "The response did not match the strategy schema.";
+}
+
 async function generateWithCloudflare(prompt: string) {
   if (!cloudflareAiConfigured) throw new Error("Cloudflare Workers AI is not configured.");
   return cloudflareChatCompletion({
@@ -244,7 +332,7 @@ async function generateWithCloudflare(prompt: string) {
     responseFormat: { type: "json_object" },
     temperature: 0.5,
     maxTokens: 8192,
-    timeoutMs: 60_000,
+    timeoutMs: 30_000,
   });
 }
 
@@ -265,7 +353,7 @@ async function generateWithCompatible(provider: "groq" | "openai", key: string, 
       temperature: 0.5,
       max_tokens: 8192,
     }),
-    signal: AbortSignal.timeout(60_000),
+    signal: AbortSignal.timeout(30_000),
   });
   if (!response.ok) throw new Error(`${provider} returned HTTP ${response.status}.`);
   const payload = await response.json() as { choices?: Array<{ message?: { content?: string } }> };
@@ -299,18 +387,27 @@ export async function generateContentStrategy(input: StrategyGenerationInput) {
   for (const provider of providers) {
     let correction: string | undefined;
     for (let attempt = 0; attempt < 2; attempt += 1) {
+      let response: string;
       try {
-        const strategy = parseStrategy(await provider.generate(promptFor(input, correction)), input);
+        response = await provider.generate(promptFor(input, correction));
+      } catch (error) {
+        failures.push(`${provider.name}: ${describeValidationError(error)}`);
+        break;
+      }
+      try {
+        const strategy = parseStrategy(response, input);
         return { strategy, provider: provider.name, model: provider.model };
       } catch (error) {
-        correction = error instanceof Error ? error.message : "The response did not match the strategy schema.";
+        correction = describeValidationError(error);
         failures.push(`${provider.name}: ${correction}`);
-        if (error instanceof CloudflareAiError &&
-          (error.message === "Cloudflare Workers AI could not be reached." || error.status === 429)) break;
       }
     }
   }
-  throw new Error(`Content strategy could not be generated by any configured AI provider. ${failures.join(" | ")}`);
+  console.error("Content strategy generation failed across configured AI providers.", { failures });
+  const rateLimited = failures.some((failure) => /\b429\b/.test(failure));
+  throw new Error(rateLimited
+    ? "An AI provider is rate-limited (HTTP 429). Wait briefly, then try again."
+    : "AI providers could not generate a valid strategy. Try again; if the issue continues, check provider configuration.");
 }
 
 export { strategySchema as contentStrategySchema };
