@@ -356,29 +356,37 @@ html[data-app-theme="dark"] .auth-brand .brand-logo {
   background: var(--ivory-100);
 }
 html[data-app-theme="dark"] .auth-panel {
-  border-color: var(--navy-700);
-  background: color-mix(in srgb, var(--ivory-50) 92%, var(--accent-100));
+  border-color: #e5e7eb;
+  background: #fff;
   box-shadow: 0 24px 70px rgb(0 0 0 / 28%);
 }
+html[data-app-theme="dark"] .auth-panel h1 { color: #172033; }
 html[data-app-theme="dark"] .auth-panel > .eyebrow,
-html[data-app-theme="dark"] .auth-panel h1 em { color: var(--accent-300); }
+html[data-app-theme="dark"] .auth-panel h1 em { color: var(--accent-700); }
+html[data-app-theme="dark"] .auth-panel > .eyebrow { color: var(--accent-700); }
 html[data-app-theme="dark"] .auth-intro,
 html[data-app-theme="dark"] .auth-progress,
 html[data-app-theme="dark"] .auth-form small,
-html[data-app-theme="dark"] .auth-switch { color: var(--navy-200); }
+html[data-app-theme="dark"] .auth-switch,
+html[data-app-theme="dark"] .auth-form label,
+html[data-app-theme="dark"] .auth-password-control > label { color: #263449; }
 html[data-app-theme="dark"] .auth-form input,
 html[data-app-theme="dark"] .auth-form select {
-  border-color: var(--navy-700);
-  background-color: var(--navy-950);
-  color: var(--foreground);
+  border-color: #d5dce7;
+  background-color: #fff;
+  color: #172033;
 }
-html[data-app-theme="dark"] .auth-form input::placeholder { color: var(--control-placeholder); }
-html[data-app-theme="dark"] .auth-form select { color-scheme: dark; }
-html[data-app-theme="dark"] .auth-form select option { background: var(--navy-950); color: var(--foreground); }
-html[data-app-theme="dark"] .auth-password-toggle { color: var(--navy-200); }
-html[data-app-theme="dark"] .auth-password-toggle:hover { background: var(--navy-700); color: var(--accent-300); }
+html[data-app-theme="dark"] .auth-intro,
+html[data-app-theme="dark"] .auth-progress,
+html[data-app-theme="dark"] .auth-form small { color: #596579; }
+html[data-app-theme="dark"] .auth-form input::placeholder { color: #788397; }
+html[data-app-theme="dark"] .auth-form select { color-scheme: light; }
+html[data-app-theme="dark"] .auth-form select option { background: #fff; color: #172033; }
+html[data-app-theme="dark"] .auth-password-toggle { color: #596579; }
+html[data-app-theme="dark"] .auth-password-toggle:hover { background: #f1f3f7; color: var(--accent-700); }
 html[data-app-theme="dark"] .auth-form .button-gold { color: var(--action-primary-text); }
-html[data-app-theme="dark"] .auth-switch a { color: var(--accent-300); }
+html[data-app-theme="dark"] .auth-switch a,
+html[data-app-theme="dark"] .auth-forgot-link { color: var(--accent-700); }
 html[data-app-theme="dark"] .auth-form .form-error { color: #ff9a91; }
 
 .invite-auth-page {

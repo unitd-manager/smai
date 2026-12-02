@@ -101,7 +101,7 @@ const contentStrategyWorker = setInterval(() => {
   void runTenantWorker("content-strategy", runContentStrategyJobs).catch((error: unknown) => {
     console.error("Brand content strategy worker failed.", error);
   });
-}, 10_000);
+}, 2_000);
 contentStrategyWorker.unref();
 const contentStrategyReviewScheduler = setInterval(() => {
   void runTenantWorker("content-strategy-review-scheduler", enqueueDueContentStrategyReviews).catch((error: unknown) => {

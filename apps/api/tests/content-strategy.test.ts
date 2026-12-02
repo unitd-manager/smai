@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { validateContentStrategy, type StrategyGenerationInput } from "../src/services/content-strategy.js";
+import { buildStrategyPromptExample, validateContentStrategy, type StrategyGenerationInput } from "../src/services/content-strategy.js";
 
 const input: StrategyGenerationInput = {
   brand: {
@@ -84,6 +84,18 @@ test("validates a complete, brand-specific strategy distribution and cadence", (
   assert.equal(strategy.pillars.reduce((sum, item) => sum + item.sharePercent, 0), 100);
   assert.equal(strategy.funnelDistribution.reduce((sum, item) => sum + item.sharePercent, 0), 100);
   assert.equal(strategy.weeklyPlan.length, input.cadencePerWeek);
+});
+
+test("the generation prompt example matches the schema for different cadences", () => {
+  for (const cadencePerWeek of [1, 2, 5]) {
+    const promptInput = {
+      ...input,
+      cadencePerWeek,
+      brand: { ...input.brand, preferredPlatforms: ["Instagram", "LinkedIn"] },
+    };
+    const example = buildStrategyPromptExample(promptInput);
+    assert.equal(validateContentStrategy(example, promptInput).weeklyPlan.length, cadencePerWeek);
+  }
 });
 
 test("rejects pillar or funnel distributions that do not total 100", () => {
