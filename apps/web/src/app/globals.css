@@ -543,8 +543,6 @@ html[data-app-theme="dark"] .invite-auth-page .invite-landing-card .form-error {
 .calendar-day-outside { background: rgb(0 0 0 / 8%); color: var(--navy-400); }
 .calendar-day-today { box-shadow: inset 0 0 0 1px var(--accent-400); }
 .calendar-day-heading { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 700; }
-.calendar-day-heading a { color: var(--accent-300); font-size: 10px; opacity: 0; }
-.calendar-day:hover .calendar-day-heading a, .calendar-day-heading a:focus-visible { opacity: 1; }
 .calendar-day-events { display: grid; gap: 5px; margin-top: 7px; }
 .calendar-event { display: grid; gap: 2px; overflow: hidden; border-left: 3px solid var(--accent-400); border-radius: 3px; padding: 5px 6px; background: rgb(198 164 119 / 10%); color: var(--ivory-100); }
 .calendar-event-published { border-left-color: var(--success); }
@@ -661,8 +659,6 @@ html[data-app-theme="dark"] .calendar-filters select { border-color: var(--navy-
 .calendar-day-heading { min-height: 28px; color: #1e293b; }
 .calendar-day-heading .calendar-day-date { display: grid; width: 27px; height: 27px; place-items: center; border: 0; border-radius: 50%; padding: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .calendar-day-today .calendar-day-heading .calendar-day-date { background: #17345b; color: white; }
-.calendar-add-day { display: inline-flex; min-height: 28px; align-items: center; gap: 3px; border: 1px solid #e6eaf0; border-radius: 999px; padding: 0 7px; background: #fff; color: #46566d !important; font-size: 10px; text-decoration: none; opacity: .8; }
-.calendar-day:hover .calendar-add-day, .calendar-add-day:focus-visible { border-color: #c6a477; background: #fffaf0; color: #735528 !important; opacity: 1; }
 .calendar-event { border: 1px solid #e8edf5; border-left: 3px solid #627eac; border-radius: 6px; padding: 7px; background: #f4f7fc; color: #172b45; text-decoration: none; transition: border-color .16s, transform .16s; }
 .calendar-event:hover { border-color: #c6a477; transform: translateY(-1px); }
 .calendar-event-published { border-left-color: #3b8a68; background: #f1f8f4; }
@@ -1281,8 +1277,6 @@ html[data-app-theme="dark"] .analytics-empty-chart { border-color: var(--navy-60
 .template-toolbar label, .design-toolbar label { display: grid; min-width: 150px; gap: 7px; color: var(--navy-600); font-size: 13px; font-weight: 700; }
 .template-toolbar input, .template-toolbar select, .design-toolbar input:not([type="checkbox"]), .design-toolbar select { min-height: 40px; border: 1px solid var(--ivory-300); border-radius: 6px; padding: 7px 10px; background: var(--ivory-50); color: var(--navy-800); font: inherit; }
 .design-toolbar .design-search { flex: 1 1 260px; }
-.design-toolbar .design-favorites-filter { display: flex; min-width: auto; min-height: 40px; align-items: center; gap: 8px; white-space: nowrap; }
-.design-favorites-filter input { width: 17px; height: 17px; accent-color: var(--accent-600); }
 .template-toolbar > span, .design-toolbar > span { margin-left: auto; padding: 8px; color: var(--navy-600); font-size: 13px; font-weight: 600; }
 .template-grid, .design-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px; }
 .template-card, .design-card { overflow: hidden; border: 1px solid var(--ivory-300); border-radius: 9px; background: var(--ivory-50); transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
@@ -1625,7 +1619,6 @@ html[data-app-theme="dark"] .app-shell .topbar-search-results p { color: var(--n
   .calendar-board { min-width: 700px; }
   .calendar-board-day { min-width: 0; }
   .calendar-day { min-height: 112px; }
-  .calendar-day-heading a { opacity: 1; }
   .calendar-day-detail-actions { align-items: stretch; flex-direction: column-reverse; }
   .calendar-day-detail-actions > button, .calendar-day-detail-actions > .button { justify-content: center; }
   .dashboard-tools-grid { grid-template-columns: 1fr; }
@@ -5885,17 +5878,6 @@ html[data-app-theme="dark"][data-theme-preset] body .app-shell .calendar-page .c
   background-size: 16px;
   color: var(--foreground);
   font-size: 14px;
-}
-html[data-app-theme="dark"][data-theme-preset] body .app-shell .calendar-page .calendar-add-day {
-  border-color: var(--ivory-300);
-  background: var(--navy-800);
-  color: var(--foreground) !important;
-}
-html[data-app-theme="dark"][data-theme-preset] body .app-shell .calendar-page .calendar-day:hover .calendar-add-day,
-html[data-app-theme="dark"][data-theme-preset] body .app-shell .calendar-page .calendar-add-day:focus-visible {
-  border-color: var(--accent-500);
-  background: color-mix(in srgb, var(--accent-500) 16%, var(--navy-800));
-  color: var(--foreground) !important;
 }
 html[data-app-theme="dark"][data-theme-preset] body .app-shell .calendar-page .calendar-event {
   border-color: var(--ivory-300);
@@ -10504,15 +10486,6 @@ html[data-theme-mode] body .app-shell .designs-page .design-library-toolbar .com
 }
 html[data-theme-mode] body .app-shell .designs-page .design-library-toolbar .compact-select { width: 100%; min-width: 0; }
 html[data-theme-mode] body .app-shell .designs-page .design-library-toolbar .design-search { grid-column: span 2; }
-html[data-theme-mode] body .app-shell .designs-page .design-library-toolbar .design-favorites-filter {
-  display: flex;
-  grid-column: auto;
-  align-items: center;
-  justify-self: start;
-  gap: 8px;
-  min-height: 42px;
-  font-size: 13px;
-}
 html[data-theme-mode] body .app-shell .designs-page .design-library-summary {
   display: flex;
   align-items: center;
@@ -10697,7 +10670,6 @@ html[data-theme-mode] body .app-shell .designs-page .design-preview-unavailable 
 @media (max-width: 650px) {
   html[data-theme-mode] body .app-shell .designs-page .design-library-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 12px; }
   html[data-theme-mode] body .app-shell .designs-page .design-library-toolbar .design-search { grid-column: 1 / -1; }
-  html[data-theme-mode] body .app-shell .designs-page .design-library-toolbar .design-favorites-filter { grid-column: 1 / -1; }
   html[data-theme-mode] body .app-shell .designs-page .design-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 12px; }
 }
 @media (max-width: 420px) {
@@ -12357,7 +12329,7 @@ html[data-theme-mode="light"] body .app-shell .calendar-page .calendar-weekday,
 html[data-theme-mode="dark"] body .app-shell .calendar-page .calendar-weekday { display: grid; min-height: 40px; place-items: center; padding: 8px 4px; color: color-mix(in srgb, var(--foreground) 68%, var(--studio-panel)); font-size: 10px; line-height: 1; text-align: center; }
 html[data-theme-preset] body .app-shell .calendar-page .calendar-board .calendar-weekday { display: grid; min-height: 40px; place-items: center; padding: 8px 4px; color: var(--studio-text); font-size: 10px; line-height: 1; text-align: center; }
 html[data-app-theme="dark"][data-theme-preset] body .app-shell .calendar-page .calendar-board .calendar-weekday { color: var(--studio-text); }
-html[data-theme-preset] body .app-shell .calendar-page .calendar-board .calendar-weekday { color: #f8fafc !important; }
+html[data-theme-preset] body .app-shell .calendar-page .calendar-board .calendar-weekday { color: var(--studio-muted); }
 html[data-theme-preset] body .app-shell .calendar-page .calendar-day { min-width: 0; min-height: 132px; border-color: var(--studio-line); padding: 8px; background: var(--studio-panel); }
 html[data-theme-preset] body .app-shell .calendar-page .calendar-day-outside { background: color-mix(in srgb, var(--studio-panel-raised) 62%, var(--studio-panel)); color: var(--studio-muted); }
 html[data-theme-preset] body .app-shell .calendar-page .calendar-day-today { z-index: 1; border-color: color-mix(in srgb, var(--accent-500) 55%, var(--studio-line)); background: color-mix(in srgb, var(--accent-500) 5%, var(--studio-panel)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-500) 50%, transparent); }
@@ -12365,7 +12337,6 @@ html[data-theme-preset] body .app-shell .calendar-page .calendar-day-heading { m
 html[data-theme-preset] body .app-shell .calendar-page .calendar-day-heading .calendar-day-date { display: grid; box-sizing: border-box; width: 27px; min-width: 27px; height: 27px; min-height: 27px; place-items: center; border: 0; border-radius: 50%; padding: 0; background: transparent; color: inherit; font-size: 11px; font-variant-numeric: tabular-nums; line-height: 1; }
 html[data-theme-preset] body .app-shell .calendar-page .calendar-day-today .calendar-day-heading .calendar-day-date { background: transparent; color: var(--studio-text); }
 html[data-app-theme="dark"][data-theme-preset] body .app-shell .calendar-page .calendar-day-today .calendar-day-heading .calendar-day-date { background: transparent; color: var(--studio-text); }
-html[data-theme-preset] body .app-shell .calendar-page .calendar-add-day { min-height: 26px; align-items: center; gap: 3px; border: 1px solid transparent; border-radius: 7px; padding: 0 6px; color: var(--studio-accent-soft, var(--accent-400)); font-size: 10px; text-decoration: none; }
 html[data-theme-preset] body .app-shell .calendar-page .calendar-day-events { gap: 5px; margin-top: 6px; }
 html[data-theme-preset] body .app-shell .calendar-page .calendar-event { gap: 4px; border: 1px solid var(--studio-line); border-left: 3px solid var(--accent-500); border-radius: 7px; padding: 6px; background: var(--studio-panel-raised); color: var(--studio-text); transition: border-color .16s ease, background-color .16s ease; }
 html[data-theme-preset] body .app-shell .calendar-page .calendar-event-scheduled { border-left-color: var(--accent-500); }
@@ -13412,11 +13383,6 @@ html[data-theme-mode="light"] body .app-shell .designs-page .design-library-tool
   background: #fff;
   color: var(--foreground);
 }
-html[data-theme-mode="light"] body .app-shell .designs-page .design-library-toolbar .design-favorites-filter {
-  grid-column: auto;
-  align-self: end;
-  min-height: 42px;
-}
 @media (max-width: 1050px) {
   html[data-theme-mode="light"] body .app-shell .designs-page .design-library-toolbar { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   html[data-theme-mode="light"] body .app-shell .designs-page .design-library-toolbar .design-search { grid-column: span 2; }
@@ -13486,11 +13452,6 @@ html[data-theme-mode] body .app-shell .dashboard-content.designs-page .design-li
   min-height: 42px;
   box-sizing: border-box;
 }
-html[data-theme-mode] body .app-shell .dashboard-content.designs-page .design-library-toolbar .design-favorites-filter {
-  grid-column: auto;
-  align-self: end;
-  min-height: 42px;
-}
 html[data-theme-mode="light"] body .app-shell .dashboard-content.designs-page .design-library-toolbar :is(input[type="search"], .compact-select-trigger) {
   border-color: var(--studio-line) !important;
   background: #fff !important;
@@ -13501,8 +13462,7 @@ html[data-theme-mode="light"] body .app-shell .dashboard-content.designs-page .d
 }
 @media (max-width: 650px) {
   html[data-theme-mode] body .app-shell .dashboard-content.designs-page .design-library-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  html[data-theme-mode] body .app-shell .dashboard-content.designs-page .design-library-toolbar .design-search,
-  html[data-theme-mode] body .app-shell .dashboard-content.designs-page .design-library-toolbar .design-favorites-filter { grid-column: 1 / -1; }
+  html[data-theme-mode] body .app-shell .dashboard-content.designs-page .design-library-toolbar .design-search { grid-column: 1 / -1; }
 }
 @media (max-width: 420px) {
   html[data-theme-mode] body .app-shell .dashboard-content.designs-page .design-library-toolbar { grid-template-columns: minmax(0, 1fr); }
@@ -13684,6 +13644,258 @@ html[data-theme-mode="light"] body .app-shell .onboarding-content .brand-kit-sec
   border-color: var(--studio-line);
   background: #fff !important;
   color: #172b45 !important;
+}
+
+/* Saved Designs: let the artwork lead, with quiet, consistent library controls. */
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .designs-page-heading {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 24px;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .designs-page-heading .eyebrow {
+  margin: 0;
+  color: var(--studio-muted);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .designs-page-heading h1 {
+  margin: 0;
+  color: var(--studio-text);
+  font-size: clamp(28px, 2.4vw, 36px);
+  font-weight: 500;
+  line-height: 1.15;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .designs-page-heading .dashboard-lead {
+  max-width: 640px;
+  margin: 0;
+  color: var(--studio-muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-library-toolbar {
+  grid-template-columns: minmax(280px, 2fr) repeat(2, minmax(160px, 1fr));
+  gap: 12px;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-library-toolbar .design-search { grid-column: auto; }
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-library-toolbar > label {
+  gap: 6px;
+  color: var(--studio-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-library-toolbar input[type="search"],
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-library-toolbar .compact-select-trigger {
+  min-height: 42px;
+  border-color: var(--studio-line);
+  border-radius: 8px;
+  background: var(--studio-panel-raised);
+  color: var(--studio-text);
+  font-size: 13px;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-library-toolbar input[type="search"]::placeholder {
+  color: var(--studio-muted);
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-library-summary {
+  min-height: 44px;
+  margin-top: 8px;
+  border-bottom: 1px solid var(--studio-line);
+  padding-bottom: 10px;
+  color: var(--studio-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-library-summary strong {
+  color: var(--studio-text);
+  font-weight: 500;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-summary-divider {
+  margin: 0 8px;
+  color: var(--studio-muted);
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-library-summary button {
+  color: var(--studio-text);
+  font-size: 12px;
+  font-weight: 500;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 248px), 1fr));
+  align-items: stretch;
+  gap: 16px;
+  margin-top: 16px;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-card {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-width: 0;
+  border: 2px solid #fff;
+  box-sizing: border-box;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-card:hover {
+  transform: none;
+  background: transparent;
+  box-shadow: none;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-card-preview {
+  aspect-ratio: 4 / 5;
+  padding: 0;
+  background: var(--studio-panel-raised);
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-card-preview .design-document-page {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  aspect-ratio: auto !important;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-card-preview .design-document-page {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-card-preview .design-document-page > img {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none;
+  max-height: none;
+  object-fit: contain;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-card-preview .design-image-preview-trigger {
+  width: 100%;
+  height: 100%;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-card-preview .design-image-preview-trigger img {
+  padding: 0;
+  object-fit: contain;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-card-status {
+  top: 12px;
+  left: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  border-radius: 4px;
+  padding: 4px 6px;
+  background: color-mix(in srgb, var(--studio-panel) 92%, transparent);
+  color: var(--studio-text);
+  font-size: 10px;
+  font-weight: 400;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-card-status::before {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-500);
+  content: "";
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-card-status-published::before { background: var(--success); }
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-card-status-failed::before { background: var(--danger); }
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-card-preview .design-favorite {
+  top: 8px;
+  right: 10px;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--studio-muted);
+  transition: color 140ms ease;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-card-preview .design-favorite:hover,
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-card-preview .design-favorite.is-favorite {
+  color: #dc2626;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-card-preview .design-favorite:focus-visible {
+  outline: 2px solid #dc2626;
+  outline-offset: 2px;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-card-details {
+  align-content: start;
+  height: 64px;
+  padding: 12px 12px 0;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-card-details > h2 {
+  display: -webkit-box;
+  height: 2.7em;
+  overflow: hidden;
+  margin: 0;
+  color: var(--studio-text);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-post-now-result {
+  margin: 0;
+  color: var(--studio-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-post-now-result.is-error { color: var(--danger); }
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-action-availability {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  margin: 0;
+  color: var(--studio-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-action-availability p { margin: 0; }
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-action-availability button {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--accent-500);
+  font: inherit;
+  cursor: pointer;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-schedule-form,
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-schedule-feedback {
+  border-color: var(--studio-line);
+  border-radius: 10px;
+  padding: 16px;
+  background: var(--studio-panel-raised);
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .section-empty-state {
+  border-color: var(--studio-line);
+  border-radius: 14px;
+  background: var(--studio-panel);
+}
+@media (max-width: 850px) {
+  html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-library-toolbar {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 650px) {
+  html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-library-toolbar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-library-toolbar .design-search { grid-column: 1 / -1; }
+  html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+    gap: 12px;
+  }
+}
+@media (max-width: 420px) {
+  html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-library-toolbar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-library-toolbar .design-search { grid-column: auto; }
 }
 
 /* Gallery: consistent contact-sheet cards, useful metadata, and a tidy selection workflow. */
@@ -16198,3 +16410,755 @@ html[data-theme-mode="light"] .ci-evidence-post-metrics { color: var(--workspace
 html[data-theme-mode="light"] .ci-evidence-summary span,html[data-theme-mode="light"] .ci-evidence-note,html[data-theme-mode="light"] .ci-evidence-profile header p,html[data-theme-mode="light"] .ci-evidence-empty,html[data-theme-mode="light"] .ci-evidence-tactics p,html[data-theme-mode="light"] .ci-evidence-dialog small,html[data-theme-mode="light"] .ci-evidence-profile small { color: var(--workspace-muted, #526174); }
 @media (max-width: 760px) { .ci-evidence-overlay { padding: 10px; } .ci-evidence-dialog { max-height: calc(100dvh - 20px); } .ci-evidence-header { padding: 16px; } .ci-evidence-dialog > .ci-evidence-summary { padding-inline: 16px; } .ci-evidence-note { margin-inline: 16px; } .ci-evidence-profiles { padding-inline: 16px; } .ci-evidence-columns { grid-template-columns: minmax(0,1fr); } .ci-evidence-post-metrics { flex-basis: 100%; min-width: 0; justify-content: flex-start; } }
 @media (max-width: 480px) { .ci-evidence-dialog > .ci-evidence-summary { grid-template-columns: 1fr; } .ci-evidence-tactics { grid-template-columns: 1fr; } .ci-evidence-profile > header { flex-direction: column; } }
+
+/* Calendar refinements follow unslop by @heydamir, CC BY 4.0. */
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page {
+  align-content: start;
+  gap: 16px;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page > * { min-width: 0; margin-block: 0; }
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-page-heading {
+  align-items: center;
+  gap: 20px;
+  margin-bottom: 4px;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-page-heading h1 {
+  margin: 0;
+  color: var(--foreground);
+  font-size: clamp(28px, 2.4vw, 34px);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-page-heading h1::after { display: none; content: none; }
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-page-heading .dashboard-lead {
+  max-width: 560px;
+  margin: 8px 0 0;
+  color: var(--studio-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-create-button {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  padding: 0 16px;
+  background: var(--accent-600);
+  background-image: none;
+  color: var(--action-primary-text);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  box-shadow: none;
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-create-button:hover {
+  background: var(--accent-700);
+  transform: none;
+  box-shadow: none;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-toolbar {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 0 12px;
+  border: 0;
+  border-bottom: 1px solid var(--studio-line);
+  padding: 0 0 12px;
+  background: transparent;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-toolbar .calendar-view-switch {
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-toolbar .calendar-create-button {
+  flex: 0 0 auto;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-month-controls { gap: 8px; }
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-month-controls > button {
+  display: grid;
+  width: 36px;
+  min-height: 36px;
+  place-items: center;
+  border: 1px solid var(--studio-line);
+  border-radius: 8px;
+  padding: 0;
+  background: var(--studio-panel);
+  color: var(--studio-text);
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-month-controls > button:hover {
+  border-color: color-mix(in srgb, var(--accent-500) 45%, var(--studio-line));
+  background: var(--studio-panel-raised);
+  transform: none;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-month-controls h2 {
+  min-width: 176px;
+  color: var(--studio-text);
+  font-size: 18px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-month-controls .calendar-today-button {
+  width: auto;
+  margin-left: 4px;
+  padding-inline: 12px;
+  font: inherit;
+  font-size: 12px;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-view-switch {
+  gap: 4px;
+  border: 1px solid var(--studio-line);
+  border-radius: 9px;
+  padding: 4px;
+  background: var(--studio-panel);
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-view-switch button {
+  min-height: 32px;
+  border: 0;
+  border-radius: 6px;
+  padding-inline: 12px;
+  background: transparent;
+  color: var(--studio-muted);
+  font-size: 12px;
+  font-weight: 400;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-view-switch button.is-active {
+  background: color-mix(in srgb, var(--accent-500) 14%, var(--studio-panel));
+  color: var(--studio-text);
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-filters {
+  min-height: 0;
+  align-items: end;
+  gap: 12px;
+  border: 0;
+  border-top: 1px solid var(--studio-line);
+  border-radius: 0;
+  padding: 12px 0 0;
+  background: transparent;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-filters label {
+  min-width: 144px;
+  gap: 5px;
+  color: var(--studio-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-filters .compact-select { min-width: 144px; }
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-filters .compact-select-trigger {
+  min-height: 36px;
+  border: 1px solid var(--studio-line);
+  border-radius: 8px;
+  padding: 0 10px;
+  background: var(--studio-panel);
+  color: var(--studio-text);
+  font-size: 12px;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-filters > button {
+  min-height: 36px;
+  border: 0;
+  padding-inline: 8px;
+  background: transparent;
+  color: var(--accent-500);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-filters > button:hover { color: var(--accent-700); }
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-filter-count {
+  margin-inline-start: auto;
+  padding: 0 0 8px;
+  color: var(--studio-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-drag-hint {
+  margin: -8px 0 0;
+  color: var(--studio-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-board-scroll {
+  overflow: auto;
+  border: 1px solid var(--studio-line);
+  border-radius: 12px;
+  padding: 12px;
+  background: var(--studio-panel);
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-board {
+  min-width: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: var(--studio-panel);
+  grid-template-rows: 40px repeat(6, minmax(132px, 1fr));
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-board-week {
+  grid-template-rows: 40px minmax(240px, 1fr);
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-board-day {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 40px minmax(320px, 1fr);
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-board .calendar-weekday {
+  display: grid;
+  min-height: 40px;
+  place-items: center;
+  border: 0;
+  border-bottom: 1px solid var(--studio-line);
+  padding: 8px 4px;
+  background: var(--studio-panel-raised);
+  color: var(--studio-muted);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1;
+  text-transform: none;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-day {
+  min-width: 0;
+  min-height: 132px;
+  overflow: hidden;
+  border-color: var(--studio-line);
+  padding: 8px;
+  background: var(--studio-panel);
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-day-outside {
+  background: color-mix(in srgb, var(--studio-panel-raised) 55%, var(--studio-panel));
+  color: var(--studio-muted);
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-day-today {
+  z-index: 1;
+  border-color: var(--studio-line);
+  background: var(--studio-panel);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-500) 48%, transparent);
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-day-heading {
+  min-height: 28px;
+  color: var(--studio-text);
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-day-heading .calendar-day-date {
+  display: grid;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-day-today .calendar-day-date {
+  background: var(--accent-500);
+  color: var(--action-primary-text);
+  font-weight: 500;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-day-events { gap: 4px; margin-top: 8px; }
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-event {
+  gap: 4px;
+  border: 1px solid var(--studio-line);
+  border-inline-start: 2px solid var(--accent-500);
+  border-radius: 8px;
+  padding: 8px;
+  background: var(--studio-panel-raised);
+  color: var(--studio-text);
+  cursor: grab;
+  text-decoration: none;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-event:active { cursor: grabbing; }
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-event:hover {
+  border-color: color-mix(in srgb, var(--accent-500) 44%, var(--studio-line));
+  background: color-mix(in srgb, var(--accent-500) 5%, var(--studio-panel-raised));
+  transform: none;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-event-published {
+  border-inline-start-color: var(--success);
+  background: color-mix(in srgb, var(--success) 5%, var(--studio-panel-raised));
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-event-failed,
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-event-needs-attention,
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-event-blocked { border-inline-start-color: var(--danger); }
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-event-meta { gap: 4px; }
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-event-time,
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-event-status,
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-event small {
+  color: var(--studio-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-event-status {
+  font-variant-numeric: normal;
+  text-transform: none;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-event strong {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--studio-text);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-board-month .calendar-event strong {
+  display: block;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-more-events {
+  min-height: 28px;
+  border: 0;
+  border-radius: 6px;
+  padding: 4px 8px;
+  background: transparent;
+  color: var(--studio-muted);
+  font-size: 11px;
+  font-weight: 400;
+  text-align: start;
+  cursor: pointer;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-more-events:hover {
+  background: color-mix(in srgb, var(--foreground) 6%, var(--studio-panel));
+  color: var(--studio-text);
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-day-drop-target:hover {
+  border-color: color-mix(in srgb, var(--accent-500) 42%, var(--studio-line));
+  background: color-mix(in srgb, var(--accent-500) 6%, var(--studio-panel));
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-empty-note {
+  margin: 0;
+  border: 1px solid var(--studio-line);
+  border-radius: 10px;
+  padding: 16px;
+  background: var(--studio-panel);
+  color: var(--studio-muted);
+  font-size: 13px;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-day-detail {
+  border-color: var(--studio-line);
+  border-radius: 14px;
+  padding: 20px;
+  background: var(--studio-panel);
+  color: var(--studio-text);
+  box-shadow: 0 16px 40px rgb(0 0 0 / 24%);
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-day-detail > header {
+  align-items: center;
+  border-bottom: 1px solid var(--studio-line);
+  padding-bottom: 16px;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-day-detail > header h2 {
+  color: var(--studio-text);
+  font-size: 20px;
+  font-weight: 500;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-day-detail > header p,
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-day-detail-post > span,
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-day-detail-post small { color: var(--studio-muted); }
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-day-detail > header p { margin-top: 4px; }
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-day-detail-list { gap: 8px; margin-top: 16px; }
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-day-detail > header button {
+  border-color: var(--studio-line);
+  border-radius: 8px;
+  background: var(--studio-panel-raised);
+  color: var(--studio-text);
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-day-detail-post {
+  border-color: var(--studio-line);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: var(--studio-panel-raised);
+  color: var(--studio-text);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-day-detail-post:hover {
+  border-color: color-mix(in srgb, var(--accent-500) 42%, var(--studio-line));
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-day-detail-actions {
+  gap: 8px;
+  border-color: var(--studio-line);
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-day-detail-actions > button {
+  min-height: 40px;
+  border-color: var(--studio-line);
+  border-radius: 8px;
+  padding-inline: 14px;
+  background: var(--studio-panel-raised);
+  color: var(--studio-text);
+  font: inherit;
+  font-size: 12px;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.calendar-page :is(a, button):focus-visible {
+  outline: 2px solid var(--accent-500);
+  outline-offset: 2px;
+}
+@media (max-width: 900px) {
+  html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-page-heading { align-items: flex-start; }
+  html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-toolbar { flex-wrap: wrap; }
+}
+@media (max-width: 620px) {
+  html[data-theme-preset] body .app-shell .dashboard-content.calendar-page { gap: 12px; }
+  html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-page-heading {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 12px;
+  }
+  html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-create-button { width: 100%; }
+  html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 12px;
+  }
+  html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-month-controls { justify-content: center; }
+  html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-month-controls h2 {
+    min-width: 0;
+    flex: 1;
+    font-size: 16px;
+  }
+  html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-view-switch { width: 100%; }
+  html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-view-switch button { flex: 1; }
+  html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-filters { flex-wrap: wrap; }
+  html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-filters label {
+    min-width: calc(50% - 6px);
+    flex: 1 1 calc(50% - 6px);
+  }
+  html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-filter-count { padding-bottom: 0; }
+  html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-board-month,
+  html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-board-week { min-width: 700px; }
+  html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-board-day { min-width: 0; }
+  html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-day { min-height: 116px; padding: 6px; }
+  html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-day-detail { padding: 16px; }
+  html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-day-detail-actions { align-items: stretch; flex-direction: column-reverse; }
+  html[data-theme-preset] body .app-shell .dashboard-content.calendar-page .calendar-day-detail-actions > :is(button, .button) { justify-content: center; }
+}
+
+/* Saved Designs artwork fills its fixed card frame in either theme mode. */
+html[data-theme-mode] body .app-shell .designs-page .design-grid {
+  align-items: stretch;
+  gap: 16px;
+}
+html[data-theme-mode] body .app-shell .designs-page .design-card {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  border: 2px solid #fff;
+  box-sizing: border-box;
+  border-radius: 0;
+  background: transparent;
+}
+html[data-theme-mode] body .app-shell .designs-page .design-card-preview {
+  aspect-ratio: 4 / 5;
+  padding: 0;
+}
+html[data-theme-mode] body .app-shell .designs-page .design-card-preview .design-document-page {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  aspect-ratio: auto !important;
+  box-shadow: none;
+}
+html[data-theme-mode] body .app-shell .designs-page .design-card-preview .design-document-page > img {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none;
+  max-height: none;
+  object-fit: contain;
+}
+html[data-theme-mode] body .app-shell .designs-page .design-card-preview .design-image-preview-trigger {
+  width: 100%;
+  height: 100%;
+}
+html[data-theme-mode] body .app-shell .designs-page .design-card-preview .design-image-preview-trigger img {
+  padding: 0;
+  object-fit: contain;
+}
+html[data-theme-mode] body .app-shell .designs-page .design-card-preview .design-favorite {
+  top: 8px;
+  right: 10px;
+  width: 40px;
+  height: 40px;
+}
+html[data-theme-mode] body .app-shell .designs-page .design-card-preview .design-favorite:hover,
+html[data-theme-mode] body .app-shell .designs-page .design-card-preview .design-favorite.is-favorite {
+  color: #dc2626;
+}
+html[data-theme-mode] body .app-shell .designs-page .design-card-preview .design-favorite:focus-visible {
+  outline: 2px solid #dc2626;
+  outline-offset: 2px;
+}
+html[data-theme-mode] body .app-shell .designs-page .design-card-details {
+  height: 64px;
+  gap: 0;
+  padding: 12px 12px 0;
+}
+html[data-theme-mode] body .app-shell .designs-page .design-card-details > h2 {
+  display: -webkit-box;
+  height: 2.7em;
+  overflow: hidden;
+  margin: 0;
+  color: var(--studio-text);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* Reference-style date, time, and time-zone selection in the design preview. */
+.media-post-preview-dialog:has(.design-schedule-form) {
+  width: min(calc(100vw - 32px), 900px);
+  height: min(90vh, 700px);
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.media-post-preview-dialog:has(.design-schedule-form) .media-post-preview-media,
+.media-post-preview-dialog:has(.design-schedule-form) .media-post-preview-caption > .media-post-preview-avatar {
+  display: none;
+}
+.media-post-preview-dialog:has(.design-schedule-form) .media-post-preview-panel {
+  grid-template-rows: 72px minmax(0, 1fr) 46px;
+}
+.media-post-preview-dialog:has(.design-schedule-form) .media-post-preview-caption > div {
+  flex: 1 1 0;
+  width: 100%;
+}
+.media-post-preview-dialog .design-schedule-form {
+  display: grid;
+  width: 100%;
+  max-width: none;
+  gap: 12px;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--studio-text);
+}
+.design-schedule-picker {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1.4fr) minmax(240px, .85fr);
+  gap: 12px;
+}
+.design-schedule-calendar,
+.design-schedule-times {
+  display: grid;
+  min-width: 0;
+  align-content: stretch;
+  gap: 12px;
+  border: 1px solid var(--studio-line);
+  border-radius: 12px;
+  padding: 16px;
+  background: var(--studio-panel);
+}
+.design-schedule-calendar { align-content: start; }
+.design-schedule-times { min-height: 0; grid-template-rows: auto minmax(0, 1fr) auto; }
+.design-schedule-month {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) 36px;
+  align-items: center;
+  gap: 8px;
+}
+.design-schedule-month h3,
+.design-schedule-times > header h3 {
+  margin: 0;
+  color: var(--studio-text);
+  font-size: 16px;
+  font-weight: 500;
+  text-align: center;
+}
+.design-schedule-month > button {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  padding: 0;
+  background: transparent;
+  color: var(--studio-text);
+  cursor: pointer;
+}
+.design-schedule-month > button:hover { background: var(--studio-panel-raised); }
+.design-schedule-weekdays,
+.design-schedule-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+.design-schedule-weekdays span {
+  display: grid;
+  min-height: 28px;
+  place-items: center;
+  color: var(--studio-muted);
+  font-size: 12px;
+}
+.design-schedule-day {
+  display: grid;
+  width: 100%;
+  aspect-ratio: 1;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  padding: 0;
+  background: transparent;
+  color: var(--studio-text);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.design-schedule-day:hover:not(:disabled) { background: var(--studio-panel-raised); }
+.design-schedule-day.is-today:not(.is-selected) {
+  background: color-mix(in srgb, var(--success) 18%, var(--studio-panel));
+  color: var(--success);
+}
+.design-schedule-day.is-selected {
+  background: color-mix(in srgb, var(--success) 72%, var(--studio-text));
+  color: var(--studio-panel);
+}
+.design-schedule-day:disabled { color: var(--studio-muted); cursor: not-allowed; opacity: .48; }
+.design-schedule-day:focus-visible,
+.design-schedule-month > button:focus-visible {
+  outline: 2px solid var(--success);
+  outline-offset: 2px;
+}
+.design-schedule-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  border-top: 1px solid var(--studio-line);
+  padding-top: 12px;
+  color: var(--studio-muted);
+  font-size: 11px;
+}
+.design-schedule-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.design-schedule-legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--studio-line);
+}
+.design-schedule-legend i.is-selected { background: var(--success); }
+.design-schedule-legend i.is-today { background: color-mix(in srgb, var(--success) 40%, var(--studio-panel)); }
+.design-schedule-times > header {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  gap: 10px;
+  color: var(--studio-text);
+}
+.design-schedule-times > header h3 { text-align: left; }
+.design-schedule-time-grid {
+  display: grid;
+  min-height: 0;
+  max-height: 286px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  gap: 8px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.design-schedule-time-grid > button {
+  min-width: 0;
+  min-height: 36px;
+  border: 1px solid var(--studio-line);
+  border-radius: 18px;
+  padding: 0 8px;
+  background: var(--studio-panel);
+  color: var(--studio-text);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.design-schedule-time-grid > button:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--success) 45%, var(--studio-line));
+  background: color-mix(in srgb, var(--success) 10%, var(--studio-panel));
+}
+.design-schedule-time-grid > button.is-selected {
+  border-color: color-mix(in srgb, var(--success) 72%, var(--studio-text));
+  background: color-mix(in srgb, var(--success) 72%, var(--studio-text));
+  color: var(--studio-panel);
+}
+.design-schedule-time-grid > button:disabled { color: var(--studio-muted); cursor: not-allowed; opacity: .42; }
+.design-schedule-time-grid > button:focus-visible,
+.design-schedule-timezone-control select:focus-visible {
+  outline: 2px solid var(--success);
+  outline-offset: 2px;
+}
+.design-schedule-timezone {
+  display: grid;
+  gap: 6px;
+  border-top: 1px solid var(--studio-line);
+  padding-top: 12px;
+}
+.design-schedule-timezone-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--studio-muted);
+  font-size: 12px;
+}
+.design-schedule-timezone-control { position: relative; }
+.design-schedule-timezone-control select {
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  border: 0;
+  padding: 0 24px 0 0;
+  background: transparent;
+  color: var(--studio-text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.design-schedule-timezone-control > svg {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  color: var(--studio-muted);
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+.media-post-preview-dialog .design-schedule-form > .form-error { margin: 0; }
+.media-post-preview-dialog .design-schedule-platforms {
+  margin: 0;
+  color: var(--studio-muted);
+  font-size: 12px;
+}
+.media-post-preview-dialog .design-schedule-form .content-editor-actions { justify-content: flex-end; }
+@media (max-width: 760px) {
+  .media-post-preview-dialog:has(.design-schedule-form) {
+    width: min(100%, 520px);
+    height: min(92vh, 820px);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .media-post-preview-dialog:has(.design-schedule-form) .media-post-preview-panel {
+    grid-template-rows: 64px minmax(0, 1fr) 42px;
+  }
+  .design-schedule-picker { grid-template-columns: minmax(0, 1fr); }
+  .design-schedule-time-grid { max-height: 220px; }
+}

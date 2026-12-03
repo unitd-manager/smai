@@ -217,23 +217,10 @@ export function CalendarClient() {
     <section className="dashboard-content calendar-page">
       <header className="calendar-page-heading">
         <div>
-          <p className="eyebrow">Publishing · Calendar</p>
           <h1>Publishing calendar</h1>
-          <p className="dashboard-lead">See what is scheduled and published across your channels.</p>
+          <p className="dashboard-lead">Plan scheduled posts and review published posts across your channels.</p>
         </div>
-        <Link className="button button-gold calendar-create-button" href={`/dashboard/create?date=${todayKey}`}><Plus size={17} aria-hidden="true" />Create a post</Link>
       </header>
-      <div className="calendar-toolbar">
-        <div className="calendar-month-controls">
-          <button type="button" aria-label="Previous calendar period" onClick={() => moveCalendar(-1)}><ChevronLeft size={19} /></button>
-          <h2>{monthLabel}</h2>
-          <button type="button" aria-label="Next calendar period" onClick={() => moveCalendar(1)}><ChevronRight size={19} /></button>
-          <button type="button" className="calendar-today-button" onClick={() => { const now = new Date(); setMonth(new Date(now.getFullYear(), now.getMonth(), 1)); setFocusDate(dayKey(now)); }}>Today</button>
-        </div>
-        <div className="calendar-view-switch" role="group" aria-label="Calendar view">
-          {(["month", "week", "day"] as const).map((view) => <button key={view} type="button" aria-pressed={calendarView === view} className={calendarView === view ? "is-active" : ""} onClick={() => setCalendarView(view)}>{view[0]!.toUpperCase() + view.slice(1)}</button>)}
-        </div>
-      </div>
       <div className="calendar-filters">
         <label>Platform
           <CompactSelect aria-label="Platform filter" value={platformFilter} onChange={(event) => setPlatformFilter(event.target.value)}>
@@ -250,38 +237,50 @@ export function CalendarClient() {
         {(platformFilter !== "all" || statusFilter !== "all") && <button type="button" onClick={() => { setPlatformFilter("all"); setStatusFilter("all"); }}>Clear filters</button>}
         <span className="calendar-filter-count">{filteredPosts.length} {filteredPosts.length === 1 ? "post" : "posts"}</span>
       </div>
-      <p className="calendar-drag-hint">Drag a scheduled post to another day to change its date. Its local time and time zone stay the same.</p>
+      <p className="calendar-drag-hint">Drag a scheduled post to move it. Its local time and time zone stay the same.</p>
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="calendar-board-scroll">
+        <div className="calendar-toolbar">
+          <div className="calendar-month-controls">
+            <button type="button" aria-label="Previous calendar period" onClick={() => moveCalendar(-1)}><ChevronLeft size={19} /></button>
+            <h2>{monthLabel}</h2>
+            <button type="button" aria-label="Next calendar period" onClick={() => moveCalendar(1)}><ChevronRight size={19} /></button>
+            <button type="button" className="calendar-today-button" onClick={() => { const now = new Date(); setMonth(new Date(now.getFullYear(), now.getMonth(), 1)); setFocusDate(dayKey(now)); }}>Today</button>
+          </div>
+          <div className="calendar-view-switch" role="group" aria-label="Calendar view">
+            {(["month", "week", "day"] as const).map((view) => <button key={view} type="button" aria-pressed={calendarView === view} className={calendarView === view ? "is-active" : ""} onClick={() => setCalendarView(view)}>{view[0]!.toUpperCase() + view.slice(1)}</button>)}
+          </div>
+          <Link className="button button-gold calendar-create-button" href={`/dashboard/create?date=${focusDate || todayKey}`}><Plus size={16} aria-hidden="true" />Add post</Link>
+        </div>
         <div className={`calendar-board calendar-board-${calendarView}`} aria-label={monthLabel}>
           {(calendarView === "day" ? [new Intl.DateTimeFormat("en", { weekday: "long" }).format(visibleDays[0]!)] : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]).map((weekday) => <div className="calendar-weekday" key={weekday}>{weekday}</div>)}
           {visibleDays.map((date) => {
           const key = dayKey(date);
           const dayPosts = postsByDay.get(key) ?? [];
+          const previewLimit = calendarView === "month" ? 1 : 3;
           const inMonth = calendarView !== "month" || date.getMonth() === month.getMonth();
           return (
             <article className={`calendar-day${inMonth ? "" : " calendar-day-outside"}${key === todayKey ? " calendar-day-today" : ""}${draggedPostId ? " calendar-day-drop-target" : ""}`} key={key} onDragOver={(event) => { if (draggedPostId) event.preventDefault(); }} onDrop={(event) => { event.preventDefault(); if (draggedPostId) void reschedulePost(draggedPostId, key); }}>
               <div className="calendar-day-heading">
                 <button type="button" className="calendar-day-date" aria-label={`Focus ${formatCalendarDate(date)}`} aria-pressed={focusDate === key} onClick={() => setFocusDate(key)}>{date.getDate()}</button>
-                <Link className="calendar-add-day" href={`/dashboard/create?date=${key}`} aria-label={`Create a post for ${formatCalendarDate(date)}`}><Plus size={14} aria-hidden="true" /><span>Add</span></Link>
               </div>
               <div className="calendar-day-events">
-                {dayPosts.slice(0, 3).map((post) => (
+                {dayPosts.slice(0, previewLimit).map((post) => (
                   <Link draggable={post.status === "SCHEDULED"} onDragStart={() => setDraggedPostId(post.id)} onDragEnd={() => setDraggedPostId("")} className={`calendar-event calendar-event-${post.status.toLowerCase().replaceAll("_", "-")}`} href="/dashboard/posts" key={post.id}>
                     <span className="calendar-event-meta"><span className="calendar-event-time">{postTimeLabel(post)}</span><span className="calendar-event-status">{post.status.toLowerCase().replaceAll("_", " ")}</span></span>
                     <strong>{post.title ?? "Untitled post"}</strong>
                     <small>{post.targets.map((target) => target.platform).join(", ")}</small>
                   </Link>
                 ))}
-                {dayPosts.length > 3 && <button type="button" className="calendar-more-events" onClick={() => setSelectedDay(key)} aria-label={`View all ${dayPosts.length} posts on ${formatCalendarDate(date)}`}>+{dayPosts.length - 3} more</button>}
+                {dayPosts.length > previewLimit && <button type="button" className="calendar-more-events" onClick={() => setSelectedDay(key)} aria-label={`View all ${dayPosts.length} posts on ${formatCalendarDate(date)}`}>+{dayPosts.length - previewLimit} more</button>}
               </div>
             </article>
           );
           })}
         </div>
       </div>
-      {loading && <p className="loading-label" role="status">Loading scheduled posts…</p>}
-      {!loading && posts.length === 0 && <p className="calendar-empty-note">No posts yet. The calendar is ready—choose any date above to draft and schedule your first post.</p>}
+      {loading && <p className="loading-label" role="status">Loading calendar…</p>}
+      {!loading && posts.length === 0 && <p className="calendar-empty-note">No posts yet. Choose a date to create your first post.</p>}
       {!loading && posts.length > 0 && filteredPosts.length === 0 && <p className="calendar-empty-note">No posts match these filters. Clear the filters to see all calendar activity.</p>}
       {selectedDay && selectedDate && (
         <div className="design-lightbox-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedDay(null); }}>
@@ -307,7 +306,7 @@ export function CalendarClient() {
             </div>
             <footer className="calendar-day-detail-actions">
               <button type="button" onClick={() => setSelectedDay(null)}>Close</button>
-              <Link className="button button-gold" href={`/dashboard/create?date=${selectedDay}`} onClick={() => setSelectedDay(null)}><Plus size={16} />Create for this day</Link>
+              <Link className="button button-gold calendar-create-button" href={`/dashboard/create?date=${selectedDay}`} onClick={() => setSelectedDay(null)}><Plus size={16} aria-hidden="true" />Create for this day</Link>
             </footer>
           </section>
         </div>
