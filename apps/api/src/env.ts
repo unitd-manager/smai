@@ -28,6 +28,10 @@ const envSchema = z.object({
     (value) => (value === "" ? undefined : value),
     z.string().url().optional(),
   ),
+  META_WEBHOOK_VERIFY_TOKEN: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+    z.string().min(32).optional(),
+  ),
   INSTAGRAM_APP_ID: z.preprocess((value) => (value === "" ? undefined : value), z.string().optional()),
   INSTAGRAM_APP_SECRET: z.preprocess((value) => (value === "" ? undefined : value), z.string().optional()),
   INSTAGRAM_REDIRECT_URI: z.preprocess(

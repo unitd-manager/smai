@@ -8,6 +8,7 @@ import { sendDueApprovalEmails } from "./services/approval-email.js";
 import { runInstagramAutopilot } from "./services/instagram-autopilot.js";
 import { enqueueDueCompetitorRefreshes, runCompetitorResearchJobs } from "./services/competitor-research-worker.js";
 import { enqueueDueContentStrategyReviews, runContentStrategyJobs } from "./services/content-strategy-worker.js";
+import { cleanupInboxAutomationEvents, runInboxAutomationJobs } from "./services/inbox-automation.js";
 import { closeTenantProvisioner, runTenantProvisioningJobs } from "./services/tenant-provisioning.js";
 import { closeTenantClients, runForEachReadyTenant } from "./services/tenant-db.js";
 import { centralPrisma } from "./db.js";
@@ -103,6 +104,18 @@ const contentStrategyWorker = setInterval(() => {
   });
 }, 2_000);
 contentStrategyWorker.unref();
+const inboxAutomationWorker = setInterval(() => {
+  void runTenantWorker("inbox-automation", runInboxAutomationJobs).catch((error: unknown) => {
+    console.error("Inbox automation worker failed.", error);
+  });
+}, 3_000);
+inboxAutomationWorker.unref();
+const inboxAutomationCleanupWorker = setInterval(() => {
+  void runTenantWorker("inbox-automation-cleanup", cleanupInboxAutomationEvents).catch((error: unknown) => {
+    console.error("Inbox automation retention cleanup failed.", error);
+  });
+}, 60 * 60 * 1000);
+inboxAutomationCleanupWorker.unref();
 const contentStrategyReviewScheduler = setInterval(() => {
   void runTenantWorker("content-strategy-review-scheduler", enqueueDueContentStrategyReviews).catch((error: unknown) => {
     console.error("Evidence-based content strategy review scheduling failed.", error);
@@ -114,6 +127,12 @@ void runTenantWorker("content-strategy-review-scheduler", enqueueDueContentStrat
 });
 void runTenantWorker("content-strategy", runContentStrategyJobs).catch((error: unknown) => {
   console.error("Brand content strategy startup recovery failed.", error);
+});
+void runTenantWorker("inbox-automation", runInboxAutomationJobs).catch((error: unknown) => {
+  console.error("Inbox automation startup recovery failed.", error);
+});
+void runTenantWorker("inbox-automation-cleanup", cleanupInboxAutomationEvents).catch((error: unknown) => {
+  console.error("Inbox automation retention cleanup startup failed.", error);
 });
 void runTenantWorker("competitor-refresh-scheduler", enqueueDueCompetitorRefreshes).catch((error: unknown) => {
   console.error("Competitor refresh startup scheduling failed.", error);

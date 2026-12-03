@@ -557,6 +557,9 @@ router.delete("/:id", requireWritableWorkspace, async (req, res, next) => {
       res.status(404).json({ error: "Connected social account not found." });
       return;
     }
+    await prisma.inboxAutomationEvent.deleteMany({ where: { accountId: account.id } });
+    await prisma.inboxAutomationRule.deleteMany({ where: { accountId: account.id } });
+    await prisma.inboxAutomationConfig.deleteMany({ where: { accountId: account.id } });
     await prisma.$transaction(async (tx) => {
       await tx.socialAccount.update({
         where: { id: account.id },

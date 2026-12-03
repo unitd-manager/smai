@@ -69,7 +69,7 @@ export default function PrivacyPolicyPage() {
 
         <section id="ai-features">
           <h2><span className="legal-section-index">05</span><span>AI features</span></h2>
-          <p>When you request AI generation, your prompt and relevant brand-profile information are sent to the configured AI provider. Video generation may also send the image and instructions you select to Magic Hour. <strong>TODO: Confirm the production providers and their data retention and model-training terms before making a no-training statement.</strong></p>
+          <p>When you request AI generation, your prompt and relevant brand-profile information are sent to the configured AI provider. If you enable Inbox AI replies, the customer&apos;s latest message, up to 10 recent conversation turns, and relevant Brand Profile information are sent to the configured AI provider to prepare a reply. Replies that cannot be grounded in saved business facts are handed to a workspace owner or administrator. Video generation may also send the image and instructions you select to Magic Hour. <strong>TODO: Confirm the production providers and their data retention and model-training terms before making a no-training statement.</strong></p>
         </section>
 
         <section id="sharing-data">
@@ -99,7 +99,7 @@ export default function PrivacyPolicyPage() {
 
         <section id="retention">
           <h2><span className="legal-section-index">10</span><span>Retention</span></h2>
-          <p>When a connected account is disconnected, its stored access token is cleared. Meta deauthorization and data-deletion callbacks remove matched connection records and associated platform data from the Service. Some workspace content may remain available to other workspace members.</p>
+          <p>When a connected account is disconnected, its stored access token, Inbox automation settings, keyword rules, queued events, and stored conversation text are deleted. For enabled AI replies, recent conversation text is retained in the tenant database for up to 30 days to provide context, then automatically removed. Meta deauthorization and data-deletion callbacks remove matched connection records and associated platform data from the Service. Some workspace content may remain available to other workspace members.</p>
           <p><strong>TODO:</strong> Confirm and publish retention periods for account, content, logs, billing/legal records, backups, and deletion-request status records.</p>
         </section>
 

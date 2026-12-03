@@ -1,5 +1,6 @@
-import { PrismaClient as LegacyPrismaClient } from "@prisma/client";
+import type { PrismaClient as LegacyPrismaClient } from "@prisma/client";
 import { PrismaClient as CentralPrismaClient } from "./generated/central/index.js";
+import type { PrismaClient as TenantPrismaClient } from "./generated/tenant/index.js";
 import { tenantDatabaseContext } from "./database-context.js";
 import { env } from "./env.js";
 
@@ -25,7 +26,12 @@ const centralModels = new Set([
   "tenantDatabase",
 ]);
 
-export const prisma = new Proxy({} as LegacyPrismaClient, {
+type TenantAutomationModels = Pick<
+  TenantPrismaClient,
+  "inboxAutomationConfig" | "inboxAutomationRule" | "inboxAutomationEvent"
+>;
+
+export const prisma = new Proxy({} as LegacyPrismaClient & TenantAutomationModels, {
   get(_target, property) {
     if (typeof property !== "string") return undefined;
     const contextClient = tenantDatabaseContext.getStore()?.client;
