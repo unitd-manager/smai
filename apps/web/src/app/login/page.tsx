@@ -11,12 +11,12 @@ export const metadata: Metadata = {
 
 export default function LoginPage() {
   return (
-    <main className="auth-page">
+    <main className="auth-page auth-page-login">
       <Link href="/" className="auth-brand"><Logo /></Link>
       <section className="auth-panel">
-        <p className="eyebrow">WELCOME BACK</p>
-        <h1>Make room for <em>great work.</em></h1>
-        <p className="auth-intro">Sign in to continue to your content workspace.</p>
+        <p className="eyebrow">Account access</p>
+        <h1>Your content workspace</h1>
+        <p className="auth-intro">Sign in to continue.</p>
         <AuthForm mode="login" />
       </section>
     </main>
