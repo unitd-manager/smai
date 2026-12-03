@@ -111,6 +111,9 @@ model Workspace {
   strategyValidationRuns   StrategyValidationRun[]
   teamInvites              TeamInvite[]
   contentVersions          ContentVersion[]
+  inboxAutomationConfigs   InboxAutomationConfig[]
+  inboxAutomationRules     InboxAutomationRule[]
+  inboxAutomationEvents    InboxAutomationEvent[]
   tenantDatabase           TenantDatabase?
 
   @@index([resellerId])
@@ -389,6 +392,9 @@ model SocialAccount {
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
   workspace         Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  automationConfig  InboxAutomationConfig?
+  automationRules   InboxAutomationRule[]
+  automationEvents  InboxAutomationEvent[]
 
   @@unique([provider, providerAccountId])
   @@index([workspaceId, resellerId])
@@ -733,6 +739,65 @@ model InboxItem {
 
   @@unique([platform, externalId])
   @@index([workspaceId, resellerId, status, receivedAt])
+}
+
+model InboxAutomationConfig {
+  id                  String        @id @default(cuid())
+  workspaceId         String
+  accountId           String        @unique
+  enabled             Boolean       @default(false)
+  aiRepliesEnabled    Boolean       @default(false)
+  autoOptimizeEnabled Boolean       @default(false)
+  subscriptionStatus  String        @default("NOT_SUBSCRIBED") @db.VarChar(32)
+  subscriptionError   String?       @db.Text
+  lastWebhookAt       DateTime?
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+  workspace           Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  account             SocialAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, enabled])
+}
+
+model InboxAutomationRule {
+  id           String        @id @default(cuid())
+  workspaceId  String
+  accountId    String
+  name         String        @db.VarChar(120)
+  keywords     Json
+  responseText String        @db.Text
+  linkUrl      String?       @db.VarChar(2048)
+  enabled      Boolean       @default(true)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  workspace    Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  account      SocialAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, accountId, enabled])
+}
+
+model InboxAutomationEvent {
+  id              String        @id @default(cuid())
+  workspaceId     String
+  accountId       String
+  provider        String        @db.VarChar(32)
+  eventType       String        @db.VarChar(32)
+  externalEventId String        @db.VarChar(191)
+  senderKey       String?       @db.VarChar(64)
+  payload         Json?
+  status          String        @default("QUEUED") @db.VarChar(32)
+  lockedAt        DateTime?
+  outcome         String?       @db.VarChar(32)
+  error           String?       @db.Text
+  createdAt       DateTime      @default(now())
+  processedAt     DateTime?
+  workspace       Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  account         SocialAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, externalEventId])
+  @@index([status, createdAt])
+  @@index([workspaceId, accountId, createdAt])
+  @@index([accountId, senderKey, createdAt])
 }
 
 model Notification {

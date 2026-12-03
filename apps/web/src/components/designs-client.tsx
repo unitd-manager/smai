@@ -115,6 +115,7 @@ export function DesignsClient() {
   const [previewDocumentId, setPreviewDocumentId] = useState("");
   const [brands, setBrands] = useState<BrandOption[]>([]);
   const [loading, setLoading] = useState(true);
+  const [contentLoading, setContentLoading] = useState(true);
   const [busyId, setBusyId] = useState("");
   const [error, setError] = useState("");
   const [contentLoadError, setContentLoadError] = useState("");
@@ -154,11 +155,14 @@ export function DesignsClient() {
       if (selectedBrand !== "active") params.set("brandId", selectedBrand);
       const filter = `?${params}`;
       setContentLoadError("");
-      void apiRequest<{ items: GeneratedContent[] }>(`/api/content${filter}`)
+      setContentLoading(true);
+      const contentRequest = apiRequest<{ items: GeneratedContent[] }>(`/api/content${filter}`)
         .then((response) => setContentById(Object.fromEntries(response.items.map((item) => [item.id, item]))))
-        .catch((requestError: unknown) => setContentLoadError(requestError instanceof Error ? requestError.message : "Could not load related post details."));
+        .catch((requestError: unknown) => setContentLoadError(requestError instanceof Error ? requestError.message : "Could not load related post details."))
+        .finally(() => setContentLoading(false));
       const response = await apiRequest<{ designs: Design[] }>(`/api/designs${filter}`);
       setDesigns(response.designs);
+      void contentRequest;
       setError("");
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not load designs.");
@@ -455,7 +459,7 @@ export function DesignsClient() {
               setError("");
               setNotice("");
             };
-            const scheduleForm = generatedContentId && content && schedulingDesignId === selectedDesign.id ? scheduleConfirmation ? (
+            const scheduleForm = schedulingDesignId === selectedDesign.id ? scheduleConfirmation ? (
               <div className="design-schedule-form">
                 <h3>Post scheduled</h3>
                 <p role="status">{scheduleConfirmation}</p>
@@ -467,7 +471,7 @@ export function DesignsClient() {
                   }}>Done</button>
                 </div>
               </div>
-            ) : (
+            ) : content ? (
               <form className="design-schedule-form" onSubmit={(event) => void scheduleSavedDesign(event, selectedDesign, content)}>
                 <h3>Schedule this design</h3>
                 <p>Choose when to publish this saved design with its source post caption.</p>
@@ -488,6 +492,18 @@ export function DesignsClient() {
                   <button type="button" disabled={busy} onClick={() => setSchedulingDesignId("")}>Cancel</button>
                 </div>
               </form>
+            ) : generatedContentId && contentLoading ? (
+              <p className="design-schedule-feedback" role="status">Loading the source post details…</p>
+            ) : generatedContentId ? (
+              <div className="design-schedule-feedback" role="alert">
+                <p>The source post details are unavailable, so this design cannot be scheduled yet.</p>
+                <button type="button" onClick={() => void loadDesigns()}>Retry loading</button>
+              </div>
+            ) : (
+              <div className="design-schedule-feedback">
+                <p>This saved design has no linked post or caption. Create or link post content before scheduling.</p>
+                <Link href="/dashboard/create">Create content</Link>
+              </div>
             ) : null;
             return <article className="design-card" key={set.id}>
               <div className="design-card-preview">
@@ -515,7 +531,6 @@ export function DesignsClient() {
                         </section>}
                         {content?.contentJson.caption && <p className="design-post-caption">{content.contentJson.caption}</p>}
                         {content?.contentJson.hashtags && content.contentJson.hashtags.length > 0 && <p className="design-post-hashtags">{content.contentJson.hashtags.map((tag) => tag.startsWith("#") ? tag : `#${tag}`).join(" ")}</p>}
-                        {scheduleForm}
                         {content?.request && <details className="design-source-brief"><summary>Original creation brief</summary><p>{content.request}</p></details>}
                         {editingDesignId === selectedDesign.id ? <div className="content-editor">
                           <label>Design title<input value={editedTitle} onChange={(event) => setEditedTitle(event.target.value)} /></label>
@@ -540,7 +555,6 @@ export function DesignsClient() {
                         {error && <p className="form-error" role="alert">{error}</p>}
                       </>}
                       modalActions={<>
-                        {generatedContentId && content && <button type="button" role="menuitem" disabled={busy} onClick={toggleScheduleForm}>{schedulingDesignId === selectedDesign.id ? "Close schedule" : "Schedule post"}</button>}
                         {generatedContentId && <Link href={`/dashboard/content?edit=${encodeURIComponent(generatedContentId)}`} role="menuitem">Edit content</Link>}
                         <button type="button" role="menuitem" disabled={busy} onClick={() => void duplicate(selectedDesign)}>Duplicate design</button>
                         <button type="button" role="menuitem" onClick={() => toggleFavorite(set.id)}>{favorites.includes(set.id) ? "Remove favorite" : "Add favorite"}</button>
@@ -552,11 +566,9 @@ export function DesignsClient() {
                         <p className="design-post-date">{new Date(selectedDesign.createdAt).toLocaleDateString()} · {set.designs.length} style option{set.designs.length === 1 ? "" : "s"}</p>
                         {content?.contentJson.caption && <p className="design-post-caption">{content.contentJson.caption}</p>}
                         {content?.contentJson.hashtags?.length ? <p className="design-post-hashtags">{content.contentJson.hashtags.map((tag) => tag.startsWith("#") ? tag : `#${tag}`).join(" ")}</p> : null}
-                        {scheduleForm}
                         {content?.request && <details className="design-source-brief"><summary>Original creation brief</summary><p>{content.request}</p></details>}
                       </>} modalActions={<>
                         <button type="button" role="menuitem" disabled={busy} onClick={() => void loadDesignDocument(selectedDesign)}>Load artwork for editing</button>
-                        {generatedContentId && content && <button type="button" role="menuitem" disabled={busy} onClick={toggleScheduleForm}>{schedulingDesignId === selectedDesign.id ? "Close schedule" : "Schedule post"}</button>}
                         {generatedContentId && <Link href={`/dashboard/content?edit=${encodeURIComponent(generatedContentId)}`} role="menuitem">Edit content</Link>}
                         <button type="button" role="menuitem" disabled={busy} onClick={() => void duplicate(selectedDesign)}>Duplicate design</button>
                         <button type="button" role="menuitem" onClick={() => toggleFavorite(set.id)}>{favorites.includes(set.id) ? "Remove favorite" : "Add favorite"}</button>
@@ -578,6 +590,14 @@ export function DesignsClient() {
                   {content?.request ? <p>{content.request}</p> : <p>Source prompt is not available for this saved design.</p>}
                   {generatedContentId && <Link href={`/dashboard/content?edit=${encodeURIComponent(generatedContentId)}`}>View source post</Link>}
                 </details>
+                <div className="design-card-actions">
+                  <button type="button" className="button button-gold" disabled={busy || contentLoading || !generatedContentId} onClick={toggleScheduleForm}>
+                    {contentLoading && generatedContentId ? "Loading post…" : schedulingDesignId === selectedDesign.id ? "Close scheduler" : "Schedule post"}
+                  </button>
+                  {!generatedContentId && <span>This design needs a linked post and caption before it can be scheduled.</span>}
+                  {generatedContentId && !content && !contentLoading && <span>Post details could not be loaded. Retry to schedule this design.</span>}
+                </div>
+                {scheduleForm}
               </div>
             </article>;
           })}

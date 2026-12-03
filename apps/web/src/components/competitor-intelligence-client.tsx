@@ -299,6 +299,7 @@ export function CompetitorIntelligenceClient() {
   const logoScansStarted = useRef(new Set<string>());
   const [data, setData] = useState<CompetitorResponse | null>(null);
   const [selectedId, setSelectedId] = useState("");
+  const [showCollectedEvidence, setShowCollectedEvidence] = useState(false);
   const [form, setForm] = useState<ProfileForm>(emptyProfile);
   const [showProfileForm, setShowProfileForm] = useState(false);
   const [profileFormPlacement, setProfileFormPlacement] = useState<"page" | "empty">("page");
@@ -441,6 +442,7 @@ export function CompetitorIntelligenceClient() {
     }
     return [...uniquePosts.values()];
   });
+  const capturedPostMetricFields = allCompetitorPosts.reduce((total, item) => total + Object.values(item.post.metrics).filter((value) => typeof value === "number" && Number.isFinite(value)).length, 0);
   const topViewedPosts = [...allCompetitorPosts].filter(({ post }) => typeof post.metrics.views === "number")
     .sort((left, right) => (right.post.metrics.views ?? 0) - (left.post.metrics.views ?? 0)).slice(0, 3);
   const topInteractedPosts = [...allCompetitorPosts].filter(({ interactions }) => interactions !== null)
@@ -779,6 +781,13 @@ export function CompetitorIntelligenceClient() {
     ...(data?.dataCollection.youtubeApiAvailable && !data?.dataCollection.apifyConfiguredPlatforms?.includes("YouTube") ? ["YouTube Data API"] : []),
     ...(data?.dataCollection.xApiAvailable && !data?.dataCollection.apifyConfiguredPlatforms?.includes("X") ? ["X API"] : []),
   ];
+
+  useEffect(() => {
+    if (!showCollectedEvidence) return;
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") setShowCollectedEvidence(false); };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showCollectedEvidence]);
 
   return (
     <section className="dashboard-content competitor-page ci-page">
@@ -2376,12 +2385,12 @@ html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-pro
         <span className={data.dataCollection.instagramCompetitorInsightsAvailable || data.dataCollection.apifyConfiguredPlatforms?.includes("Instagram") ? "is-ready" : ""}>Instagram {data.dataCollection.instagramCompetitorInsightsAvailable ? "Meta API ready" : data.dataCollection.apifyConfiguredPlatforms?.includes("Instagram") ? "Public collection ready" : "Meta access needed"}</span>
         <span className={data.dataCollection.youtubeApiAvailable || data.dataCollection.apifyConfiguredPlatforms?.includes("YouTube") ? "is-ready" : ""}>YouTube {data.dataCollection.youtubeApiAvailable ? "API ready" : data.dataCollection.apifyConfiguredPlatforms?.includes("YouTube") ? "Public collection ready" : "API key needed"}</span>
         <span className={data.dataCollection.xApiAvailable || data.dataCollection.apifyConfiguredPlatforms?.includes("X") ? "is-ready" : ""}>X {data.dataCollection.xApiAvailable ? "API ready" : data.dataCollection.apifyConfiguredPlatforms?.includes("X") ? "Public collection ready" : "API token needed"}</span>
-        <Link href="/dashboard/system-status">Setup details <ArrowRight size={13} aria-hidden="true" /></Link>
+        <button type="button" onClick={() => setShowCollectedEvidence(true)}>Collected evidence <ArrowRight size={13} aria-hidden="true" /></button>
       </div>}
       {data && <section className="ci-analytics-capabilities" aria-labelledby="ci-analytics-capabilities-title">
         <header>
           <div><p className="ci-kicker">What you can learn</p><h2 id="ci-analytics-capabilities-title">Competitor analytics, explained</h2><p>These reports turn public profile, post, and website evidence into comparisons and testable content ideas. They do not use private competitor account data.</p></div>
-          <Link href="/dashboard/system-status">Check data sources <ArrowRight size={14} aria-hidden="true" /></Link>
+          <button type="button" onClick={() => setShowCollectedEvidence(true)}>View collected evidence <ArrowRight size={14} aria-hidden="true" /></button>
         </header>
         <div className="ci-analytics-capability-grid">
           <article>
@@ -2412,6 +2421,30 @@ html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-pro
         <p className="ci-analytics-limits"><strong>Limits</strong> Private reach and impressions, audience demographics, DMs, ad spend, conversions, and sales are not available from public competitor research. Missing values stay “Not captured”; averages describe the saved sample and do not prove what caused performance.</p>
       </section>}
       {error && <div className="notice notice-error ci-error-alert" role="alert"><div className="ci-error-summary"><p>{error.length > 260 ? `${error.slice(0, 260).trimEnd()}…` : error}</p>{error.length > 260 && <details><summary>Show full error details</summary><pre>{error}</pre></details>}</div><button className="button button-outline" type="button" onClick={() => void load()}>Try again</button></div>}
+      {showCollectedEvidence && data && <div className="ci-evidence-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowCollectedEvidence(false); }}>
+        <section className="ci-evidence-dialog" role="dialog" aria-modal="true" aria-labelledby="ci-evidence-title">
+          <header className="ci-evidence-header"><div><p className="ci-kicker">Competitor intelligence</p><h2 id="ci-evidence-title">Collected evidence</h2><p>Public profiles, posts, metrics, and the content patterns derived from them.</p></div><button className="button button-outline" type="button" onClick={() => setShowCollectedEvidence(false)}>Close</button></header>
+          <div className="ci-evidence-summary"><div><strong>{data.competitors.length}</strong><span>Profiles tracked</span></div><div><strong>{allCompetitorPosts.length}</strong><span>Public posts saved</span></div><div><strong>{capturedPostMetricFields}</strong><span>Post metric values captured</span></div></div>
+          <p className="ci-evidence-note">Patterns are interpretations of saved public evidence. Performance figures use only metrics present in collected records and do not prove a tactic caused the result.</p>
+          <div className="ci-evidence-profiles">{data.competitors.map((competitor) => {
+            const snapshots = [...competitor.snapshots].sort((a, b) => b.observedAt.localeCompare(a.observedAt));
+            const latestSnapshot = snapshots[0];
+            const posts = [...new Map(snapshots.flatMap((snapshot) => snapshot.observations.posts).map((post) => [post.url, post])).values()];
+            const sources = [...new Map(snapshots.flatMap((snapshot) => snapshot.sources.map((source) => ({ ...source, observedAt: snapshot.observedAt }))).map((source) => [`${source.url ?? source.label}:${source.observedAt}`, source])).values()];
+            const profileMetrics = snapshots.flatMap((snapshot) => snapshot.observations.platformMetrics.map((metric) => ({ ...metric, snapshotAt: snapshot.observedAt }))).filter((metric, index, list) => list.findIndex((item) => item.platform === metric.platform) === index);
+            const analysis = latestSnapshot?.analysisJson;
+            const tactics = [...(analysis?.content.pillars ?? []).map((item) => ({ title: item.name, detail: item.evidence })), ...(analysis?.content.patterns ?? []).map((item) => ({ title: item, detail: "Pattern recorded in the saved content analysis." }))];
+            return <article className="ci-evidence-profile" key={competitor.id}>
+              <header><div><h3>{competitor.name}</h3><p>{competitor.industry || "Industry not recorded"}{competitor.location ? ` · ${competitor.location}` : ""}</p></div><span>Last collected {latestSnapshot ? new Date(latestSnapshot.observedAt).toLocaleString() : "No snapshot yet"}</span></header>
+              <div className="ci-evidence-columns">
+                <section><h4>Sources and profile metrics</h4>{sources.length ? <ul className="ci-evidence-source-list">{sources.map((source, index) => <li key={`${source.url ?? source.label}-${index}`}><div><strong>{source.label}</strong><small>Observed {new Date(source.observedAt).toLocaleDateString()}</small></div>{source.url ? <a href={source.url} target="_blank" rel="noreferrer">Open source</a> : null}</li>)}</ul> : <p className="ci-evidence-empty">No source records are saved for this profile yet.</p>}{profileMetrics.length ? <div className="ci-evidence-metrics">{profileMetrics.map((item) => <div key={item.platform}><strong>{item.platform}</strong><span>{Object.entries(item.metrics).filter(([, value]) => typeof value === "number").map(([key, value]) => `${key}: ${Number(value).toLocaleString()}`).join(" · ") || "No profile metrics captured"}</span><small>Captured {new Date(item.capturedAt ?? item.snapshotAt).toLocaleDateString()}</small></div>)}</div> : <p className="ci-evidence-empty">Follower and profile counts have not been captured.</p>}</section>
+                <section><h4>Posts and recorded performance</h4>{posts.length ? <ul className="ci-evidence-post-list">{posts.slice(0, 8).map((post) => <li key={post.url}><div><strong>{post.platform} · {post.format || "Post"}</strong><span>{post.topic || post.hook || "Post topic not recorded"}</span><small>{post.publishedAt ? new Date(post.publishedAt).toLocaleDateString() : "Publish date not captured"}</small></div><div className="ci-evidence-post-metrics">{post.metrics.views !== undefined ? <span>{post.metrics.views.toLocaleString()} views</span> : null}{post.metrics.likes !== undefined ? <span>{post.metrics.likes.toLocaleString()} likes</span> : null}{post.metrics.comments !== undefined ? <span>{post.metrics.comments.toLocaleString()} comments</span> : null}{post.metrics.shares !== undefined ? <span>{post.metrics.shares.toLocaleString()} shares</span> : null}{!Object.values(post.metrics).some((value) => typeof value === "number") ? <span>Metrics not captured</span> : null}<a href={post.url} target="_blank" rel="noreferrer">View post</a></div></li>)}</ul> : <p className="ci-evidence-empty">No public post evidence is saved for this profile yet.</p>}</section>
+              </div>
+              <section className="ci-evidence-strategies"><h4>Patterns derived from this evidence</h4>{tactics.length ? <div className="ci-evidence-tactics">{tactics.slice(0, 8).map((item, index) => <article key={`${item.title}-${index}`}><strong>{item.title}</strong><p>{item.detail}</p></article>)}</div> : <p className="ci-evidence-empty">No content strategy analysis is saved yet. Collect public posts and run analysis to show evidence-based patterns here.</p>}{analysis?.content.reverseEngineering?.length ? <details><summary>Post-level observations</summary><ul>{analysis.content.reverseEngineering.slice(0, 6).map((item, index) => <li key={`${item.postReference}-${index}`}><strong>{item.hook || item.postReference}</strong><span>{item.lesson}</span><small>{item.evidence}</small></li>)}</ul></details> : null}</section>
+            </article>;
+          })}{!data.competitors.length && <p className="ci-evidence-empty">Add a competitor profile to see collected sources and analysis here.</p>}</div>
+        </section>
+      </div>}
       {notice && <p className="form-success" role="status">{notice}</p>}
       {loading && <p className="loading-label">Loading competitor research…</p>}
 

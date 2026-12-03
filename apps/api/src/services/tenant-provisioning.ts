@@ -292,6 +292,76 @@ async function provision(mapping: {
   });
 }
 
+async function migratePendingTenantSchemas() {
+  if (!configured()) return;
+  const migrationFolders = await import("node:fs/promises").then(({ readdir }) =>
+    readdir(resolve(apiRoot, "prisma/tenant/migrations"), { withFileTypes: true }),
+  );
+  const latestSchemaVersion = migrationFolders
+    .filter((item) => item.isDirectory())
+    .map((item) => item.name)
+    .sort()
+    .at(-1);
+  if (!latestSchemaVersion) throw new Error("No tenant database migrations were found.");
+
+  const now = new Date();
+  const staleBefore = new Date(now.getTime() - 30 * 60 * 1000);
+  const candidates = await centralPrisma.tenantDatabase.findMany({
+    where: {
+      status: "READY",
+      nextAttemptAt: { lte: now },
+      AND: [
+        { OR: [{ schemaVersion: null }, { schemaVersion: { lt: latestSchemaVersion } }] },
+        { OR: [{ lockedAt: null }, { lockedAt: { lte: staleBefore } }] },
+      ],
+    },
+    orderBy: { createdAt: "asc" },
+    take: 1,
+    select: { id: true, workspaceId: true, encryptedConnection: true, schemaVersion: true },
+  });
+
+  for (const candidate of candidates) {
+    const claimed = await centralPrisma.tenantDatabase.updateMany({
+      where: {
+        id: candidate.id,
+        status: "READY",
+        schemaVersion: candidate.schemaVersion,
+        OR: [{ lockedAt: null }, { lockedAt: { lte: staleBefore } }],
+      },
+      data: { lockedAt: now, lastError: null },
+    });
+    if (claimed.count !== 1) continue;
+
+    try {
+      await runTenantMigrations(decryptTenantValue(candidate.encryptedConnection));
+      await centralPrisma.tenantDatabase.update({
+        where: { id: candidate.id },
+        data: {
+          schemaVersion: latestSchemaVersion,
+          lockedAt: null,
+          lastError: null,
+          nextAttemptAt: new Date(),
+        },
+      });
+      console.info("Tenant workspace database schema was updated.", { workspaceId: candidate.workspaceId, schemaVersion: latestSchemaVersion });
+    } catch (error) {
+      const message = redactError(error);
+      await centralPrisma.tenantDatabase.update({
+        where: { id: candidate.id },
+        data: {
+          lockedAt: null,
+          lastError: message,
+          nextAttemptAt: new Date(Date.now() + 5 * 60 * 1000),
+        },
+      });
+      console.error("Tenant workspace database schema update failed; it will retry.", {
+        workspaceId: candidate.workspaceId,
+        error: message,
+      });
+    }
+  }
+}
+
 export async function runTenantProvisioningJobs() {
   if (workerRunning) return;
   workerRunning = true;
@@ -359,6 +429,7 @@ export async function runTenantProvisioningJobs() {
         });
       }
     }
+    await migratePendingTenantSchemas();
   } finally {
     workerRunning = false;
   }

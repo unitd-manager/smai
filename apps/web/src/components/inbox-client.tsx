@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiRequest } from "@/lib/api";
+import { InboxAutomationPanel } from "./inbox-automation-panel";
 
 type Message = {
   id: string;
@@ -20,7 +21,7 @@ type Conversation = {
 };
 type InboxAccount = {
   id: string;
-  provider: string;
+  provider: "instagram" | "facebook";
   displayName: string;
   providerAccountId: string;
   conversations: Conversation[];
@@ -45,6 +46,7 @@ export function InboxClient() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [fetchedAt, setFetchedAt] = useState("");
+  const [activeTab, setActiveTab] = useState<"messages" | "automation">("messages");
 
   const loadInbox = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true);
@@ -71,11 +73,12 @@ export function InboxClient() {
   }, [loadInbox]);
 
   useEffect(() => {
+    if (activeTab !== "messages") return;
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") void loadInbox(true);
     }, 2 * 60 * 1000);
     return () => window.clearInterval(timer);
-  }, [loadInbox]);
+  }, [activeTab, loadInbox]);
 
   const selectedAccount = accounts.find((account) => account.id === selectedAccountId) ?? null;
   const conversations = useMemo(() => selectedAccount?.conversations ?? [], [selectedAccount]);
@@ -111,8 +114,8 @@ export function InboxClient() {
   return (
     <section className="dashboard-content inbox-page">
       <header className="inbox-page-heading">
-        <div className="inbox-heading-copy"><p className="eyebrow">GROW · MESSAGES</p><h1>Inbox</h1><p className="dashboard-lead">Reply to Instagram and Facebook messages.</p></div>
-        <button className="button button-gold inbox-refresh-button" type="button" onClick={() => void loadInbox(true)} disabled={loading || refreshing}>{refreshing ? "Refreshing…" : "Refresh inbox"}</button>
+        <div className="inbox-heading-copy"><p className="inbox-page-context">Customer conversations</p><h1>Inbox</h1><p className="dashboard-lead">Read and reply to Instagram and Facebook messages.</p></div>
+        {activeTab === "messages" && <button className="button button-gold inbox-refresh-button" type="button" onClick={() => void loadInbox(true)} disabled={loading || refreshing}>{refreshing ? "Refreshing…" : "Refresh inbox"}</button>}
       </header>
       {error && accounts.length > 0 && <p className="form-error" role="alert">{error}</p>}
       {notice && <p className="form-success" role="status">{notice}</p>}
@@ -124,10 +127,18 @@ export function InboxClient() {
             <label>Connected account<select value={selectedAccountId} onChange={(event) => { setSelectedAccountId(event.target.value); setSelectedConversationId(""); setError(""); }}>
               {accounts.map((account) => <option key={account.id} value={account.id}>{account.provider === "instagram" ? "Instagram" : "Facebook Page"} · {account.displayName}</option>)}
             </select></label>
-            <small>{fetchedAt ? `Updated ${formatTime(fetchedAt)} · refreshes every 2 minutes while open` : ""}</small>
+            {activeTab === "messages" && <small>{fetchedAt ? `Updated ${formatTime(fetchedAt)} · refreshes every 2 minutes while open` : ""}</small>}
           </div>
-          {accountHasInboxError ? <article className="inbox-empty inbox-permission-card"><h2>Meta did not allow Inbox access</h2><p>{accountHasInboxError}</p><p>Reconnect this account and approve its messaging permissions. Meta may require business verification and app review before customer conversations are available.</p><Link className="button button-gold" href={selectedAccount?.provider === "instagram" ? "/dashboard/social-accounts/instagram" : "/dashboard/social-accounts/facebook"}>Manage connection</Link></article> : (
-            <div className="inbox-workspace">
+          <div className="inbox-tabs" aria-label="Inbox views">
+            <button type="button" aria-pressed={activeTab === "messages"} className={activeTab === "messages" ? "is-selected" : ""} onClick={() => setActiveTab("messages")}>Messages</button>
+            <button type="button" aria-pressed={activeTab === "automation"} className={activeTab === "automation" ? "is-selected" : ""} onClick={() => setActiveTab("automation")}>Automation</button>
+          </div>
+          {activeTab === "automation" ? (
+            <div id="inbox-automation-panel" role="region" aria-label="Inbox automation">
+              {selectedAccount && <InboxAutomationPanel key={selectedAccount.id} accountId={selectedAccount.id} provider={selectedAccount.provider} displayName={selectedAccount.displayName} />}
+            </div>
+          ) : accountHasInboxError ? <article id="inbox-messages-panel" role="region" aria-label="Inbox messages" className="inbox-empty inbox-permission-card"><h2>Meta did not allow Inbox access</h2><p>{accountHasInboxError}</p><p>Reconnect this account and approve its messaging permissions. Meta may require business verification and app review before customer conversations are available.</p><Link className="button button-gold" href={selectedAccount?.provider === "instagram" ? "/dashboard/social-accounts/instagram" : "/dashboard/social-accounts/facebook"}>Manage connection</Link></article> : (
+            <div id="inbox-messages-panel" role="region" aria-label="Inbox messages" className="inbox-workspace">
               <aside className="inbox-conversation-list" aria-label="Conversations">
                 <div className="inbox-list-heading"><strong>Conversations</strong><span>{sortedConversations.length}</span></div>
                 {!sortedConversations.length ? <div className="inbox-no-conversations"><strong>No conversations returned</strong><p>Only conversations started by a customer appear here. If you expect messages, reconnect the account and approve messaging access in Meta.</p><Link href={selectedAccount?.provider === "instagram" ? "/dashboard/social-accounts/instagram" : "/dashboard/social-accounts/facebook"}>Check connection permissions</Link></div> : sortedConversations.map((conversation) => {
