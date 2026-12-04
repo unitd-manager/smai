@@ -508,7 +508,7 @@ export function WorkspaceShell({
   }
 
   return (
-    <div className={`app-shell${sidebarResizing ? " sidebar-resizing" : ""}${sidebarCollapsed ? " sidebar-collapsed" : ""}`} style={{ "--sidebar-width": `${sidebarCollapsed ? 58 : sidebarWidth}px` } as CSSProperties}>
+    <div className={`app-shell${pathname === "/dashboard" ? " app-shell-dashboard-home" : ""}${sidebarResizing ? " sidebar-resizing" : ""}${sidebarCollapsed ? " sidebar-collapsed" : ""}`} style={{ "--sidebar-width": `${sidebarCollapsed ? 58 : sidebarWidth}px` } as CSSProperties}>
       {mobileOpen && <button type="button" className="mobile-sidebar-backdrop" aria-label="Close navigation" onClick={() => setMobileOpen(false)} />}
       <aside className={`sidebar${mobileOpen ? " sidebar-open" : ""}`}>
         <div className="sidebar-brand-row">

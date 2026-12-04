@@ -7,7 +7,11 @@ import { getInstagramAccessToken } from "./instagram.js";
 import { generateInboxAutomationReply } from "./inbox-automation-ai.js";
 import { type MetaInboxWebhookEvent } from "./meta-webhooks.js";
 import { forEachReadyTenant } from "./tenant-db.js";
-import { matchInboxAutomationRule } from "./inbox-automation-rules.js";
+import {
+  buildKeywordPrivateReply,
+  buildKeywordPublicCommentReply,
+  matchInboxAutomationRule,
+} from "./inbox-automation-rules.js";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -29,6 +33,7 @@ function eventPayload(event: MetaInboxWebhookEvent) {
     text: event.text,
     occurredAt: event.occurredAt,
     ...(event.commentId ? { commentId: event.commentId } : {}),
+    ...(event.mediaId ? { mediaId: event.mediaId } : {}),
   };
 }
 
@@ -187,6 +192,28 @@ async function sendMessage(input: {
   await graphRequest(graphUrl(provider, `${encodeURIComponent(input.account.providerAccountId)}/messages`), token, body);
 }
 
+async function sendPublicCommentReply(input: {
+  account: {
+    id: string;
+    provider: string;
+    providerAccountId: string;
+    encryptedTokens: string;
+    tokenExpiresAt: Date | null;
+  };
+  commentId: string;
+  text: string;
+}) {
+  const provider = input.account.provider;
+  if (provider !== "instagram" && provider !== "facebook") {
+    throw new Error("This connected account does not support public comment replies.");
+  }
+  const token = await accessToken(input.account);
+  const endpoint = provider === "instagram"
+    ? `${encodeURIComponent(input.commentId)}/replies`
+    : `${encodeURIComponent(input.commentId)}/comments`;
+  await graphRequest(graphUrl(provider, endpoint), token, { message: input.text });
+}
+
 async function notifyHumanHandoff(input: {
   workspaceId: string;
   accountName: string;
@@ -217,7 +244,17 @@ function payloadData(value: unknown) {
     text: payload.text,
     occurredAt: payload.occurredAt,
     commentId: typeof payload.commentId === "string" ? payload.commentId : undefined,
+    mediaId: typeof payload.mediaId === "string" ? payload.mediaId : undefined,
+    privateReplySent: payload.privateReplySent === true,
+    publicReplySent: payload.publicReplySent === true,
   };
+}
+
+async function saveCommentDeliveryProgress(eventId: string, payload: JsonRecord) {
+  await prisma.inboxAutomationEvent.update({
+    where: { id: eventId },
+    data: { payload: payload as Prisma.InputJsonValue },
+  });
 }
 
 function isWithinMessagingWindow(eventType: "MESSAGE" | "COMMENT", occurredAt: string) {
@@ -241,7 +278,7 @@ async function finishEvent(input: {
       status: input.status,
       outcome: input.outcome,
       error: input.error?.slice(0, 1000) ?? null,
-      payload: input.eventType === "MESSAGE" && input.payload
+      payload: input.payload !== undefined
         ? input.payload as Prisma.InputJsonValue
         : Prisma.JsonNull,
       processedAt: new Date(),
@@ -291,32 +328,114 @@ async function processEvent(event: {
     return;
   }
 
+  const rules = await prisma.inboxAutomationRule.findMany({
+    where: { workspaceId: event.workspaceId, accountId: event.accountId, enabled: true },
+    orderBy: { createdAt: "asc" },
+    select: {
+      id: true,
+      keywords: true,
+      messageKeywords: true,
+      responseText: true,
+      linkUrl: true,
+      commentReplyText: true,
+      mediaId: true,
+    },
+  });
+
   if (event.eventType === "COMMENT") {
-    const rules = await prisma.inboxAutomationRule.findMany({
-      where: { workspaceId: event.workspaceId, accountId: event.accountId, enabled: true },
-      orderBy: { createdAt: "asc" },
-      select: { id: true, keywords: true, responseText: true, linkUrl: true },
-    });
-    const rule = matchInboxAutomationRule(payload.text, rules);
+    const rule = matchInboxAutomationRule(payload.text, rules, "COMMENT", payload.mediaId);
     if (!rule) {
       await finishEvent({ id: event.id, eventType: event.eventType, status: "COMPLETED", outcome: "NO_MATCH" });
       return;
     }
-    const text = [`Automated reply: ${rule.responseText.trim()}`, rule.linkUrl].filter(Boolean).join(" ");
+    const deliveryPayload: JsonRecord = {
+      senderId: payload.senderId,
+      text: payload.text,
+      occurredAt: payload.occurredAt,
+      ...(payload.commentId ? { commentId: payload.commentId } : {}),
+      ...(payload.mediaId ? { mediaId: payload.mediaId } : {}),
+      privateReplySent: payload.privateReplySent,
+      publicReplySent: payload.publicReplySent,
+    };
+    if (!payload.privateReplySent) {
+      try {
+        await sendMessage({
+          workspaceId: event.workspaceId,
+          account,
+          eventType: "COMMENT",
+          senderId: payload.senderId,
+          commentId: payload.commentId,
+          text: buildKeywordPrivateReply(rule),
+        });
+        deliveryPayload.privateReplySent = true;
+        await saveCommentDeliveryProgress(event.id, deliveryPayload);
+      } catch (error) {
+        await notifyHumanHandoff({
+          workspaceId: event.workspaceId,
+          accountName: account.displayName,
+          provider: account.provider,
+        });
+        await finishEvent({
+          id: event.id,
+          eventType: event.eventType,
+          status: "FAILED",
+          outcome: "DELIVERY_FAILED",
+          error: error instanceof Error ? error.message : "The private reply could not be delivered.",
+        });
+        return;
+      }
+    }
+
+    const publicReply = buildKeywordPublicCommentReply(rule);
+    if (publicReply && !payload.publicReplySent) {
+      try {
+        if (!payload.commentId) throw new Error("The comment webhook did not include a comment ID.");
+        await sendPublicCommentReply({ account, commentId: payload.commentId, text: publicReply });
+        deliveryPayload.publicReplySent = true;
+        await saveCommentDeliveryProgress(event.id, deliveryPayload);
+      } catch (error) {
+        await notifyHumanHandoff({
+          workspaceId: event.workspaceId,
+          accountName: account.displayName,
+          provider: account.provider,
+        });
+        await finishEvent({
+          id: event.id,
+          eventType: event.eventType,
+          status: "FAILED",
+          outcome: "DELIVERY_FAILED",
+          error: `The link DM was sent, but the public comment reply failed: ${error instanceof Error ? error.message : "Unknown Meta API error."}`,
+          payload: deliveryPayload,
+        });
+        return;
+      }
+    }
+    await finishEvent({
+      id: event.id,
+      eventType: event.eventType,
+      status: "COMPLETED",
+      outcome: publicReply ? "COMMENT_AND_DM_SENT" : "KEYWORD_DM_SENT",
+    });
+    return;
+  }
+
+  const messageRule = matchInboxAutomationRule(payload.text, rules, "MESSAGE");
+  if (messageRule) {
     try {
+      const replyText = buildKeywordPrivateReply(messageRule);
       await sendMessage({
         workspaceId: event.workspaceId,
         account,
-        eventType: "COMMENT",
+        eventType: "MESSAGE",
         senderId: payload.senderId,
-        commentId: payload.commentId,
-        text,
+        text: replyText,
       });
       await finishEvent({
         id: event.id,
         eventType: event.eventType,
         status: "COMPLETED",
         outcome: "KEYWORD_DM_SENT",
+        payload: { text: payload.text, replyText, occurredAt: payload.occurredAt },
       });
     } catch (error) {
       await notifyHumanHandoff({
@@ -329,7 +448,8 @@ async function processEvent(event: {
         eventType: event.eventType,
         status: "FAILED",
         outcome: "DELIVERY_FAILED",
-        error: error instanceof Error ? error.message : "The private reply could not be delivered.",
+        error: error instanceof Error ? error.message : "The keyword DM reply could not be delivered.",
+        payload: { text: payload.text, occurredAt: payload.occurredAt },
       });
     }
     return;

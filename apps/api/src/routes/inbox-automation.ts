@@ -15,12 +15,20 @@ const settingsSchema = z.object({
   autoOptimizeEnabled: z.boolean().optional(),
 }).strict().refine((value) => Object.keys(value).length > 0);
 
+const keywordListSchema = z.array(z.string().trim().min(1).max(50)).max(10).default([]);
+
 const ruleSchema = z.object({
   name: z.string().trim().min(2).max(120),
-  keywords: z.array(z.string().trim().min(1).max(50)).min(1).max(10),
+  keywords: keywordListSchema,
+  messageKeywords: keywordListSchema,
   responseText: z.string().trim().min(1).max(1000),
   linkUrl: z.string().trim().max(2048).url().refine((value) => new URL(value).protocol === "https:", "Link must use HTTPS.").optional(),
+  commentReplyText: z.string().trim().max(500).optional(),
+  mediaId: z.string().trim().max(191).optional(),
 }).superRefine((value, context) => {
+  if (!value.keywords.length && !value.messageKeywords.length) {
+    context.addIssue({ code: "custom", path: ["keywords"], message: "Add at least one comment or DM keyword." });
+  }
   if (value.responseText.length + (value.linkUrl?.length ?? 0) + 17 > 2000) {
     context.addIssue({ code: "custom", path: ["responseText"], message: "The complete automated message must be 2000 characters or fewer." });
   }
@@ -82,7 +90,18 @@ router.get("/:accountId", async (req, res, next) => {
       prisma.inboxAutomationRule.findMany({
         where: { workspaceId: req.workspace!.id, accountId },
         orderBy: { createdAt: "asc" },
-        select: { id: true, name: true, keywords: true, responseText: true, linkUrl: true, enabled: true, createdAt: true },
+        select: {
+          id: true,
+          name: true,
+          keywords: true,
+          messageKeywords: true,
+          responseText: true,
+          linkUrl: true,
+          commentReplyText: true,
+          mediaId: true,
+          enabled: true,
+          createdAt: true,
+        },
       }),
       prisma.inboxAutomationEvent.findMany({
         where: { workspaceId: req.workspace!.id, accountId, createdAt: { gte: since } },
@@ -98,7 +117,8 @@ router.get("/:accountId", async (req, res, next) => {
     ]);
 
     const totals = {
-      keywordDms: counts.filter((row) => row.outcome === "KEYWORD_DM_SENT").reduce((sum, row) => sum + row._count._all, 0),
+      keywordDms: counts.filter((row) => row.outcome === "KEYWORD_DM_SENT" || row.outcome === "COMMENT_AND_DM_SENT").reduce((sum, row) => sum + row._count._all, 0),
+      commentReplies: counts.filter((row) => row.outcome === "COMMENT_AND_DM_SENT").reduce((sum, row) => sum + row._count._all, 0),
       aiReplies: counts.filter((row) => row.outcome === "AI_REPLIED").reduce((sum, row) => sum + row._count._all, 0),
       handoffs: counts.filter((row) => row.outcome === "HUMAN_HANDOFF").reduce((sum, row) => sum + row._count._all, 0),
       noKeywordMatch: counts.filter((row) => row.outcome === "NO_MATCH").reduce((sum, row) => sum + row._count._all, 0),
@@ -259,16 +279,31 @@ router.post("/:accountId/rules", requireWritableWorkspace, async (req, res, next
       return;
     }
     const keywords = [...new Set(input.keywords.map((keyword) => keyword.toLocaleLowerCase()))];
+    const messageKeywords = [...new Set(input.messageKeywords.map((keyword) => keyword.toLocaleLowerCase()))];
     const rule = await prisma.inboxAutomationRule.create({
       data: {
         workspaceId: req.workspace!.id,
         accountId,
         name: input.name,
         keywords,
+        messageKeywords,
         responseText: input.responseText,
-        linkUrl: input.linkUrl,
+        linkUrl: input.linkUrl?.trim() || null,
+        commentReplyText: keywords.length ? input.commentReplyText?.trim() || "Thanks! Check your DMs for the link." : null,
+        mediaId: keywords.length ? input.mediaId?.trim() || null : null,
       },
-      select: { id: true, name: true, keywords: true, responseText: true, linkUrl: true, enabled: true, createdAt: true },
+      select: {
+        id: true,
+        name: true,
+        keywords: true,
+        messageKeywords: true,
+        responseText: true,
+        linkUrl: true,
+        commentReplyText: true,
+        mediaId: true,
+        enabled: true,
+        createdAt: true,
+      },
     });
     res.status(201).json({ rule });
   } catch (error) {

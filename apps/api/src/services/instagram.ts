@@ -178,7 +178,7 @@ export async function getInstagramListeningData(account: {
   providerAccountId: string;
   encryptedTokens: string;
   tokenExpiresAt: Date | null;
-}) {
+}, options: { mediaOnly?: boolean } = {}) {
   const { accessToken } = await getInstagramAccessToken(account);
   const mediaResponse = await instagramGet(
     `${encodeURIComponent(account.providerAccountId)}/media`,
@@ -201,6 +201,10 @@ export async function getInstagramListeningData(account: {
       commentsCount: typeof record.comments_count === "number" ? record.comments_count : null,
     }];
   }).slice(0, 30);
+
+  if (options.mediaOnly) {
+    return { posts: media, fetchedAt: new Date().toISOString() };
+  }
 
   const posts = await Promise.all(media.map(async (post) => {
     const insights: Record<string, number | null> = {};
