@@ -43,7 +43,7 @@ type Post = {
 
 type ConfirmedTarget = Post["targets"][number] & { publishedAt: string };
 
-type Campaign = { id: string; name: string; startsAt: string; endsAt: string; status: string; campaign?: { lifecycle?: string } };
+type Campaign = { id: string; name: string; startsAt: string; endsAt: string; createdAt: string; updatedAt: string; status: string; campaign?: { lifecycle?: string } };
 
 type DashboardActivity = {
   draftCount: number;
@@ -79,6 +79,19 @@ type AutopilotPreview = {
 };
 
 type BrainPreview = {
+  brand: { name: string; industry: string | null };
+  publishingDirection: {
+    status: "APPROVED" | "DRAFT" | "PAUSED";
+    weeklyPlan: Array<{ objective: string; format: string; platform: string; pillar: string; topic: string; creativeBrief: string }>;
+  } | null;
+  approvedStrategy: {
+    weeklyPlan: Array<{ objective: string; format: string; platform: string; pillar: string; topic: string; creativeBrief: string }>;
+    marketingObjectives: Array<{ objective: string; kpis: string[]; measurementNote: string }>;
+    pillars: Array<{ name: string; purpose: string; formats: string[] }>;
+  } | null;
+  competitors: {
+    insights: Array<{ name: string; summary: string | null; opportunities: string[]; evidence: string[] }>;
+  };
   recommendations: Array<{ title: string; explanation: string; actionLabel: string; actionHref: string }>;
   priorities: string[];
 };
@@ -336,6 +349,7 @@ export function DashboardClient() {
   const [autopilotError, setAutopilotError] = useState("");
   const [brain, setBrain] = useState<BrainPreview | null>(null);
   const [brainError, setBrainError] = useState("");
+  const [campaignError, setCampaignError] = useState("");
   const [connectedAccounts, setConnectedAccounts] = useState<ConnectedAccountsPreview["accounts"] | null>(null);
   const [accountsError, setAccountsError] = useState("");
   const [instagram, setInstagram] = useState<InstagramPreview | null>(null);
@@ -375,10 +389,16 @@ export function DashboardClient() {
       apiRequest<DashboardData>("/api/dashboard"),
       apiRequest<{ posts: Post[] }>("/api/posts?brandId=all&limit=500"),
       apiRequest<{ items: Array<{ status: string }> }>("/api/content?brandId=all"),
-      apiRequest<{ campaigns: Campaign[] }>("/api/campaigns").catch(() => ({ campaigns: [] })),
+      apiRequest<{ campaigns: Campaign[] }>("/api/campaigns")
+        .then((response) => ({ campaigns: response.campaigns, error: "" }))
+        .catch((requestError: unknown) => ({
+          campaigns: [],
+          error: requestError instanceof Error ? requestError.message : "Could not load campaigns.",
+        })),
     ])
       .then(([workspace, postResponse, contentResponse, campaignResponse]) => {
         if (!active) return;
+        setCampaignError(campaignResponse.error);
 
         const now = new Date();
         const posts = postResponse.posts;
@@ -441,11 +461,8 @@ export function DashboardClient() {
   const upcomingPosts = [...(activity?.scheduledPosts ?? [])]
     .sort((first, second) => new Date(first.scheduledAt ?? 0).getTime() - new Date(second.scheduledAt ?? 0).getTime())
     .slice(0, 4);
-  const campaignCutoff = new Date();
-  campaignCutoff.setHours(0, 0, 0, 0);
-  const upcomingCampaigns = [...(activity?.campaigns ?? [])]
-    .filter((campaign) => new Date(campaign.endsAt).getTime() >= campaignCutoff.getTime() && (campaign.campaign?.lifecycle ?? campaign.status).toUpperCase() !== "COMPLETED")
-    .sort((first, second) => new Date(first.startsAt).getTime() - new Date(second.startsAt).getTime())
+  const recentCampaigns = [...(activity?.campaigns ?? [])]
+    .sort((first, second) => new Date(second.updatedAt || second.createdAt).getTime() - new Date(first.updatedAt || first.createdAt).getTime())
     .slice(0, 3);
   const weekStart = getWeekStart(new Date());
   const weekEnd = new Date(weekStart);
@@ -462,6 +479,9 @@ export function DashboardClient() {
   }), { likes: 0, comments: 0 });
   const activeAccounts = connectedAccounts?.filter((account) => account.status === "CONNECTED") ?? [];
   const nextRecommendation = brain?.recommendations[0];
+  const strategyPlan = brain?.publishingDirection?.weeklyPlan[0] ?? brain?.approvedStrategy?.weeklyPlan[0];
+  const competitorSignal = brain?.competitors.insights.find((item) => item.summary || item.opportunities.length || item.evidence.length);
+  const competitorSignalText = competitorSignal?.opportunities[0] ?? competitorSignal?.summary ?? competitorSignal?.evidence[0];
 
   return (
     <section className="dashboard-content workspace-dashboard dashboard-redesign">
@@ -539,49 +559,32 @@ export function DashboardClient() {
         </section>
 
         <div className="dashboard-side-stack">
-          <section className="dashboard-panel dashboard-upcoming-panel" aria-labelledby="dashboard-upcoming-title">
+          <section className="dashboard-panel dashboard-campaign-panel dashboard-campaign-side-panel" aria-labelledby="dashboard-campaigns-title">
             <header className="dashboard-panel-heading">
-              <div><p className="eyebrow">Next in queue</p><h2 id="dashboard-upcoming-title">Upcoming posts</h2></div>
-              <Link href="/dashboard/posts">View posts <ArrowRight size={13} aria-hidden="true" /></Link>
+              <div><p className="eyebrow">Campaigns</p><h2 id="dashboard-campaigns-title">Recent campaigns</h2><p>Your latest campaign plans.</p></div>
+              <Link className="dashboard-campaign-create" href="/dashboard/campaigns">Build campaign <ArrowRight size={13} aria-hidden="true" /></Link>
             </header>
             {!activity
-              ? <p className="dashboard-panel-empty" role="status">Loading scheduled posts…</p>
-              : upcomingPosts.length
-                ? <div className="dashboard-upcoming-list">
-                  {upcomingPosts.map((post) => {
-                    const scheduled = new Date(post.scheduledAt as string);
-                    const platforms = [...new Set(post.targets.map((target) => target.platform))];
-                    const scheduleDate = new Intl.DateTimeFormat(undefined, { day: "numeric", timeZone: post.timezone || undefined }).format(scheduled);
-                    const scheduleMonth = new Intl.DateTimeFormat(undefined, { month: "short", timeZone: post.timezone || undefined }).format(scheduled);
-                    return <Link className="dashboard-upcoming-item" href="/dashboard/posts" key={post.id}>
-                      <span className="dashboard-upcoming-date"><strong>{scheduleDate}</strong><small>{scheduleMonth}</small></span>
-                      <span className="dashboard-upcoming-copy"><strong>{post.title || "Untitled post"}</strong><small>{platforms.length ? platforms.join(" · ") : "Scheduled post"}</small></span>
-                      <time dateTime={post.scheduledAt ?? undefined}>{post.scheduledAt ? new Date(post.scheduledAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone: post.timezone || undefined }) : ""}</time>
-                    </Link>;
-                  })}
-                </div>
-                : <div className="dashboard-empty-state"><p>No posts are scheduled yet</p><Link href="/dashboard/calendar">Plan a post <ArrowRight size={13} aria-hidden="true" /></Link></div>}
+              ? <p className="dashboard-panel-empty" role="status">Loading campaigns…</p>
+              : campaignError
+                ? <p className="dashboard-panel-empty" role="alert">Campaigns could not be loaded: {campaignError}</p>
+                : recentCampaigns.length
+                  ? <div className="dashboard-campaign-list">
+                    {recentCampaigns.map((campaign) => {
+                      const status = (campaign.campaign?.lifecycle ?? campaign.status).toLowerCase().replaceAll("_", "-");
+                      return <Link className="dashboard-campaign-item" data-status={status} href="/dashboard/campaigns" key={campaign.id}>
+                        <span>
+                          <strong>{campaign.name}</strong>
+                          <small>{new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(new Date(campaign.startsAt))} – {new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(new Date(campaign.endsAt))}</small>
+                        </span>
+                        <em>{status.replaceAll("-", " ")}</em>
+                      </Link>;
+                    })}
+                  </div>
+                  : <div className="dashboard-empty-state"><p>No campaigns yet</p><Link href="/dashboard/campaigns">Build your first campaign <ArrowRight size={13} aria-hidden="true" /></Link></div>}
           </section>
-
         </div>
       </div>
-
-      <section className="dashboard-panel dashboard-campaign-panel dashboard-campaign-wide-panel" aria-labelledby="dashboard-campaigns-title">
-        <header className="dashboard-panel-heading">
-          <div><p className="eyebrow">Campaign planner</p><h2 id="dashboard-campaigns-title">Campaigns</h2><p>Upcoming activity across your saved campaigns.</p></div>
-          <Link href="/dashboard/campaigns" aria-label="View campaigns">View all <ArrowRight size={13} aria-hidden="true" /></Link>
-        </header>
-        {!activity
-          ? <p className="dashboard-panel-empty" role="status">Loading campaigns…</p>
-          : upcomingCampaigns.length
-            ? <div className="dashboard-campaign-list">
-              {upcomingCampaigns.map((campaign) => <Link className="dashboard-campaign-item" href="/dashboard/campaigns" key={campaign.id}>
-                <span><strong>{campaign.name}</strong><small>{new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(new Date(campaign.startsAt))} – {new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(new Date(campaign.endsAt))}</small></span>
-                <em>{(campaign.campaign?.lifecycle ?? campaign.status).toLowerCase().replaceAll("_", " ")}</em>
-              </Link>)}
-            </div>
-            : <div className="dashboard-empty-state"><p>No campaigns to preview</p><Link href="/dashboard/campaigns">Create a campaign <ArrowRight size={13} aria-hidden="true" /></Link></div>}
-      </section>
 
       <div className="dashboard-schedule-grid">
         <DashboardMiniCalendar posts={activity?.scheduledPosts ?? null} campaigns={activity?.campaigns ?? []} error={error} />
@@ -622,19 +625,35 @@ export function DashboardClient() {
       <div className="dashboard-insight-grid dashboard-redesign-insights">
         <section className="dashboard-insight-card dashboard-recommendation-card" aria-label="Marketing recommendation">
           <header>
-            <div><p className="eyebrow">Marketing Brain</p><h2>Your next move</h2></div>
+            <div><p className="eyebrow">Marketing Brain</p><h2>{brain?.brand.industry ? `Strategy for ${brain.brand.industry}` : "Your content direction"}</h2></div>
             <Lightbulb size={18} aria-hidden="true" />
           </header>
           {brainError
-            ? <p className="dashboard-insight-empty">Recommendations are unavailable right now.</p>
+            ? <p className="dashboard-insight-empty" role="alert">Marketing Brain could not be loaded: {brainError}</p>
             : brain
               ? <>
-                <strong className="dashboard-recommendation-title">{nextRecommendation?.title ?? brain.priorities[0] ?? "No new recommendation"}</strong>
-                <p>{nextRecommendation?.explanation ?? (brain.priorities.length ? "Review this current workspace priority." : "Your workspace has no open recommendations right now.")}</p>
-                {nextRecommendation && <Link className="dashboard-insight-link" href={nextRecommendation.actionHref}>{nextRecommendation.actionLabel} <ArrowRight size={14} aria-hidden="true" /></Link>}
+                <span className="dashboard-brain-context">
+                  {brain.brand.industry ?? "Brand strategy"}
+                  {brain.approvedStrategy?.marketingObjectives[0]?.objective && <span>{brain.approvedStrategy.marketingObjectives[0].objective}</span>}
+                </span>
+                <strong className="dashboard-recommendation-title">
+                  {strategyPlan?.topic || nextRecommendation?.title || brain.priorities[0] || "Set your brand direction"}
+                </strong>
+                <p>{strategyPlan
+                  ? `${strategyPlan.objective}. ${strategyPlan.creativeBrief}`
+                  : nextRecommendation?.explanation ?? "Add your audience and goals to create a focused content direction."}</p>
+                {competitorSignal && competitorSignalText
+                  ? <div className="dashboard-brain-market-signal">
+                    <small>Competitor signal · {competitorSignal.name}</small>
+                    <span>{competitorSignalText}</span>
+                  </div>
+                  : <div className="dashboard-brain-market-signal">
+                    <small>Market signal</small>
+                    <span>Add competitor profiles to ground this strategy in market evidence.</span>
+                  </div>}
               </>
-              : <p className="dashboard-panel-empty" role="status">Loading recommendations…</p>}
-          <Link className="dashboard-insight-link" href="/dashboard/marketing-brain">Open Marketing Brain <ArrowRight size={14} aria-hidden="true" /></Link>
+              : <p className="dashboard-panel-empty" role="status">Building your brand strategy…</p>}
+          <Link className="dashboard-insight-link" href="/dashboard/marketing-brain">Review strategy <ArrowRight size={14} aria-hidden="true" /></Link>
         </section>
 
         <section className="dashboard-insight-card dashboard-channel-card" aria-label="Connected channel status">
@@ -692,25 +711,27 @@ export function DashboardClient() {
           <Link className="dashboard-insight-link" href="/dashboard/competitors">View competitor findings <ArrowRight size={14} aria-hidden="true" /></Link>
         </section>
 
-        <section className="dashboard-insight-card" aria-label="Weekly Autopilot">
+        <section className="dashboard-insight-card dashboard-weekly-card" aria-label="Weekly Autopilot">
           <header>
-            <div><p className="eyebrow">Weekly content</p><h2>Autopilot</h2></div>
+            <div><p className="eyebrow">Automation</p><h2>Instagram Autopilot</h2></div>
             <Sparkles size={18} aria-hidden="true" />
           </header>
           {autopilotError
             ? <p className="dashboard-autopilot-state" role="alert">{autopilotError}</p>
             : autopilot
               ? <>
-                <strong className="dashboard-autopilot-state">{autopilot.brand.instagramAutopilotEnabled ? "Weekly generation is on" : "Weekly generation is off"}</strong>
+                <strong className={`dashboard-autopilot-state ${autopilot.brand.instagramAutopilotEnabled ? "is-enabled" : "is-disabled"}`}>
+                  {autopilot.brand.instagramAutopilotEnabled ? "Autopilot is on" : "Autopilot is off"}
+                </strong>
                 <p>{autopilot.brand.instagramAutopilotEnabled
                   ? autopilot.brand.instagramAutopilotNextRunAt
-                    ? `Next batch · ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(autopilot.brand.instagramAutopilotNextRunAt))}. Sent for your review.`
-                    : "The next brand-specific batch will be sent for your review."
+                    ? `Next content batch · ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(autopilot.brand.instagramAutopilotNextRunAt))}. Sent for your review.`
+                    : "Your next content batch will be sent for your review."
                   : autopilot.blockers[0] ?? "Turn on weekly generation in Publishing settings."}</p>
               </>
               : <p className="dashboard-panel-empty" role="status">Loading Autopilot status…</p>}
-          <Link className="dashboard-insight-link" href={autopilot?.brand.instagramAutopilotEnabled ? "/dashboard/instagram-autopilot" : "/dashboard/settings/publishing"}>
-            {autopilot?.brand.instagramAutopilotEnabled ? "View Autopilot" : "Set up Autopilot"} <ArrowRight size={14} aria-hidden="true" />
+          <Link className="dashboard-insight-link" href="/dashboard/settings/publishing">
+            {autopilot?.brand.instagramAutopilotEnabled ? "Manage in Publishing" : "Set up in Publishing"} <ArrowRight size={14} aria-hidden="true" />
           </Link>
         </section>
       </div>

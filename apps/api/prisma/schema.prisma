@@ -105,8 +105,8 @@ model Workspace {
   auditLogs                AuditLog[]
   marketingRecommendations MarketingRecommendation[]
   instagramAutopilotRuns   InstagramAutopilotRun[]
-  brandStrategies           BrandStrategy[]
-  brandStrategyJobs         BrandStrategyJob[]
+  brandStrategies          BrandStrategy[]
+  brandStrategyJobs        BrandStrategyJob[]
   brandStrategyVersions    BrandStrategyVersion[]
   strategyValidationRuns   StrategyValidationRun[]
   teamInvites              TeamInvite[]
@@ -136,20 +136,20 @@ model Membership {
 model TenantDatabase {
   id                     String    @id @default(cuid())
   workspaceId            String    @unique
-  databaseName            String    @unique @db.VarChar(64)
-  databaseUser            String    @unique @db.VarChar(32)
-  encryptedConnection     String    @db.Text
+  databaseName           String    @unique @db.VarChar(64)
+  databaseUser           String    @unique @db.VarChar(32)
+  encryptedConnection    String    @db.Text
   encryptedBootstrapData String?   @db.Text
-  status                  String    @default("PROVISIONING") @db.VarChar(24)
-  attempts                Int       @default(0)
-  nextAttemptAt           DateTime  @default(now())
-  lockedAt                DateTime?
-  lastError               String?   @db.Text
-  schemaVersion           String?   @db.VarChar(191)
-  createdAt               DateTime  @default(now())
-  updatedAt               DateTime  @updatedAt
-  provisionedAt           DateTime?
-  workspace               Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  status                 String    @default("PROVISIONING") @db.VarChar(24)
+  attempts               Int       @default(0)
+  nextAttemptAt          DateTime  @default(now())
+  lockedAt               DateTime?
+  lastError              String?   @db.Text
+  schemaVersion          String?   @db.VarChar(191)
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+  provisionedAt          DateTime?
+  workspace              Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([status, nextAttemptAt])
 }
@@ -235,40 +235,40 @@ model BrandKit {
 }
 
 model BrandStrategy {
-  id              String                 @id @default(cuid())
-  workspaceId     String
-  brandId         String                 @unique
-  currentVersion  Int                    @default(0)
-  status          String                 @default("DRAFT") @db.VarChar(32)
-  cadencePerWeek  Int                    @default(3)
-  createdAt       DateTime               @default(now())
-  updatedAt       DateTime               @updatedAt
-  workspace       Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  brand           Brand                  @relation(fields: [brandId], references: [id], onDelete: Cascade)
-  versions        BrandStrategyVersion[]
+  id             String                 @id @default(cuid())
+  workspaceId    String
+  brandId        String                 @unique
+  currentVersion Int                    @default(0)
+  status         String                 @default("DRAFT") @db.VarChar(32)
+  cadencePerWeek Int                    @default(3)
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+  workspace      Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  brand          Brand                  @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  versions       BrandStrategyVersion[]
 
   @@index([workspaceId, status])
 }
 
 model BrandStrategyVersion {
-  id               String                 @id @default(cuid())
+  id               String                  @id @default(cuid())
   workspaceId      String
   brandId          String
   strategyId       String
   version          Int
-  inputFingerprint String                 @db.VarChar(64)
+  inputFingerprint String                  @db.VarChar(64)
   inputSnapshot    Json
   strategyJson     Json
   validationJson   Json
-  provider         String                 @db.VarChar(32)
-  model            String?                @db.VarChar(191)
-  status           String                 @default("DRAFT") @db.VarChar(32)
+  provider         String                  @db.VarChar(32)
+  model            String?                 @db.VarChar(191)
+  status           String                  @default("DRAFT") @db.VarChar(32)
   createdById      String?
   approvedAt       DateTime?
-  createdAt        DateTime               @default(now())
-  workspace        Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  brand            Brand                  @relation(fields: [brandId], references: [id], onDelete: Cascade)
-  strategy         BrandStrategy          @relation(fields: [strategyId], references: [id], onDelete: Cascade)
+  createdAt        DateTime                @default(now())
+  workspace        Workspace               @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  brand            Brand                   @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  strategy         BrandStrategy           @relation(fields: [strategyId], references: [id], onDelete: Cascade)
   validationRuns   StrategyValidationRun[]
 
   @@unique([strategyId, version])
@@ -299,17 +299,17 @@ model BrandStrategyJob {
 }
 
 model StrategyValidationRun {
-  id                 String               @id @default(cuid())
-  workspaceId        String
-  brandId            String
-  strategyVersionId  String
-  stage              String               @db.VarChar(40)
-  status             String               @db.VarChar(32)
-  reportJson         Json
-  createdAt          DateTime             @default(now())
-  workspace          Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  brand              Brand                @relation(fields: [brandId], references: [id], onDelete: Cascade)
-  strategyVersion    BrandStrategyVersion @relation(fields: [strategyVersionId], references: [id], onDelete: Cascade)
+  id                String               @id @default(cuid())
+  workspaceId       String
+  brandId           String
+  strategyVersionId String
+  stage             String               @db.VarChar(40)
+  status            String               @db.VarChar(32)
+  reportJson        Json
+  createdAt         DateTime             @default(now())
+  workspace         Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  brand             Brand                @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  strategyVersion   BrandStrategyVersion @relation(fields: [strategyVersionId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId, brandId, createdAt])
   @@index([strategyVersionId, createdAt])
@@ -378,7 +378,7 @@ model TeamInvite {
 }
 
 model SocialAccount {
-  id                String    @id @default(cuid())
+  id                String                 @id @default(cuid())
   workspaceId       String
   resellerId        String?
   brandId           String?
@@ -386,12 +386,12 @@ model SocialAccount {
   providerAccountId String
   providerUserId    String?
   displayName       String
-  encryptedTokens   String    @db.Text
+  encryptedTokens   String                 @db.Text
   tokenExpiresAt    DateTime?
-  status            String    @default("CONNECTED")
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
-  workspace         Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  status            String                 @default("CONNECTED")
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+  workspace         Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   automationConfig  InboxAutomationConfig?
   automationRules   InboxAutomationRule[]
   automationEvents  InboxAutomationEvent[]
@@ -760,18 +760,21 @@ model InboxAutomationConfig {
 }
 
 model InboxAutomationRule {
-  id           String        @id @default(cuid())
-  workspaceId  String
-  accountId    String
-  name         String        @db.VarChar(120)
-  keywords     Json
-  responseText String        @db.Text
-  linkUrl      String?       @db.VarChar(2048)
-  enabled      Boolean       @default(true)
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
-  workspace    Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  account      SocialAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  id               String        @id @default(cuid())
+  workspaceId      String
+  accountId        String
+  name             String        @db.VarChar(120)
+  keywords         Json
+  messageKeywords  Json?
+  responseText     String        @db.Text
+  linkUrl          String?       @db.VarChar(2048)
+  commentReplyText String?       @db.VarChar(500)
+  mediaId          String?       @db.VarChar(191)
+  enabled          Boolean       @default(true)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  workspace        Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  account          SocialAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId, accountId, enabled])
 }

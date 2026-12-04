@@ -43,7 +43,7 @@ test("parses Instagram messages and ignores echoes and attachments without text"
   });
 });
 
-test("parses new Facebook Page comments for private-reply rules", () => {
+test("parses new Facebook Page comments with their post IDs for scoped reply rules", () => {
   const events = parseMetaInboxWebhook({
     object: "page",
     entry: [{
@@ -55,6 +55,7 @@ test("parses new Facebook Page comments for private-reply rules", () => {
             item: "comment",
             verb: "add",
             comment_id: "comment-1",
+            post_id: "page-1_video-1",
             sender_id: "customer-2",
             message: "Please send the details",
             created_time: 1_798_000_000,
@@ -73,7 +74,31 @@ test("parses new Facebook Page comments for private-reply rules", () => {
   assert.equal(events[0]?.eventType, "COMMENT");
   assert.equal(events[0]?.externalEventId, "comment:comment-1");
   assert.equal(events[0]?.commentId, "comment-1");
+  assert.equal(events[0]?.mediaId, "page-1_video-1");
   assert.equal(events[0]?.senderId, "customer-2");
+});
+
+test("parses Instagram comment and media IDs", () => {
+  const events = parseMetaInboxWebhook({
+    object: "instagram",
+    entry: [{
+      id: "ig-account",
+      changes: [{
+        field: "comments",
+        value: {
+          id: "comment-2",
+          from: { id: "customer-3" },
+          text: "link please",
+          timestamp: "2026-12-03T08:30:00Z",
+          media: { id: "video-2" },
+        },
+      }],
+    }],
+  });
+
+  assert.equal(events.length, 1);
+  assert.equal(events[0]?.commentId, "comment-2");
+  assert.equal(events[0]?.mediaId, "video-2");
 });
 
 test("validates Meta SHA-256 webhook signatures against configured secrets", () => {

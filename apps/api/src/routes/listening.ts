@@ -31,7 +31,7 @@ router.get("/", async (req, res, next) => {
       res.status(404).json({ error: "That Instagram account is not connected to this workspace." });
       return;
     }
-    const result = await getInstagramListeningData(account);
+    const result = await getInstagramListeningData(account, { mediaOnly: req.query.mediaOnly === "true" });
     res.json({
       accounts: accounts.map(({ id, displayName }) => ({ id, displayName })),
       selectedAccountId: account.id,

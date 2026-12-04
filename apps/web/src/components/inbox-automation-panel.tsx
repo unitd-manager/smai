@@ -7,10 +7,19 @@ type AutomationRule = {
   id: string;
   name: string;
   keywords: unknown;
+  messageKeywords: unknown;
   responseText: string;
   linkUrl: string | null;
+  commentReplyText: string | null;
+  mediaId: string | null;
   enabled: boolean;
   createdAt: string;
+};
+
+type InstagramPostChoice = {
+  id: string;
+  caption: string;
+  mediaType: string;
 };
 
 type AutomationEvent = {
@@ -44,6 +53,7 @@ type AutomationResponse = {
   analytics: {
     periodDays: number;
     keywordDms: number;
+    commentReplies: number;
     aiReplies: number;
     handoffs: number;
     noKeywordMatch: number;
@@ -67,6 +77,7 @@ function formattedDate(value: string | null) {
 }
 
 function outcomeLabel(event: AutomationEvent) {
+  if (event.outcome === "COMMENT_AND_DM_SENT") return "Public reply and link DM sent";
   if (event.outcome === "KEYWORD_DM_SENT") return "Keyword DM sent";
   if (event.outcome === "AI_REPLIED") return "AI reply sent";
   if (event.outcome === "HUMAN_HANDOFF") return "Handed to a person";
@@ -88,6 +99,19 @@ export function InboxAutomationPanel({ accountId, provider, displayName }: Inbox
   const [keywords, setKeywords] = useState("");
   const [responseText, setResponseText] = useState("");
   const [linkUrl, setLinkUrl] = useState("");
+  const [messageKeywords, setMessageKeywords] = useState("");
+  const [commentReplyText, setCommentReplyText] = useState("Thanks! Check your DMs for the link.");
+  const [mediaSelections, setMediaSelections] = useState<Record<string, string>>({});
+  const [mediaResult, setMediaResult] = useState<{
+    accountId: string;
+    posts: InstagramPostChoice[];
+    error: string;
+  } | null>(null);
+  const mediaId = mediaSelections[accountId] ?? "";
+  const setMediaId = (value: string) => setMediaSelections((current) => ({ ...current, [accountId]: value }));
+  const currentMediaResult = mediaResult?.accountId === accountId ? mediaResult : null;
+  const instagramPosts = currentMediaResult?.posts ?? [];
+  const mediaLoadError = currentMediaResult?.error ?? "";
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -101,6 +125,23 @@ export function InboxAutomationPanel({ accountId, provider, displayName }: Inbox
       setLoading(false);
     }
   }, [accountId]);
+
+  useEffect(() => {
+    if (provider !== "instagram") return;
+    let active = true;
+    apiRequest<{ posts: InstagramPostChoice[] }>(`/api/listening?accountId=${encodeURIComponent(accountId)}&mediaOnly=true`)
+      .then((response) => { if (active) setMediaResult({ accountId, posts: response.posts, error: "" }); })
+      .catch((requestError: unknown) => {
+        if (active) {
+          setMediaResult({
+            accountId,
+            posts: [],
+            error: requestError instanceof Error ? requestError.message : "Could not load recent Instagram posts.",
+          });
+        }
+      });
+    return () => { active = false; };
+  }, [accountId, provider]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 0);
@@ -150,7 +191,10 @@ export function InboxAutomationPanel({ accountId, provider, displayName }: Inbox
     const body = {
       name: ruleName,
       keywords: keywords.split(",").map((keyword) => keyword.trim()).filter(Boolean),
+      messageKeywords: messageKeywords.split(",").map((keyword) => keyword.trim()).filter(Boolean),
       responseText,
+      commentReplyText,
+      ...(mediaId.trim() ? { mediaId: mediaId.trim() } : {}),
       ...(linkUrl.trim() ? { linkUrl: linkUrl.trim() } : {}),
     };
     try {
@@ -160,8 +204,11 @@ export function InboxAutomationPanel({ accountId, provider, displayName }: Inbox
       });
       setRuleName("");
       setKeywords("");
+      setMessageKeywords("");
       setResponseText("");
       setLinkUrl("");
+      setCommentReplyText("Thanks! Check your DMs for the link.");
+      setMediaId("");
       setNotice("Keyword rule added.");
       await load();
     } catch (requestError) {
@@ -248,7 +295,9 @@ export function InboxAutomationPanel({ accountId, provider, displayName }: Inbox
           <strong>{provider === "instagram" ? "messages and comments" : "messages and feed"}</strong>.
           The matching app secret and <code>META_WEBHOOK_VERIFY_TOKEN</code> belong in the API environment.
         </p>
-        {provider === "instagram" && <p className="inbox-automation-help">Instagram comment DMs also require the linked Facebook Page to be connected with messaging permissions.</p>}
+        {provider === "instagram"
+          ? <p className="inbox-automation-help">Instagram comment DMs also require the linked Facebook Page to be connected with messaging permissions. Reconnect accounts if Meta asks you to approve new permissions.</p>
+          : <p className="inbox-automation-help">Public Facebook comment replies require Page engagement permission. Reconnect the Page if it was connected before that permission was requested.</p>}
         {data.config.subscriptionError && <p className="form-error" role="alert">{data.config.subscriptionError}</p>}
         <div className="inbox-automation-subscribe">
           <span>
@@ -310,15 +359,25 @@ export function InboxAutomationPanel({ accountId, provider, displayName }: Inbox
 
       <section className="inbox-automation-card">
         <div className="inbox-automation-card-heading">
-          <div><h3>Comment-to-DM rules</h3><p>Send a private reply when a new comment includes one of your keywords.</p></div>
+          <div><h3>Keyword replies</h3><p>Match comment or DM keywords to send the exact response and link you configure.</p></div>
         </div>
         <form className="inbox-automation-rule-form" onSubmit={(event) => void createRule(event)}>
-          <label>Rule name<input value={ruleName} onChange={(event) => setRuleName(event.target.value)} maxLength={120} required placeholder="Product details" /></label>
-          <label>Keywords, separated by commas<input value={keywords} onChange={(event) => setKeywords(event.target.value)} required placeholder="price, details, link" /></label>
-          <label>Private reply<textarea value={responseText} onChange={(event) => setResponseText(event.target.value)} maxLength={1000} rows={3} required placeholder="Thanks for asking. Here are the details:" /></label>
+          <label>Rule name<input value={ruleName} onChange={(event) => setRuleName(event.target.value)} maxLength={120} required placeholder="Product video link" /></label>
+          <label>Comment keywords<input value={keywords} onChange={(event) => setKeywords(event.target.value)} placeholder="link, price, details" /></label>
+          <label>DM keywords<input value={messageKeywords} onChange={(event) => setMessageKeywords(event.target.value)} placeholder="link, where can I buy" /></label>
+          {provider === "instagram" && <label className="inbox-automation-wide-field">Apply comment rule to post/video (optional)
+            {instagramPosts.length > 0 ? <select aria-label="Choose a recent Instagram post or video" value={mediaId} onChange={(event) => setMediaId(event.target.value)}>
+              <option value="">Any Instagram post</option>
+              {instagramPosts.map((post) => <option value={post.id} key={post.id}>{post.mediaType.replaceAll("_", " ")} · {post.caption.trim().slice(0, 70) || post.id}</option>)}
+            </select> : <input value={mediaId} onChange={(event) => setMediaId(event.target.value)} maxLength={191} placeholder="Leave empty to match any post" />}
+            {mediaLoadError && <small>{mediaLoadError} You can enter the post ID manually.</small>}
+          </label>}
+          {provider === "facebook" && <label className="inbox-automation-wide-field">Apply comment rule to post ID (optional)<input value={mediaId} onChange={(event) => setMediaId(event.target.value)} maxLength={191} placeholder="Leave empty to match any post" /></label>}
+          <label className="inbox-automation-wide-field">Private reply<textarea value={responseText} onChange={(event) => setResponseText(event.target.value)} maxLength={1000} rows={3} required placeholder="Thanks for asking. Here is the link:" /></label>
           <label>Link (optional)<input type="url" inputMode="url" value={linkUrl} onChange={(event) => setLinkUrl(event.target.value)} maxLength={2048} placeholder="https://example.com/product" /></label>
-          <p className="inbox-automation-help">The message is labeled “Automated reply” and can be sent only within Meta’s comment-reply window.</p>
-          <button className="button button-gold" type="submit" disabled={busy || !ruleName.trim() || !keywords.trim() || !responseText.trim()}>
+          <label className="inbox-automation-wide-field">Public comment reply<textarea value={commentReplyText} onChange={(event) => setCommentReplyText(event.target.value)} maxLength={500} rows={2} placeholder="Thanks! Check your DMs for the link." /></label>
+          <p className="inbox-automation-help">A matching comment sends the private reply, then posts this public response. Matching DMs receive the private reply only. Replies follow Meta’s messaging windows and permissions.</p>
+          <button className="button button-gold" type="submit" disabled={busy || !ruleName.trim() || (!keywords.trim() && !messageKeywords.trim()) || !responseText.trim()}>
             {busy ? "Saving…" : "Add keyword rule"}
           </button>
         </form>
@@ -331,6 +390,9 @@ export function InboxAutomationPanel({ accountId, provider, displayName }: Inbox
                 <span><strong>{rule.name}</strong><small>{Array.isArray(rule.keywords) ? rule.keywords.filter((item): item is string => typeof item === "string").join(", ") : "No keywords"}</small></span>
               </label>
               <p>{rule.responseText}{rule.linkUrl ? ` ${rule.linkUrl}` : ""}</p>
+              {Array.isArray(rule.keywords) && rule.keywords.length > 0 && <small>Comments: {rule.keywords.filter((item): item is string => typeof item === "string").join(", ")}{rule.mediaId ? ` · Post ${rule.mediaId}` : " · Any post"}</small>}
+              {Array.isArray(rule.messageKeywords) && rule.messageKeywords.length > 0 && <small>DMs: {rule.messageKeywords.filter((item): item is string => typeof item === "string").join(", ")}</small>}
+              {rule.commentReplyText && <small>Public reply: {rule.commentReplyText}</small>}
               <button className="inbox-automation-delete" type="button" onClick={() => void deleteRule(rule.id)} disabled={busy}>Delete</button>
             </article>
           ))}
@@ -343,6 +405,7 @@ export function InboxAutomationPanel({ accountId, provider, displayName }: Inbox
         </div>
         <div className="inbox-automation-metrics">
           <article><strong>{analytics.keywordDms}</strong><span>Keyword DMs</span></article>
+          <article><strong>{analytics.commentReplies}</strong><span>Public comment replies</span></article>
           <article><strong>{analytics.aiReplies}</strong><span>AI replies</span></article>
           <article><strong>{analytics.handoffs}</strong><span>Human handoffs</span></article>
           <article><strong>{analytics.deliveryFailures}</strong><span>Delivery failures</span></article>

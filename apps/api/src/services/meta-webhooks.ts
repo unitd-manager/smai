@@ -12,6 +12,7 @@ export type MetaInboxWebhookEvent = {
   text: string;
   occurredAt: string;
   commentId?: string;
+  mediaId?: string;
 };
 
 function record(value: unknown): JsonRecord | null {
@@ -77,9 +78,11 @@ function commentEvent(
     (field !== "feed" || comment.item !== "comment" || comment.verb !== "add")) return null;
   if (provider === "instagram" && field !== "comments") return null;
   const sender = record(comment.from);
+  const media = record(comment.media);
   const id = validString(comment.comment_id) ?? validString(comment.id);
   const senderId = validString(comment.sender_id) ?? validString(sender?.id);
   const text = validString(comment.message) ?? validString(comment.text);
+  const mediaId = validString(comment.media_id) ?? validString(comment.post_id) ?? validString(media?.id);
   const occurredAt = eventDate(comment.created_time ?? comment.timestamp);
   if (!id || !senderId || !text || !occurredAt) return null;
   return {
@@ -91,6 +94,7 @@ function commentEvent(
     text,
     occurredAt,
     commentId: id,
+    ...(mediaId ? { mediaId } : {}),
   };
 }
 
