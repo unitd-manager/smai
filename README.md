@@ -123,7 +123,7 @@ Requirements: Node.js 20 or newer, npm, and MySQL 8 or a compatible XAMPP MariaD
    https://YOUR_API_HOST/api/social-accounts/facebook/callback
    ```
 
-   Set `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`, and `FACEBOOK_REDIRECT_URI` in `apps\api\.env`; use the Facebook callback above for `FACEBOOK_REDIRECT_URI`. Keep the same `SOCIAL_TOKEN_ENCRYPTION_KEY` used by Instagram, and use `FACEBOOK_GRAPH_API_VERSION` only when intentionally selecting a different supported Graph API version. The connection requests `pages_show_list`, `instagram_basic`, `instagram_manage_insights`, and `pages_read_engagement`, and stores user and Page access tokens encrypted. Instagram competitor Business Discovery requires an eligible linked professional account and Meta app approval/permissions; reconnect Facebook after configuring them.
+   Set `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`, `FACEBOOK_LOGIN_CONFIG_ID`, and `FACEBOOK_REDIRECT_URI` in `apps\api\.env`; use the Facebook callback above for `FACEBOOK_REDIRECT_URI`. Keep the same `SOCIAL_TOKEN_ENCRYPTION_KEY` used by Instagram, and use `FACEBOOK_GRAPH_API_VERSION` only when intentionally selecting a different supported Graph API version. The Login for Business configuration controls the requested permissions; user and Page access tokens are stored encrypted. Instagram competitor Business Discovery still requires its own eligible linked professional account and Meta app permissions.
 
    **Competitor analytics setup:** Competitor Intelligence automatically searches for up to six competitors when the page is opened and an industry, product, or business description is saved in Brand Profile. Configure `TAVILY_API_KEY` for discovery, `YOUTUBE_DATA_API_KEY` for public YouTube channel/video statistics, and `X_API_BEARER_TOKEN` for public X posts. Instagram competitor posts use Facebook Login Business Discovery as described above. Facebook, LinkedIn, TikTok, and Pinterest profile links are saved, but this app does not have approved competitor-data API connectors for them. API coverage and visible counts vary by account and platform.
 
@@ -194,6 +194,7 @@ Requirements: Node.js 20 or newer, npm, and MySQL 8 or a compatible XAMPP MariaD
 | API | `INSTAGRAM_APP_ID` / `INSTAGRAM_APP_SECRET` | Instagram Login credentials from the Meta Business app |
 | API | `INSTAGRAM_REDIRECT_URI` | Exact callback URL registered in Meta |
 | API | `FACEBOOK_APP_ID` / `FACEBOOK_APP_SECRET` | Facebook Login credentials from the Meta app |
+| API | `FACEBOOK_LOGIN_CONFIG_ID` | Facebook Login for Business configuration ID (`3792260950911586`) |
 | API | `FACEBOOK_REDIRECT_URI` | Exact Facebook callback URL registered in Meta |
 | API | `FACEBOOK_GRAPH_API_VERSION` | Facebook Graph API version (default `v26.0`) |
 | API | `TAVILY_API_KEY` | Search provider key for automatic competitor website discovery |
@@ -202,7 +203,8 @@ Requirements: Node.js 20 or newer, npm, and MySQL 8 or a compatible XAMPP MariaD
 | API | `SOCIAL_TOKEN_ENCRYPTION_KEY` | 32-byte hex key used to encrypt connected social tokens at rest |
 | API | `INSTAGRAM_GRAPH_API_VERSION` | Instagram Graph API version (default `v26.0`) |
 | API | `PRODUCT_NAME` | API log and seeded-admin product label |
-| API | `SUPER_ADMIN_EMAIL` | Email allowed to see the super-admin navigation |
+| API | `SUPER_ADMIN_EMAIL` | Product super-admin email; enables manual customer plan activation and exempts its owner root workspace from trial expiry |
+| API | `CREATOR_WORKSPACE_ID` | Exact root workspace ID to exempt from trial expiry when the creator login differs from its stored owner email |
 | API | `DATABASE_URL` | Local-only Prisma compatibility URL; runtime database clients use explicit central and tenant settings |
 | API | `CENTRAL_DATABASE_URL` | Central local MySQL database in development; must use the configured aaPanel MySQL host in production |
 | API | `TENANT_DATABASE_ADMIN_URL` | Local MySQL provisioner URL in development; aaPanel MySQL administrative URL in production |
@@ -233,13 +235,14 @@ Requirements: Node.js 20 or newer, npm, and MySQL 8 or a compatible XAMPP MariaD
 
 `supportEmail` and `websiteUrl` in the shared brand configuration are placeholders (`example.com`) and must be replaced with United Technologies' real contact details before launch. The supplied United Technologies logo mark is installed in `apps/web/public/brand/logo.png` and is shown with a readable company and product wordmark.
 
-The public pricing page does not invent subscription rates: it explains that rates are not yet published and that billing is still in development. The Contact page likewise does not link to the placeholder support address.
+The public pricing page does not invent subscription rates: it explains that rates are not yet published and that billing is still in development. Configured super-admins can manually activate a customer plan after confirming payment, but this does not process or verify payment. The Contact page likewise does not link to the placeholder support address.
 
 Expired app sessions attempt one shared refresh request before protected API calls are retried; if the session cannot be refreshed, the user is returned to sign-in. Appearance preferences are stored per user, with an optional owner-managed workspace default. Midnight blue and violet is the default dark palette; users can select other palettes or customize colors. The dashboard uses shared semantic theme tokens, inline tool search, and supports light, dark, or system color mode.
 
 ## Implemented screens and runtime behavior
 
 - **Agency and individual accounts:** Individual signup creates one independent workspace. Agency signup creates an agency workspace and reseller record; agency owners can create separate client workspaces and switch between them. Client workspaces isolate brands, content, social accounts, media, and team memberships. Each client workspace inherits the agency workspace subscription status and plan instead of creating another billing subscription. Agency owners can invite client members to a selected client workspace through the existing Team flow.
+- **Trials and manual activation:** Signup starts a 14-day trial. Expired trial workspaces remain available in read-only mode with their data intact. A configured `SUPER_ADMIN_EMAIL` can activate Starter, Pro, Agency, or Enterprise for a selected customer workspace after confirming payment outside the app. The configured super-admin's own root workspace is exempt from trial expiry; `CREATOR_WORKSPACE_ID` can instead scope the exemption to one exact creator root workspace when its stored owner email differs. Customer workspaces remain subject to their own trials.
 
 ## Reliability and diagnostics (Batch 0 in progress)
 

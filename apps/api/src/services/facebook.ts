@@ -41,7 +41,13 @@ export function makeFacebookAuthorizationUrl(state: string, redirectUri?: string
   url.searchParams.set("client_id", config.appId);
   url.searchParams.set("redirect_uri", config.redirectUri);
   url.searchParams.set("response_type", "code");
-  url.searchParams.set("scope", "pages_show_list,pages_read_engagement,pages_manage_posts,pages_manage_engagement,instagram_basic,instagram_manage_insights,instagram_manage_comments,pages_messaging,pages_manage_metadata");
+  if (env.FACEBOOK_LOGIN_CONFIG_ID) {
+    // Facebook Login for Business: permissions come from the configuration.
+    url.searchParams.set("config_id", env.FACEBOOK_LOGIN_CONFIG_ID);
+    url.searchParams.set("override_default_response_type", "true");
+  } else {
+    url.searchParams.set("scope", "pages_show_list,pages_read_engagement,pages_manage_posts");
+  }
   url.searchParams.set("state", state);
   return url.toString();
 }

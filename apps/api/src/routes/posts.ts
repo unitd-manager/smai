@@ -8,6 +8,7 @@ import { requireAuth, requireCompleteBrandProfile, requireWritableWorkspace, req
 import { assertInstagramMediaHostingAvailable, listInstagramMediaIds, makeInstagramMediaUrl } from "../services/instagram.js";
 import { publishDueJobs } from "../services/publishing.js";
 import { checkPostQuality } from "../services/post-quality.js";
+import type { PrismaClient as TenantPrismaClient } from "../generated/tenant/index.js";
 
 const router = Router();
 const createSchema = z.object({
@@ -33,12 +34,14 @@ const draftSchema = z.object({
 const listSchema = z.object({
   status: z.string().trim().min(1).optional(),
   brandId: z.string().trim().min(1).optional(),
+  campaignId: z.string().trim().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(500).default(100),
   offset: z.coerce.number().int().min(0).max(100_000).default(0),
 });
 const approvalListSchema = z.object({
   status: z.enum(["all", "pending", "approved", "changes_requested"]).default("pending"),
   brandId: z.string().trim().min(1).optional(),
+  campaignId: z.string().trim().min(1).optional(),
 });
 const approvalReviewSchema = z.object({
   status: z.enum(["APPROVED", "CHANGES_REQUESTED"]),
@@ -128,11 +131,13 @@ router.get("/approvals", async (req, res, next) => {
   try {
     const filter = approvalListSchema.parse(req.query);
     const brandId = filter.brandId === "all" ? undefined : filter.brandId ?? req.header("x-brand-id") ?? undefined;
-    const approvals = await prisma.approval.findMany({
+    const tenantPrisma = prisma as unknown as TenantPrismaClient;
+    const approvals = await tenantPrisma.approval.findMany({
       where: {
         workspaceId: req.workspace!.id,
         ...(filter.status === "all" ? {} : { status: filter.status.toUpperCase() }),
         ...(brandId ? { post: { brandId } } : {}),
+        ...(filter.campaignId ? { post: { campaignId: filter.campaignId, ...(brandId ? { brandId } : {}) } } : {}),
       },
       orderBy: { createdAt: "desc" },
       take: 100,
@@ -384,10 +389,12 @@ router.get("/", async (req, res, next) => {
   try {
     const filter = listSchema.parse(req.query);
     const brandId = filter.brandId === "all" ? undefined : filter.brandId ?? req.header("x-brand-id") ?? undefined;
-    const storedPosts = await prisma.post.findMany({
+    const tenantPrisma = prisma as unknown as TenantPrismaClient;
+    const storedPosts = await tenantPrisma.post.findMany({
       where: {
         workspaceId: req.workspace!.id,
         ...(brandId ? { brandId } : {}),
+        ...(filter.campaignId ? { campaignId: filter.campaignId } : {}),
         ...(filter.status ? { status: filter.status.toUpperCase() } : {}),
       },
       orderBy: [{ scheduledAt: "asc" }, { createdAt: "desc" }],

@@ -16,3 +16,8 @@ test("expired trials do not receive the active-trial unlimited allowance", () =>
   const now = new Date("2026-11-16T00:00:00Z");
   assert.equal(getAiGenerationLimit("trial", "trialing", new Date("2026-11-15T00:00:00Z"), now), 100);
 });
+
+test("the configured creator workspace remains exempt from trial AI limits", () => {
+  const now = new Date("2026-11-16T00:00:00Z");
+  assert.equal(getAiGenerationLimit("trial", "trialing", new Date("2026-11-15T00:00:00Z"), now, true), null);
+});

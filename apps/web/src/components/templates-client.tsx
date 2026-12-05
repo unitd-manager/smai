@@ -125,7 +125,6 @@ export function TemplatesClient() {
       (!query || `${template.name} ${template.format} ${templateCategory(template)}`.toLocaleLowerCase().includes(query)),
     );
   }, [category, collection, format, search, templates]);
-
   function selectTemplate(template: Template, copy?: { headline: string; supportingLine: string; callToAction: string; brief: string }) {
     try {
       window.localStorage.setItem("united-technologies.selected-template", JSON.stringify({
@@ -218,9 +217,6 @@ export function TemplatesClient() {
           ))}
         </nav>
       </header>
-
-
-
 
       <div className="template-browse-toolbar">
         <label>Format

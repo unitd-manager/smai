@@ -9,9 +9,10 @@ import { cloudflareAiConfigured, env } from "../env.js";
 import { prisma } from "../db.js";
 import { requireAuth, requireCompleteBrandProfile, requireWritableWorkspace, requireWorkspace } from "../middleware/auth.js";
 import { recordDesignVersion } from "../services/content-version-history.js";
-import { createAiDesignDocument, generateCloudflareImageDesign, generateGroqSvgDesign, imageDesignFormats, selectArtworkProvider } from "../services/design-image-generator.js";
+import { createAiDesignDocument, generateCloudflareImageDesign, generateGroqSvgDesign, imageDesignFormats, isPhotorealisticArtworkRequested, selectArtworkProvider } from "../services/design-image-generator.js";
 import { recordGeneratedContentVersion } from "../services/content-version-history.js";
 import { getAiGenerationLimit } from "../services/plan-limits.js";
+import { readStoredBytes } from "../services/object-storage.js";
 
 const router = Router();
 const filterSchema = z.object({
@@ -146,28 +147,33 @@ router.post(
   async (req, res, next) => {
     try {
       const input = aiDesignSchema.parse(req.body);
-      const artworkProvider = selectArtworkProvider({
-        photorealistic: input.photorealistic,
-        groqConfigured: Boolean(env.GROQ_API_KEY),
-        cloudflareConfigured: cloudflareAiConfigured,
-      });
-      if (!artworkProvider) {
-        res.status(503).json({ error: input.photorealistic
-          ? "Photo-rich artwork needs CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN in apps/api/.env. Configure Workers AI and restart the API."
-          : "AI artwork is not configured. Add CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN or GROQ_API_KEY to apps/api/.env and restart the API." });
-        return;
-      }
       const brand = await prisma.brand.findFirst({
         where: { workspaceId: req.workspace!.id, ...(req.header("x-brand-id") ? { id: req.header("x-brand-id")! } : {}) },
         select: {
           id: true,
           name: true,
           profile: { select: { industry: true, products: true, audience: true, tone: true, description: true, offers: true } },
-          kit: { select: { colors: true, fonts: true } },
+          kit: { select: { colors: true, fonts: true, logoUrl: true } },
         },
       });
       if (!brand) {
         res.status(404).json({ error: "Choose a brand profile before creating artwork." });
+        return;
+      }
+      const photoFirst = input.photorealistic || isPhotorealisticArtworkRequested(
+        input.prompt,
+        brand.profile?.industry ?? "",
+        brand.profile?.products ?? "",
+      );
+      const artworkProvider = selectArtworkProvider({
+        photorealistic: photoFirst,
+        groqConfigured: Boolean(env.GROQ_API_KEY),
+        cloudflareConfigured: cloudflareAiConfigured,
+      });
+      if (!artworkProvider) {
+        res.status(503).json({ error: photoFirst
+          ? "Photo-rich artwork needs CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN in apps/api/.env. Configure Workers AI and restart the API."
+          : "AI artwork is not configured. Add CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN or GROQ_API_KEY to apps/api/.env and restart the API." });
         return;
       }
       const usage = await prisma.generatedContent.count({ where: { workspaceId: req.workspace!.id, provider: { not: "duplicate" }, createdAt: { gte: new Date(new Date().getFullYear(), new Date().getMonth(), 1) } } });
@@ -175,6 +181,8 @@ router.post(
         req.workspace!.subscriptionPlan,
         req.workspace!.subscriptionStatus,
         req.workspace!.trialEndsAt,
+        undefined,
+        req.workspace!.trialExempt,
       );
       if (limit !== null && usage >= limit) {
         res.status(403).json({ error: `This workspace has reached its ${limit} monthly AI generation limit.`, code: "GENERATION_LIMIT_REACHED" });
@@ -217,6 +225,7 @@ router.post(
             model: input.referenceImage ? env.CLOUDFLARE_REFERENCE_IMAGE_MODEL : env.CLOUDFLARE_IMAGE_MODEL,
             referenceImageModel: env.CLOUDFLARE_REFERENCE_IMAGE_MODEL,
             textModel: env.CLOUDFLARE_TEXT_MODEL,
+            photoFirst,
           });
         } else if (artworkProvider === "groq" && env.GROQ_API_KEY) {
           generated = await generateGroqSvgDesign({ ...commonInput, apiKey: env.GROQ_API_KEY, model: env.GROQ_MODEL });
@@ -261,6 +270,23 @@ router.post(
       const title = generated.copy.headline || input.prompt.slice(0, 110);
       const colors = Array.isArray(brand.kit?.colors) ? brand.kit.colors.filter((value): value is string => typeof value === "string") : [];
       const fonts = Array.isArray(brand.kit?.fonts) ? brand.kit.fonts.filter((value): value is string => typeof value === "string") : [];
+      let logoSrc: string | undefined;
+      const logoAssetId = brand.kit?.logoUrl?.startsWith("media://") ? brand.kit.logoUrl.slice("media://".length) : "";
+      if (logoAssetId) {
+        const logoAsset = await prisma.mediaAsset.findFirst({
+          where: {
+            id: logoAssetId,
+            workspaceId: req.workspace!.id,
+            OR: [{ brandId: null }, { brandId: brand.id }],
+            mimeType: { in: ["image/jpeg", "image/png", "image/webp"] },
+          },
+          select: { mimeType: true, fileData: true, storageKey: true },
+        });
+        if (logoAsset) {
+          const logoBytes = await readStoredBytes(logoAsset.storageKey, logoAsset.fileData);
+          if (logoBytes) logoSrc = `data:${logoAsset.mimeType};base64,${logoBytes.toString("base64")}`;
+        }
+      }
       const document = createAiDesignDocument({
         id: designId,
         title,
@@ -273,6 +299,8 @@ router.post(
         copy: generated.copy,
         prompt: input.prompt,
         model: generated.model,
+        provider: artworkProvider,
+        ...(logoSrc ? { logoSrc } : {}),
       });
       const previewUrl = renderDesignPageSvg(document, 0);
       const storedPreviewUrl = await compactPreviewUrl(designId, previewUrl, 16_000_000)
@@ -497,7 +525,7 @@ router.get("/:id", async (req, res, next) => {
         previewUrl: true,
         status: true,
         createdAt: true,
-        brand: { select: { name: true, timezone: true, kit: { select: { colors: true } } } },
+        brand: { select: { name: true, timezone: true, kit: { select: { colors: true, fonts: true, logoUrl: true } } } },
       },
     });
     if (!design) {

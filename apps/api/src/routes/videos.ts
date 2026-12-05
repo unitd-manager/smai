@@ -263,7 +263,13 @@ router.post("/magic-hour/generate", requireWritableWorkspace, async (req, res, n
     if (!availableAccounts.length) throw accountResults[0]?.status === "rejected" ? accountResults[0].reason : new Error("Magic Hour account status is unavailable.");
     const selectedAccount = availableAccounts.find(({ account }) => typeof account.credits !== "number" || account.credits > 0) ?? availableAccounts[0]!;
     const account = selectedAccount.account;
-    const limit = getAiGenerationLimit(req.workspace!.subscriptionPlan, req.workspace!.subscriptionStatus, req.workspace!.trialEndsAt);
+    const limit = getAiGenerationLimit(
+      req.workspace!.subscriptionPlan,
+      req.workspace!.subscriptionStatus,
+      req.workspace!.trialEndsAt,
+      undefined,
+      req.workspace!.trialExempt,
+    );
     if (limit !== null && usage >= limit) {
       res.status(403).json({ error: `This workspace has reached its ${limit} monthly generation limit.`, code: "GENERATION_LIMIT_REACHED" });
       return;
@@ -519,6 +525,8 @@ router.post("/idea-to-mp4/plan", requireWritableWorkspace, async (req, res, next
       req.workspace!.subscriptionPlan,
       req.workspace!.subscriptionStatus,
       req.workspace!.trialEndsAt,
+      undefined,
+      req.workspace!.trialExempt,
     );
     if (limit !== null && usage >= limit) {
       res.status(403).json({ error: `This workspace has reached its ${limit} monthly generation limit.`, code: "GENERATION_LIMIT_REACHED" });

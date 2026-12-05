@@ -80,8 +80,10 @@ export function CalendarClient() {
     try {
       const allPosts: CalendarPost[] = [];
       let offset = 0;
+      const campaignId = new URLSearchParams(window.location.search).get("campaignId")?.trim();
+      const campaignQuery = campaignId ? `&campaignId=${encodeURIComponent(campaignId)}` : "";
       while (true) {
-        const response = await apiRequest<{ posts: CalendarPost[] }>(`/api/posts?brandId=all&limit=500&offset=${offset}`);
+        const response = await apiRequest<{ posts: CalendarPost[] }>(`/api/posts?brandId=all&limit=500&offset=${offset}${campaignQuery}`);
         allPosts.push(...response.posts);
         if (response.posts.length < 500) break;
         offset += response.posts.length;

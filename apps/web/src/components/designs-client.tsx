@@ -11,6 +11,7 @@ import { getDateTimeInputValue, getTimezoneLabel, getTimezones, localDateTimeToI
 
 type Design = {
   id: string;
+  brandId: string;
   templateId: string | null;
   title: string;
   designJson: {
@@ -54,6 +55,13 @@ type DesignVersion = {
   note: string | null;
   createdAt: string;
   snapshot: { title?: string; status?: string };
+};
+type UploadedImageAsset = {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  brandId: string | null;
+  url: string;
 };
 const favoritesStorageKey = "united-technologies.design-favorites";
 const scheduleTimezoneOptions = getTimezones().map((timezone) => ({
@@ -121,10 +129,16 @@ function formatScheduleTime(time: string) {
   return `${String(displayHour).padStart(2, "0")}:${String(minute).padStart(2, "0")} ${period}`;
 }
 
-function textLayers(document: DesignDocument): Array<{ id: string; text: string; page: number; name: string }> {
-  const layers: Array<{ id: string; text: string; page: number; name: string }> = [];
+function textLayers(document: DesignDocument): Array<{ id: string; text: string; page: number; name: string; fontFamily?: string }> {
+  const layers: Array<{ id: string; text: string; page: number; name: string; fontFamily?: string }> = [];
   const visit = (items: DesignLayer[], page: number) => items.forEach((layer) => {
-    if (layer.type === "text") layers.push({ id: layer.id, text: layer.text, page, name: layer.name ?? layer.id.replaceAll("-", " ") });
+    if (layer.type === "text") layers.push({
+      id: layer.id,
+      text: layer.text,
+      page,
+      name: layer.name ?? layer.id.replaceAll("-", " "),
+      ...(layer.fontFamily ? { fontFamily: layer.fontFamily } : {}),
+    });
     else if (layer.type === "group") visit(layer.children, page);
   });
   document.pages.forEach((page, index) => visit(page.layers, index));
@@ -138,6 +152,144 @@ function replaceDesignText(document: DesignDocument, layerId: string, text: stri
     return layer;
   };
   return { ...document, pages: document.pages.map((page) => ({ ...page, layers: page.layers.map(replace) })) };
+}
+
+function updateDesignText(document: DesignDocument, update: (layer: Extract<DesignLayer, { type: "text" }>) => DesignLayer) {
+  const visit = (layer: DesignLayer): DesignLayer => {
+    if (layer.type === "text") return update(layer);
+    if (layer.type === "group") return { ...layer, children: layer.children.map(visit) };
+    if (layer.type === "frame" && layer.image) {
+      const image = visit(layer.image);
+      return image.type === "image" ? { ...layer, image } : layer;
+    }
+    return layer;
+  };
+  return { ...document, pages: document.pages.map((page) => ({ ...page, layers: page.layers.map(visit) })) };
+}
+
+function scaleDesignText(document: DesignDocument, scale: number) {
+  return updateDesignText(document, (layer) => ({
+    ...layer,
+    ...(layer.fontSize ? { fontSize: Math.max(12, Math.round(layer.fontSize * scale)) } : {}),
+    ...(layer.spans ? { spans: layer.spans.map((span) => ({ ...span, ...(span.fontSize ? { fontSize: Math.max(12, Math.round(span.fontSize * scale)) } : {}) })) } : {}),
+  }));
+}
+
+function setDesignFontFamily(document: DesignDocument, fontFamily: string) {
+  return updateDesignText(document, (layer) => ({
+    ...layer,
+    fontFamily,
+    ...(layer.spans ? { spans: layer.spans.map((span) => ({ ...span, fontFamily })) } : {}),
+  }));
+}
+
+function replaceDesignPaletteColor(document: DesignDocument, index: number, nextColor: string): DesignDocument {
+  const oldColor = document.palette[index];
+  if (!oldColor) return document;
+  const replace = (value: string | undefined) => value?.toLowerCase() === oldColor.toLowerCase() ? nextColor : value;
+  const visit = (layer: DesignLayer): DesignLayer => {
+    if (layer.type === "group") return { ...layer, children: layer.children.map(visit) };
+    if (layer.type === "shape") return {
+      ...layer,
+      fill: replace(layer.fill),
+      stroke: replace(layer.stroke),
+      ...(layer.fillGradient ? { fillGradient: layer.fillGradient.map((stop) => ({ ...stop, color: replace(stop.color) ?? stop.color })) } : {}),
+    };
+    if (layer.type === "text") return {
+      ...layer,
+      color: replace(layer.color),
+      ...(layer.gradient ? { gradient: layer.gradient.map((stop) => ({ ...stop, color: replace(stop.color) ?? stop.color })) } : {}),
+      ...(layer.spans ? { spans: layer.spans.map((span) => ({ ...span, color: replace(span.color) })) } : {}),
+      ...(layer.effects ? { effects: layer.effects.map((effect) => ({ ...effect, color: replace(effect.color) ?? effect.color })) } : {}),
+    };
+    if (layer.type === "frame") return {
+      ...layer,
+      fill: replace(layer.fill),
+      stroke: replace(layer.stroke),
+      ...(layer.image ? { image: visit(layer.image) as Extract<DesignLayer, { type: "image" }> } : {}),
+    };
+    if (layer.type === "icon" || layer.type === "sticker") return { ...layer, color: replace(layer.color) };
+    if (layer.type === "chart") return { ...layer, colors: layer.colors.map((color) => replace(color) ?? color) };
+    if (layer.type === "table") return { ...layer, ...(layer.colors ? { colors: layer.colors.map((color) => replace(color) ?? color) } : {}) };
+    return layer;
+  };
+  const background = (page: DesignDocument["pages"][number]) => {
+    if (page.background.type === "color") return { ...page.background, color: replace(page.background.color) ?? page.background.color };
+    if (page.background.type === "gradient") return {
+      ...page.background,
+      stops: page.background.stops.map((stop) => ({ ...stop, color: replace(stop.color) ?? stop.color })),
+    };
+    if (page.background.type === "pattern") return {
+      ...page.background,
+      color: replace(page.background.color) ?? page.background.color,
+      background: replace(page.background.background) ?? page.background.background,
+    };
+    return page.background;
+  };
+  const palette = [...document.palette];
+  palette[index] = nextColor;
+  return {
+    ...document,
+    palette,
+    pages: document.pages.map((page) => ({ ...page, background: background(page), layers: page.layers.map(visit) })),
+  };
+}
+
+function replaceDesignImage(document: DesignDocument, source: string, target: "visual" | "logo"): DesignDocument {
+  return {
+    ...document,
+    pages: document.pages.map((page) => {
+      let replacedLogo = false;
+      let replacedVisual = false;
+      const layers = page.layers.map((layer): DesignLayer => {
+        const isLogo = layer.type === "image" && (layer.id === "brand-logo" || layer.id.startsWith("brand-logo-"));
+        if (layer.type === "image" && isLogo && target === "logo") {
+          replacedLogo = true;
+          return { ...layer, src: source };
+        }
+        if (layer.type === "image" && !isLogo && target === "visual") {
+          replacedVisual = true;
+          return { ...layer, src: source };
+        }
+        return layer;
+      });
+      if (target === "logo" && !replacedLogo) {
+        layers.push({
+          id: `brand-logo-${page.id}`,
+          type: "image",
+          x: page.width * 0.075,
+          y: page.height * 0.018,
+          width: page.width * 0.18,
+          height: page.height * 0.055,
+          src: source,
+          fit: "contain",
+        });
+      }
+      const background = target === "visual" && page.background.type === "image"
+        ? { ...page.background, src: source }
+        : page.background;
+      if (target === "visual" && page.background.type === "image") replacedVisual = true;
+      if (target === "visual" && !replacedVisual) {
+        layers.unshift({
+          id: `replacement-visual-${page.id}`,
+          type: "image",
+          x: 0,
+          y: 0,
+          width: page.width,
+          height: page.height,
+          src: source,
+          fit: "cover",
+        });
+      }
+      return { ...page, background, layers };
+    }),
+  };
+}
+
+function colorInputValue(color: string) {
+  if (/^#[\da-f]{6}$/i.test(color)) return color;
+  if (/^#[\da-f]{3}$/i.test(color)) return `#${color[1]}${color[1]}${color[2]}${color[2]}${color[3]}${color[3]}`;
+  return "#24364B";
 }
 
 function designPlatforms(design: Design, content: GeneratedContent) {
@@ -200,6 +352,10 @@ export function DesignsClient() {
   const [editedTitle, setEditedTitle] = useState("");
   const [editingCopyId, setEditingCopyId] = useState("");
   const [editedDocument, setEditedDocument] = useState<DesignDocument | null>(null);
+  const [editedFontFamily, setEditedFontFamily] = useState("");
+  const [editedFontScale, setEditedFontScale] = useState(1);
+  const [visualAssets, setVisualAssets] = useState<UploadedImageAsset[]>([]);
+  const [selectedVisualAssetId, setSelectedVisualAssetId] = useState("");
   const [schedulingDesignId, setSchedulingDesignId] = useState("");
   const [scheduleDateTime, setScheduleDateTime] = useState("");
   const [scheduleCalendarMonth, setScheduleCalendarMonth] = useState("");
@@ -378,6 +534,47 @@ export function DesignsClient() {
     }
   }
 
+  async function loadVisualAssets(design: Design) {
+    try {
+      const responses = await Promise.all([
+        apiRequest<{ assets: UploadedImageAsset[] }>("/api/media/uploads?library=media"),
+        apiRequest<{ assets: UploadedImageAsset[] }>("/api/media/uploads?library=gallery"),
+      ]);
+      const assets = [...new Map(responses.flatMap((response) => response.assets).map((asset) => [asset.id, asset])).values()].filter((asset) =>
+        asset.mimeType.startsWith("image/") && (!asset.brandId || asset.brandId === design.brandId));
+      setVisualAssets(assets);
+      setSelectedVisualAssetId((current) => assets.some((asset) => asset.id === current) ? current : assets[0]?.id ?? "");
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Could not load images from the Media Library.");
+    }
+  }
+
+  async function applyLibraryImage(design: Design, target: "visual" | "logo") {
+    const asset = visualAssets.find((item) => item.id === selectedVisualAssetId);
+    if (!asset || !editedDocument || editingCopyId !== design.id) return;
+    setBusyId(design.id);
+    setError("");
+    try {
+      const headers = new Headers();
+      const workspaceId = window.localStorage.getItem("united-technologies.workspaceId");
+      if (workspaceId) headers.set("x-workspace-id", workspaceId);
+      const response = await fetch(asset.url, { credentials: "include", headers });
+      if (!response.ok) throw new Error(`Could not load the selected library image (${response.status}).`);
+      const blob = await response.blob();
+      const source = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("Could not read the selected library image."));
+        reader.onerror = () => reject(new Error("Could not read the selected library image."));
+        reader.readAsDataURL(blob);
+      });
+      setEditedDocument((current) => current ? replaceDesignImage(current, source, target) : current);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Could not replace the artwork image.");
+    } finally {
+      setBusyId("");
+    }
+  }
+
   async function saveArtworkText(design: Design) {
     if (!editedDocument || editingCopyId !== design.id) return;
     setBusyId(design.id);
@@ -393,10 +590,39 @@ export function DesignsClient() {
         : item));
       setEditingCopyId("");
       setEditedDocument(null);
-      setNotice("Artwork copy saved as a new design version.");
+      setNotice("Artwork edits saved as a new design version.");
       if (historyDesignId === design.id) await loadHistory(design);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not save the artwork copy.");
+    } finally {
+      setBusyId("");
+    }
+  }
+
+  async function regenerateDesign(design: Design, content?: GeneratedContent) {
+    const prompt = content?.request?.trim() || design.designJson.document?.metadata?.prompt;
+    const format = design.designJson.format;
+    if (!prompt || !format || format === "video") {
+      setError("This design has no reusable image-generation brief.");
+      return;
+    }
+    setBusyId(design.id);
+    setError("");
+    setNotice("");
+    try {
+      await apiRequest("/api/designs/generate", {
+        method: "POST",
+        body: JSON.stringify({
+          prompt,
+          format,
+          layout: design.designJson.document?.metadata?.layout ?? "editorial",
+          photorealistic: false,
+        }),
+      });
+      setNotice("A new image-backed variation was generated and saved to Designs.");
+      await loadDesigns();
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Could not regenerate this design.");
     } finally {
       setBusyId("");
     }
@@ -569,6 +795,7 @@ export function DesignsClient() {
         <p className="eyebrow">Studio library</p>
         <h1>Saved designs</h1>
         <p className="dashboard-lead">Review, edit, and restore your saved brand designs.</p>
+        <Link className="button button-gold designs-create-action" href="/dashboard/create">Create content</Link>
       </header>
       <div className="design-library-toolbar">
         <label className="design-search"><span>Search</span><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Name, brand, or platform" /></label>
@@ -748,15 +975,59 @@ export function DesignsClient() {
                         {scheduleForm}
                         {selectedDocument && editableText.length > 0 && <section className="design-copy-editor">
                           {editingCopyId === selectedDesign.id && editedDocument ? <>
-                            <h3>Edit artwork text</h3>
-                            <p>Change the copy over the generated artwork. Each save creates a restorable design version.</p>
+                            <h3>Edit artwork</h3>
+                            <p>Changes are previewed here. Save them as a restorable design version.</p>
                             {textLayers(editedDocument).map((layer) => (
                               <label key={`${layer.page}-${layer.id}`}>Page {layer.page + 1} · {layer.name}
                                 <textarea rows={layer.text.length > 70 ? 3 : 2} value={layer.text} onChange={(event) => setEditedDocument((current) => current ? replaceDesignText(current, layer.id, event.target.value) : current)} />
                               </label>
                             ))}
-                            <div className="content-editor-actions"><button type="button" disabled={busy} onClick={() => void saveArtworkText(selectedDesign)}>Save artwork text</button><button type="button" onClick={() => { setEditingCopyId(""); setEditedDocument(null); }}>Cancel</button></div>
-                          </> : <button type="button" onClick={() => { setEditingCopyId(selectedDesign.id); setEditedDocument(selectedDocument); }}>Edit artwork text</button>}
+                            <div className="design-visual-editor">
+                              <h4>Replace image or logo</h4>
+                              <p>Choose an image already in this workspace’s Media Library.</p>
+                              <button type="button" disabled={busy} onClick={() => void loadVisualAssets(selectedDesign)}>Load Media Library images</button>
+                              {visualAssets.length > 0 && <>
+                                <CompactSelect aria-label="Choose a Media Library image" value={selectedVisualAssetId} onChange={(event) => setSelectedVisualAssetId(event.target.value)}>
+                                  {visualAssets.map((asset) => <option key={asset.id} value={asset.id}>{asset.fileName}</option>)}
+                                </CompactSelect>
+                                <div className="content-editor-actions">
+                                  <button type="button" disabled={busy || !selectedVisualAssetId} onClick={() => void applyLibraryImage(selectedDesign, "visual")}>Replace image</button>
+                                  <button type="button" disabled={busy || !selectedVisualAssetId} onClick={() => void applyLibraryImage(selectedDesign, "logo")}>Replace logo</button>
+                                </div>
+                              </>}
+                            </div>
+                            <div className="design-visual-editor">
+                              <h4>Brand colors</h4>
+                              <div className="design-palette-editor">{editedDocument.palette.slice(0, 6).map((color, index) => (
+                                <label key={`${index}-${color}`}>Color {index + 1}
+                                  <input aria-label={`Artwork brand color ${index + 1}`} type="color" value={colorInputValue(color)} onChange={(event) => setEditedDocument((current) => current ? replaceDesignPaletteColor(current, index, event.target.value) : current)} />
+                                </label>
+                              ))}</div>
+                            </div>
+                            <div className="design-visual-editor">
+                              <h4>Typography</h4>
+                              <label>Font family<input value={editedFontFamily} onChange={(event) => {
+                                setEditedFontFamily(event.target.value);
+                                setEditedDocument((current) => current ? setDesignFontFamily(current, event.target.value || "Arial, sans-serif") : current);
+                              }} /></label>
+                              <label>Text size<input aria-label="Artwork text size" type="range" min="0.8" max="1.2" step="0.05" value={editedFontScale} onChange={(event) => {
+                                const nextScale = Number(event.target.value);
+                                const scale = nextScale / editedFontScale;
+                                setEditedFontScale(nextScale);
+                                setEditedDocument((current) => current ? scaleDesignText(current, scale) : current);
+                              }} /></label>
+                            </div>
+                            <div className="content-editor-actions">
+                              <button type="button" disabled={busy} onClick={() => void saveArtworkText(selectedDesign)}>Save design changes</button>
+                              <button type="button" onClick={() => { setEditingCopyId(""); setEditedDocument(null); }}>Cancel</button>
+                            </div>
+                          </> : <button type="button" onClick={() => {
+                            setEditingCopyId(selectedDesign.id);
+                            setEditedDocument(selectedDocument);
+                            setEditedFontFamily(textLayers(selectedDocument)[0]?.fontFamily ?? "Arial, sans-serif");
+                            setEditedFontScale(1);
+                            void loadVisualAssets(selectedDesign);
+                          }}>Edit artwork</button>}
                         </section>}
                         {content?.contentJson.caption && <p className="design-post-caption">{content.contentJson.caption}</p>}
                         {content?.contentJson.hashtags && content.contentJson.hashtags.length > 0 && <p className="design-post-hashtags">{content.contentJson.hashtags.map((tag) => tag.startsWith("#") ? tag : `#${tag}`).join(" ")}</p>}
@@ -788,6 +1059,7 @@ export function DesignsClient() {
                       modalActions={<>
                         <button type="button" role="menuitem" disabled={busy || contentLoading || !generatedContentId || !content} onClick={() => { if (content) void publishSavedDesignNow(selectedDesign, content); }}>Post now</button>
                         <button type="button" role="menuitem" disabled={busy || contentLoading || !generatedContentId || !content} onClick={toggleScheduleForm}>Schedule post</button>
+                        {selectedDesign.designJson.format !== "video" && (content?.request || selectedDesign.designJson.document?.metadata?.prompt) && <button type="button" role="menuitem" disabled={busy} onClick={() => void regenerateDesign(selectedDesign, content)}>Generate new visual</button>}
                         {generatedContentId && <Link href={`/dashboard/content?edit=${encodeURIComponent(generatedContentId)}`} role="menuitem">Edit content</Link>}
                         <button type="button" role="menuitem" disabled={busy} onClick={() => void duplicate(selectedDesign)}>Duplicate design</button>
                         <button type="button" role="menuitem" onClick={() => toggleFavorite(set.id)}>{favorites.includes(set.id) ? "Remove favorite" : "Add favorite"}</button>
@@ -806,7 +1078,7 @@ export function DesignsClient() {
                       </>} modalActions={<>
                         <button type="button" role="menuitem" disabled={busy || contentLoading || !generatedContentId || !content} onClick={() => { if (content) void publishSavedDesignNow(selectedDesign, content); }}>Post now</button>
                         <button type="button" role="menuitem" disabled={busy || contentLoading || !generatedContentId || !content} onClick={toggleScheduleForm}>Schedule post</button>
-                        <button type="button" role="menuitem" disabled={busy} onClick={() => void loadDesignDocument(selectedDesign)}>Load artwork for editing</button>
+                          <button type="button" role="menuitem" disabled={busy} onClick={() => void loadDesignDocument(selectedDesign)}>Load artwork for editing</button>
                         {generatedContentId && <Link href={`/dashboard/content?edit=${encodeURIComponent(generatedContentId)}`} role="menuitem">Edit content</Link>}
                         <button type="button" role="menuitem" disabled={busy} onClick={() => void duplicate(selectedDesign)}>Duplicate design</button>
                         <button type="button" role="menuitem" onClick={() => toggleFavorite(set.id)}>{favorites.includes(set.id) ? "Remove favorite" : "Add favorite"}</button>

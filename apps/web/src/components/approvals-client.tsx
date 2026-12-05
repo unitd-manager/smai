@@ -36,7 +36,9 @@ export function ApprovalsClient() {
   const loadApprovals = useCallback(async (status: typeof filter) => {
     setLoading(true);
     try {
-      const response = await apiRequest<{ approvals: Approval[] }>(`/api/posts/approvals?status=${status}&brandId=all`);
+      const campaignId = new URLSearchParams(window.location.search).get("campaignId")?.trim();
+      const campaignQuery = campaignId ? `&campaignId=${encodeURIComponent(campaignId)}` : "";
+      const response = await apiRequest<{ approvals: Approval[] }>(`/api/posts/approvals?status=${status}&brandId=all${campaignQuery}`);
       setApprovals(response.approvals);
       setError("");
     } catch (requestError) {

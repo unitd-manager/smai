@@ -3,12 +3,16 @@ import { Prisma } from "@prisma/client";
 import { getLegacyDesignDocument } from "@united-technologies/shared/design-document";
 import { z } from "zod";
 import { prisma } from "../db.js";
+import type { PrismaClient as TenantPrismaClient } from "../generated/tenant/index.js";
 import { requireAuth, requireCompleteBrandProfile, requireWritableWorkspace, requireWorkspace } from "../middleware/auth.js";
 import { campaignObjectives, campaignStrategySchema, generateCampaignStrategy } from "../services/campaign-strategy.js";
 
 const router = Router();
 const campaignInputSchema = z.object({
   name: z.string().trim().max(120).default(""),
+  description: z.string().trim().max(1000).default(""),
+  campaignType: z.string().trim().max(80).default(""),
+  timezone: z.string().trim().min(1).max(100).default("UTC"),
   objective: z.enum(campaignObjectives),
   goal: z.string().trim().min(8).max(1000),
   audience: z.string().trim().max(1000).default(""),
@@ -22,6 +26,13 @@ const campaignInputSchema = z.object({
     target: z.string().trim().min(1).max(120),
   }).strict(),
   budget: z.string().trim().max(80).default(""),
+  dailyBudget: z.string().trim().max(80).default(""),
+  spendingTarget: z.string().trim().max(80).default(""),
+  audienceDemographics: z.string().trim().max(500).default(""),
+  targetLocation: z.string().trim().max(500).default(""),
+  audienceInterests: z.array(z.string().trim().min(1).max(100)).max(30).default([]),
+  customerSegment: z.string().trim().max(200).default(""),
+  targetLanguage: z.string().trim().max(100).default(""),
 }).strict();
 const campaignItemSchema = z.object({
   contentId: z.string().trim().min(1),
@@ -31,7 +42,12 @@ const campaignItemSchema = z.object({
 }).strict();
 const updateCampaignSchema = z.object({
   name: z.string().trim().min(2).max(120).optional(),
-  lifecycle: z.enum(["PLANNING", "PRODUCTION", "REVIEW", "APPROVED", "SCHEDULED", "LIVE", "COMPLETED", "PAUSED"]).optional(),
+  description: z.string().trim().max(1000).optional(),
+  campaignType: z.string().trim().max(80).optional(),
+  timezone: z.string().trim().min(1).max(100).optional(),
+  startsAt: z.string().datetime().optional(),
+  endsAt: z.string().datetime().optional(),
+  lifecycle: z.enum(["DRAFT", "PLANNING", "ACTIVE", "PRODUCTION", "REVIEW", "APPROVED", "SCHEDULED", "LIVE", "COMPLETED", "PAUSED", "ARCHIVED"]).optional(),
   items: z.array(campaignItemSchema).max(60).optional(),
   strategy: campaignStrategySchema.optional(),
   taskUpdates: z.array(z.object({
@@ -137,6 +153,46 @@ router.get("/", async (req, res, next) => {
       orderBy: [{ startsAt: "desc" }, { createdAt: "desc" }],
       take: 100,
       select: { id: true, brandId: true, name: true, startsAt: true, endsAt: true, planJson: true, status: true, createdAt: true, updatedAt: true },
+    });
+
+    router.get("/summary", async (req, res, next) => {
+      try {
+        const brandId = req.header("x-brand-id");
+        const plans = await prisma.contentPlan.findMany({
+          where: { workspaceId: req.workspace!.id, ...(brandId ? { brandId } : {}) },
+          orderBy: [{ startsAt: "asc" }, { createdAt: "desc" }],
+          select: { id: true, name: true, startsAt: true, endsAt: true, planJson: true, status: true, updatedAt: true },
+        });
+        const campaigns = plans.flatMap((plan) => {
+          const campaign = campaignFromPlan(plan.planJson);
+          if (!campaign) return [];
+          const items = isJsonObject(plan.planJson) && Array.isArray(plan.planJson.items) ? plan.planJson.items : [];
+          return [{ id: plan.id, name: plan.name, startsAt: plan.startsAt, endsAt: plan.endsAt, status: plan.status, updatedAt: plan.updatedAt, campaign, itemCount: items.length }];
+        });
+        const lifecycle = (campaign: Prisma.JsonObject) => typeof campaign.lifecycle === "string" ? campaign.lifecycle : "PLANNING";
+        const now = Date.now();
+        const summary = {
+          total: campaigns.length,
+          active: campaigns.filter((item) => ["ACTIVE", "LIVE", "SCHEDULED"].includes(item.status) || ["ACTIVE", "LIVE", "SCHEDULED"].includes(lifecycle(item.campaign))).length,
+          draft: campaigns.filter((item) => item.status === "DRAFT" || lifecycle(item.campaign) === "DRAFT" || lifecycle(item.campaign) === "PLANNING").length,
+          scheduled: campaigns.filter((item) => item.status === "SCHEDULED" || lifecycle(item.campaign) === "SCHEDULED").length,
+          completed: campaigns.filter((item) => item.status === "COMPLETED" || lifecycle(item.campaign) === "COMPLETED").length,
+          attention: campaigns.filter((item) => item.status === "IN_REVIEW" || item.status === "PAUSED" || ["REVIEW", "PAUSED"].includes(lifecycle(item.campaign))).length,
+          upcoming: campaigns
+            .filter((item) => item.startsAt.getTime() >= now)
+            .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())
+            .slice(0, 5)
+            .map((item) => ({ id: item.id, name: item.name, startsAt: item.startsAt, endsAt: item.endsAt, status: item.status, updatedAt: item.updatedAt })),
+          recent: campaigns
+            .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
+            .slice(0, 8)
+            .map((item) => ({ id: item.id, name: item.name, status: item.status, lifecycle: lifecycle(item.campaign), itemCount: item.itemCount, updatedAt: item.updatedAt })),
+        };
+        res.setHeader("Cache-Control", "no-store");
+        res.json({ summary });
+      } catch (error) {
+        next(error);
+      }
     });
     const campaigns = plans.flatMap((plan) => {
       const campaign = campaignFromPlan(plan.planJson);
@@ -333,12 +389,22 @@ router.post("/", requireWritableWorkspace, async (req, res, next) => {
 
     const campaign = {
       version: 1,
+      description: input.description,
+      campaignType: input.campaignType,
+      timezone: input.timezone,
       objective: input.objective,
       primaryKpi: input.primaryKpi,
       audience,
+      audienceDemographics: input.audienceDemographics,
+      targetLocation: input.targetLocation,
+      audienceInterests: input.audienceInterests,
+      customerSegment: input.customerSegment,
+      targetLanguage: input.targetLanguage,
       platforms: input.platforms,
       formats: input.formats,
       budget: input.budget,
+      dailyBudget: input.dailyBudget,
+      spendingTarget: input.spendingTarget,
       durationDays: input.durationDays,
       lifecycle: "PLANNING",
       provider: strategy.provider,
@@ -501,6 +567,139 @@ router.get("/:id", async (req, res, next) => {
   }
 });
 
+router.get("/:id/analytics", async (req, res, next) => {
+  try {
+    const id = z.string().trim().min(1).parse(req.params.id);
+    const plan = await prisma.contentPlan.findFirst({
+      where: { id, workspaceId: req.workspace!.id },
+      select: { id: true, brandId: true, name: true, startsAt: true, endsAt: true, planJson: true },
+    });
+    if (!plan || !campaignFromPlan(plan.planJson)) {
+      res.status(404).json({ error: "Campaign not found in this workspace." });
+      return;
+    }
+    const tenantPrisma = prisma as unknown as TenantPrismaClient;
+    const posts = await tenantPrisma.post.findMany({
+      where: { workspaceId: req.workspace!.id, brandId: plan.brandId, campaignId: id },
+      select: {
+        id: true,
+        title: true,
+        status: true,
+        scheduledAt: true,
+        targets: { select: { platform: true, status: true, publishedAt: true } },
+        analytics: {
+          orderBy: { capturedAt: "desc" },
+          take: 1,
+          select: { capturedAt: true, metrics: true },
+        },
+      },
+    });
+
+    const metricAliases: Record<string, string[]> = {
+      reach: ["reach", "Reach"],
+      impressions: ["impressions", "Impressions"],
+      likes: ["likes", "Likes"],
+      comments: ["comments", "Comments"],
+      shares: ["shares", "Shares"],
+      saves: ["saves", "saved", "Saved"],
+      engagementRate: ["engagementRate", "engagement_rate", "Engagement Rate"],
+      linkClicks: ["linkClicks", "link_clicks", "Link Clicks"],
+      profileVisits: ["profileVisits", "profile_visits", "Profile Visits"],
+      followersGained: ["followersGained", "followers_gained", "Followers Gained"],
+      leads: ["leads", "Leads"],
+      conversions: ["conversions", "Conversions"],
+    };
+    function numericMetric(metrics: Prisma.JsonValue | null | undefined, canonical: string) {
+      if (!isJsonObject(metrics)) return null;
+      for (const alias of metricAliases[canonical] ?? []) {
+        const value = metrics[alias];
+        if (typeof value === "number" && Number.isFinite(value)) return value;
+      }
+      return null;
+    }
+
+    const postRows = posts.map((post) => {
+      const snapshot = post.analytics[0];
+      const metrics = snapshot ? snapshot.metrics : null;
+      const available = Object.fromEntries(Object.entries(metricAliases).flatMap(([canonical]) => {
+        const value = numericMetric(metrics, canonical);
+        return value === null ? [] : [[canonical, value]];
+      }));
+      return {
+        id: post.id,
+        title: post.title,
+        status: post.status,
+        scheduledAt: post.scheduledAt,
+        platforms: [...new Set(post.targets.map((target) => target.platform))],
+        capturedAt: snapshot?.capturedAt ?? null,
+        metrics: available,
+      };
+    });
+    const overview: Record<string, number> = {};
+    for (const canonical of Object.keys(metricAliases)) {
+      const values = postRows.flatMap((post) => typeof post.metrics[canonical] === "number" ? [post.metrics[canonical] as number] : []);
+      if (values.length) overview[canonical] = values.reduce((sum, value) => sum + value, 0);
+    }
+    if (!("engagementRate" in overview)) {
+      const engagement = ["likes", "comments", "shares", "saves"].reduce((sum, key) => sum + (overview[key] ?? 0), 0);
+      if (typeof overview.impressions === "number" && overview.impressions > 0) {
+        overview.engagementRate = (engagement / overview.impressions) * 100;
+      }
+    }
+    const supported = [...new Set(postRows.flatMap((post) => Object.keys(post.metrics)))];
+    const unavailable = Object.keys(metricAliases).filter((key) => !supported.includes(key));
+    const platformMetrics = new Map<string, Record<string, number>>();
+    for (const post of postRows) {
+      for (const platform of post.platforms) {
+        const totals = platformMetrics.get(platform) ?? {};
+        for (const [key, value] of Object.entries(post.metrics)) totals[key] = (totals[key] ?? 0) + value;
+        platformMetrics.set(platform, totals);
+      }
+    }
+    const postPerformance = [...postRows]
+      .sort((a, b) => {
+        const aScore = typeof a.metrics.impressions === "number" ? a.metrics.impressions : typeof a.metrics.reach === "number" ? a.metrics.reach : 0;
+        const bScore = typeof b.metrics.impressions === "number" ? b.metrics.impressions : typeof b.metrics.reach === "number" ? b.metrics.reach : 0;
+        return bScore - aScore;
+      })
+      .map((post) => ({ ...post, metricsAvailable: Object.keys(post.metrics).length > 0 }));
+
+    const recommendations: string[] = [];
+    if (postRows.length === 0) recommendations.push("No campaign posts are attributed yet. Complete approval and publishing to enable measured campaign analysis.");
+    else if (supported.length === 0) recommendations.push("Campaign posts exist, but no supported platform metrics have been recorded. No performance claim can be made yet.");
+    else {
+      const bestPost = postPerformance[0];
+      if (bestPost?.metricsAvailable) recommendations.push(`Highest recorded activity was on "${bestPost.title ?? "Untitled post"}". Review its format and hook, then test a similar treatment without copying it directly.`);
+      const platformRows = [...platformMetrics.entries()].sort((a, b) => {
+        const aScore = typeof a[1].reach === "number" ? a[1].reach : typeof a[1].impressions === "number" ? a[1].impressions : 0;
+        const bScore = typeof b[1].reach === "number" ? b[1].reach : typeof b[1].impressions === "number" ? b[1].impressions : 0;
+        return bScore - aScore;
+      });
+      const topPlatform = platformRows[0];
+      if (platformRows.length > 1 && topPlatform) recommendations.push(`${topPlatform[0]} has the highest recorded reach or impressions among the compared campaign platforms. Compare sample size before changing cadence.`);
+    }
+    res.setHeader("Cache-Control", "no-store");
+    res.json({
+      campaignId: id,
+      campaignName: plan.name,
+      dataStatus: postRows.some((post) => post.capturedAt) ? "CONNECTED_SNAPSHOTS" : "NO_CONNECTED_SNAPSHOTS",
+      overview,
+      supportedMetrics: Object.keys(metricAliases).filter((key) => supported.includes(key)),
+      unavailableMetrics: unavailable,
+      platformComparison: [...platformMetrics.entries()].map(([platform, metrics]) => ({ platform, metrics })),
+      posts: postPerformance,
+      recommendations,
+      limitations: [
+        "Only the latest saved AnalyticsSnapshot for each campaign-attributed post is aggregated.",
+        "Unavailable metrics are omitted and are not treated as zero.",
+        "Recommendations are evidence summaries, not guaranteed outcomes or automatic changes.",
+      ],
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.delete("/:id", requireWritableWorkspace, async (req, res, next) => {
   try {
     const id = z.string().trim().min(1).parse(req.params.id);
@@ -573,7 +772,9 @@ router.patch("/:id", requireWritableWorkspace, async (req, res, next) => {
     }
     const currentLifecycle = typeof currentCampaign.lifecycle === "string" ? currentCampaign.lifecycle : "PLANNING";
     const lifecycleTransitions: Record<string, string[]> = {
+      DRAFT: ["DRAFT", "PLANNING", "ARCHIVED"],
       PLANNING: ["PLANNING", "PRODUCTION", "PAUSED"],
+      ACTIVE: ["ACTIVE", "PAUSED", "COMPLETED", "ARCHIVED"],
       PRODUCTION: ["PRODUCTION", "REVIEW", "PAUSED"],
       REVIEW: ["REVIEW", "PRODUCTION", "APPROVED", "PAUSED"],
       APPROVED: ["APPROVED", "PRODUCTION", "SCHEDULED", "PAUSED"],
@@ -581,6 +782,7 @@ router.patch("/:id", requireWritableWorkspace, async (req, res, next) => {
       LIVE: ["LIVE", "COMPLETED", "PAUSED"],
       COMPLETED: ["COMPLETED"],
       PAUSED: ["PAUSED", "PLANNING", "PRODUCTION", "REVIEW", "APPROVED", "SCHEDULED", "LIVE", "COMPLETED"],
+      ARCHIVED: ["ARCHIVED"],
     };
     if (input.lifecycle && !lifecycleTransitions[currentLifecycle]?.includes(input.lifecycle)) {
       res.status(409).json({ error: `Campaign cannot move from ${currentLifecycle} to ${input.lifecycle}.` });
@@ -588,6 +790,9 @@ router.patch("/:id", requireWritableWorkspace, async (req, res, next) => {
     }
     const nextCampaign = { ...currentCampaign };
     if (input.lifecycle) nextCampaign.lifecycle = input.lifecycle;
+    for (const field of ["description", "campaignType", "timezone"] as const) {
+      if (input[field] !== undefined) nextCampaign[field] = input[field];
+    }
     if (input.strategy) {
       nextCampaign.strategy = input.strategy;
       const previousTasks = Array.isArray(currentCampaign.tasks) ? currentCampaign.tasks : [];
@@ -648,7 +853,22 @@ router.patch("/:id", requireWritableWorkspace, async (req, res, next) => {
     };
     const plan = await prisma.contentPlan.update({
       where: { id: existing.id },
-      data: { ...(input.name ? { name: input.name } : {}), planJson },
+      data: {
+        ...(input.name ? { name: input.name } : {}),
+        ...(input.startsAt ? { startsAt: new Date(input.startsAt) } : {}),
+        ...(input.endsAt ? { endsAt: new Date(input.endsAt) } : {}),
+        ...(input.lifecycle ? {
+          status: input.lifecycle === "ARCHIVED" ? "ARCHIVED"
+            : input.lifecycle === "PAUSED" ? "PAUSED"
+            : input.lifecycle === "DRAFT" ? "DRAFT"
+            : input.lifecycle === "ACTIVE" || input.lifecycle === "LIVE" ? "ACTIVE"
+            : input.lifecycle === "COMPLETED" ? "COMPLETED"
+            : input.lifecycle === "SCHEDULED" ? "SCHEDULED"
+            : input.lifecycle === "APPROVED" ? "ACTIVE"
+            : "DRAFT",
+        } : {}),
+        planJson,
+      },
       select: { id: true, brandId: true, name: true, startsAt: true, endsAt: true, planJson: true, status: true, createdAt: true, updatedAt: true },
     });
     res.json({

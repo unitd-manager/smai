@@ -4,6 +4,7 @@ import jwt, { type JwtPayload } from "jsonwebtoken";
 import { env } from "../env.js";
 import { centralPrisma, prisma } from "../db.js";
 import { attachTenantContext } from "../services/tenant-db.js";
+import { canWriteWorkspace, isCreatorWorkspaceExempt } from "../services/workspace-access.js";
 
 export const hashToken = (token: string): string =>
   createHash("sha256").update(token).digest("hex");
@@ -42,6 +43,7 @@ export async function requireWorkspace(req: Request, res: Response, next: NextFu
     },
     select: {
       role: true,
+      user: { select: { email: true } },
       workspace: {
         select: {
           id: true,
@@ -80,6 +82,14 @@ export async function requireWorkspace(req: Request, res: Response, next: NextFu
     return;
   }
 
+  const trialExempt = isCreatorWorkspaceExempt({
+    userEmail: membership.user.email,
+    superAdminEmail: env.SUPER_ADMIN_EMAIL,
+    role: membership.role,
+    billingWorkspaceId: membership.workspace.billingWorkspaceId,
+    workspaceId: membership.workspace.id,
+    creatorWorkspaceId: env.CREATOR_WORKSPACE_ID,
+  });
   req.workspace = {
     id: membership.workspace.id,
     resellerId: membership.workspace.resellerId,
@@ -91,6 +101,7 @@ export async function requireWorkspace(req: Request, res: Response, next: NextFu
       membership.workspace.subscription?.status ?? null,
     subscriptionPlan: membership.workspace.billingWorkspace?.subscription?.plan ??
       membership.workspace.subscription?.plan ?? null,
+    trialExempt,
   };
   if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method) && membership.role === "VIEWER") {
     res.status(403).json({ error: "Viewer access is read-only. Ask a workspace administrator for editing access." });
@@ -165,10 +176,11 @@ export function requireWritableWorkspace(req: Request, res: Response, next: Next
     res.status(500).json({ error: "Workspace context is missing." });
     return;
   }
-  const canWrite =
-    req.workspace.subscriptionStatus === "active" ||
-    (req.workspace.subscriptionStatus === "trialing" &&
-      req.workspace.trialEndsAt > new Date());
+  const canWrite = canWriteWorkspace(
+    req.workspace.subscriptionStatus,
+    req.workspace.trialEndsAt,
+    req.workspace.trialExempt,
+  );
   if (!canWrite && req.method !== "GET") {
     res.status(403).json({
       error: "Your trial has ended. Upgrade your plan to make changes.",
