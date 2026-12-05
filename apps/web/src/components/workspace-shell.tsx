@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { appNavigation, appNavItems, workspaceNavigation } from "@/config/navigation";
 import { ApiError, apiConnectionEvent, apiRequest, authSessionExpiredEvent, postsUpdatedEvent } from "@/lib/api";
+import { AdminCustomersPanel } from "@/components/admin-customers-client";
 import {
   applyThemeSettings,
   defaultThemeSettings,
@@ -49,6 +50,7 @@ type Workspace = {
   trialEndsAt: string;
   trialDaysRemaining: number;
   subscriptionStatus: string | null;
+  trialExempt: boolean;
   agencyOwner: boolean;
   tenantStatus: string;
   brands: Array<{ id: string; name: string }>;
@@ -681,7 +683,7 @@ export function WorkspaceShell({
             </div>
           </div>
         </header>
-        {pathname === "/dashboard/billing" && activeWorkspace?.subscriptionStatus === "trialing" && <section className="billing-trial-card">
+        {pathname === "/dashboard/billing" && activeWorkspace?.subscriptionStatus === "trialing" && !activeWorkspace.trialExempt && <section className="billing-trial-card">
           <span><strong>{activeWorkspace.trialDaysRemaining} {activeWorkspace.trialDaysRemaining === 1 ? "day" : "days"} left in your trial</strong><small>Your workspace trial ends {new Date(activeWorkspace.trialEndsAt).toLocaleDateString()}.</small></span>
           <Link className="button button-primary" href="/pricing">Compare plans <ArrowRight size={15} aria-hidden="true" /></Link>
         </section>}
@@ -721,6 +723,7 @@ export function WorkspaceShell({
 
 export function AppSectionPage() {
   const pathname = usePathname();
+  if (pathname === "/dashboard/admin-customers") return <AdminCustomersPanel />;
   const item = appNavItems.find((navItem) => navItem.href === pathname);
   if (!item) {
     return (

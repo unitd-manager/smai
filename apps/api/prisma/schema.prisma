@@ -594,6 +594,7 @@ model ContentPlan {
   updatedAt   DateTime  @updatedAt
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   brand       Brand     @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  posts           Post[]
 
   @@index([workspaceId, resellerId, startsAt])
   @@index([brandId, startsAt])
@@ -604,6 +605,7 @@ model Post {
   workspaceId String
   resellerId  String?
   brandId     String
+  campaignId  String?
   designId    String?
   title       String?
   caption     String              @db.Text
@@ -615,6 +617,7 @@ model Post {
   updatedAt   DateTime            @updatedAt
   workspace   Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   brand       Brand               @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  campaign    ContentPlan?        @relation(fields: [campaignId], references: [id], onDelete: SetNull)
   targets     PostTarget[]
   publishJobs PublishJob[]
   approvals   Approval[]
@@ -623,6 +626,7 @@ model Post {
 
   @@index([workspaceId, resellerId, status, scheduledAt])
   @@index([brandId, scheduledAt])
+  @@index([workspaceId, campaignId, scheduledAt])
 }
 
 model PostTarget {

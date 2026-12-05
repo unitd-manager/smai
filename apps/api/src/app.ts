@@ -34,11 +34,13 @@ import { inboxRouter } from "./routes/inbox.js";
 import { inboxAutomationRouter } from "./routes/inbox-automation.js";
 import { metaRouter } from "./routes/meta.js";
 import { metaWebhookRouter } from "./routes/meta-webhook.js";
+import { adminCustomersRouter } from "./routes/admin-customers.js";
 import { requireAuth, requireWorkspace } from "./middleware/auth.js";
 import { centralPrisma, prisma } from "./db.js";
 import { Prisma } from "@prisma/client";
 import { isClientDisconnectError } from "./http-errors.js";
 import { runWithTenantContext, TenantDatabaseUnavailable } from "./services/tenant-db.js";
+import { isCreatorWorkspaceExempt } from "./services/workspace-access.js";
 
 export const app = express();
 
@@ -80,6 +82,7 @@ app.use("/api/designs", designsRouter);
 app.use("/api/posts", postsRouter);
 app.use("/api/social-accounts", socialAccountsRouter);
 app.use("/api/meta", express.urlencoded({ extended: false, limit: "8kb" }), metaRouter);
+app.use("/api/admin", adminCustomersRouter);
 app.use("/api/listening", listeningRouter);
 app.use("/api/inbox/automation", inboxAutomationRouter);
 app.use("/api/inbox", inboxRouter);
@@ -132,6 +135,10 @@ app.get("/api/workspaces", requireAuth, async (req, res, next) => {
         },
       }),
     ]);
+    const superAdminEmail = env.SUPER_ADMIN_EMAIL?.trim().toLowerCase();
+    const isSuperAdmin = Boolean(
+      user?.email && superAdminEmail && user.email.trim().toLowerCase() === superAdminEmail,
+    );
     const workspaces = [];
     for (const { role, workspace } of memberships) {
       const brands = workspace.tenantDatabase?.status === "READY"
@@ -144,6 +151,14 @@ app.get("/api/workspaces", requireAuth, async (req, res, next) => {
       const subscription = workspace.billingWorkspace?.subscription ?? workspace.subscription;
       const trialEndsAt = workspace.billingWorkspace?.trialEndsAt ?? workspace.trialEndsAt;
       const reseller = workspace.reseller;
+      const trialExempt = isCreatorWorkspaceExempt({
+        userEmail: user?.email ?? "",
+        superAdminEmail: env.SUPER_ADMIN_EMAIL,
+        role,
+        billingWorkspaceId: workspace.billingWorkspaceId,
+        workspaceId: workspace.id,
+        creatorWorkspaceId: env.CREATOR_WORKSPACE_ID,
+      });
       workspaces.push({
         id: workspace.id,
         name: workspace.name,
@@ -153,11 +168,12 @@ app.get("/api/workspaces", requireAuth, async (req, res, next) => {
         role,
         subscriptionStatus: subscription?.status ?? null,
         subscriptionPlan: subscription?.plan ?? null,
+        trialExempt,
         tenantStatus: workspace.tenantDatabase?.status ?? "MISSING",
         agencyOwner: reseller?.ownerUserId === req.auth!.userId ||
           brands.some((brand) => brand.profile?.accountType === "AGENCY"),
         trialDaysRemaining:
-          subscription?.status === "trialing"
+          subscription?.status === "trialing" && !trialExempt
             ? Math.max(0, Math.ceil((trialEndsAt.getTime() - Date.now()) / 86400000))
             : 0,
       });
@@ -165,11 +181,7 @@ app.get("/api/workspaces", requireAuth, async (req, res, next) => {
     res.json({
       workspaces,
       user: user ? { name: user.name, email: user.email } : null,
-      isSuperAdmin: Boolean(
-        user?.email &&
-          env.SUPER_ADMIN_EMAIL &&
-          user.email.toLowerCase() === env.SUPER_ADMIN_EMAIL.toLowerCase(),
-      ),
+      isSuperAdmin,
     });
   } catch (error) {
     next(error);
@@ -181,7 +193,7 @@ app.get("/api/dashboard", requireAuth, requireWorkspace, async (req, res, next) 
     const workspaceId = req.workspace!.id;
     const brandId = req.header("x-brand-id");
     const now = new Date();
-    const trialing = req.workspace!.subscriptionStatus === "trialing";
+    const trialing = req.workspace!.subscriptionStatus === "trialing" && !req.workspace!.trialExempt;
     const [brandCount, profile] = await Promise.all([
       prisma.brand.count({ where: { workspaceId } }),
       prisma.brand.findFirst({

@@ -19,8 +19,10 @@ export type DesignReferenceImage = { mimeType: "image/jpeg" | "image/png" | "ima
 export type DesignCopy = { headline: string; supportingLine: string; callToAction: string; sections: Array<{ title: string; body: string }> };
 export type ArtworkGenerationProvider = "groq" | "cloudflare";
 
-export function isPhotorealisticArtworkRequested(brief: string) {
-  return /\b(?:photorealistic|photo[- ]realistic|realistic|real[- ]life(?:\s+(?:photo|photograph|image))?)\b/i.test(brief);
+export function isPhotorealisticArtworkRequested(brief: string, industry = "", products = "") {
+  const photoFirstBusiness = /\b(?:restaurant|food|cafe|café|bakery|catering|healthcare|medical|clinic|hospital|pharma(?:cy)?|real estate|property|automotive|car dealer|vehicle|hotel|travel|fashion|beauty|salon|skincare|jewelry|furniture)\b/i;
+  return /\b(?:photorealistic|photo[- ]realistic|realistic|real[- ]life(?:\s+(?:photo|photograph|image))?)\b/i.test(brief) ||
+    photoFirstBusiness.test(`${industry} ${products}`);
 }
 
 export function selectArtworkProvider(input: {
@@ -35,12 +37,14 @@ export function selectArtworkProvider(input: {
 }
 
 export function imageAspectRatio(format: ImageDesignFormat) {
+  if (format === "linkedin-banner") return "4:1";
+  if (format === "facebook-cover") return "21:8";
+  if (format === "business-card") return "7:4";
   if (format === "brochure") return "4:3";
-  if (format === "thumbnail" || format === "facebook-cover" || format === "linkedin-banner") return "16:9";
+  if (format === "thumbnail") return "16:9";
   if (format === "story") return "9:16";
   if (format === "pinterest-pin") return "2:3";
   if (format === "flyer" || format === "poster") return "3:4";
-  if (format === "business-card") return "3:2";
   return "1:1";
 }
 
@@ -48,6 +52,7 @@ export function buildImageDesignPrompt(input: {
   prompt: string;
   format: ImageDesignFormat;
   layout?: string;
+  photoFirst?: boolean;
   brandName: string;
   brandContext?: string[];
   colors: string[];
@@ -80,7 +85,9 @@ export function buildImageDesignPrompt(input: {
     isBrochure
       ? "Compose a landscape tri-fold brochure cover image with a clear main focal subject and breathing room for editable typography."
       : "Compose a strong focal image with intentional negative space for editable headline and supporting copy; follow the requested format’s natural composition.",
-    "Aim for premium commercial art direction: dimensional 3D objects or photorealistic product imagery when appropriate, believable materials, layered depth, cinematic lighting, nuanced shadows, and a refined editorial finish. Avoid generic rows of circles, boxes, and stock template geometry.",
+    input.photoFirst
+      ? "Create photorealistic commercial photography, not an illustration: show the relevant real product, place, people, or service in action with believable materials, natural lighting, and a clear focal subject. Match the business category and campaign context. Leave calm negative space for editable copy."
+      : "Aim for premium commercial art direction: dimensional objects or photorealistic product imagery when appropriate, believable materials, layered depth, natural lighting, nuanced shadows, and a refined editorial finish. Avoid generic rows of circles, boxes, and stock template geometry.",
     "Do not render ordinary words, headlines, body copy, or watermarks into the image; the app places crisp editable typography on top. Include recognizable logos, social platform marks, or specific symbols only when the user explicitly asks for them. Preserve the exact requested subject matter and visual details.",
   ].filter(Boolean).join("\n\n");
 }
@@ -122,19 +129,22 @@ function parseGeneratedCopy(value: string, prompt: string): DesignCopy {
   });
   const firstSentence = prompt.trim().split(/[.!?\n]/)[0]?.trim() || "A fresh idea, beautifully brought to life";
   return {
-    headline: normalizeText(parsed.headline, firstSentence, 110),
-    supportingLine: normalizeText(parsed.supportingLine, "Thoughtful ideas, brought to life.", 220),
-    callToAction: normalizeText(parsed.callToAction, "DISCOVER MORE", 60),
+    headline: normalizeText(parsed.headline, firstSentence, 70),
+    supportingLine: normalizeText(parsed.supportingLine, "Thoughtful ideas, brought to life.", 110),
+    callToAction: normalizeText(parsed.callToAction, "Discover more", 32),
     sections,
   };
 }
 
 function artworkCanvasSize(format: ImageDesignFormat) {
-  if (format === "story") return { width: 1024, height: 1820 };
-  if (format === "thumbnail" || format === "facebook-cover" || format === "linkedin-banner") return { width: 1820, height: 1024 };
-  if (format === "brochure") return { width: 1365, height: 1024 };
-  if (format === "business-card") return { width: 1536, height: 1024 };
-  if (format === "flyer" || format === "poster" || format === "pinterest-pin") return { width: 1024, height: 1365 };
+  if (format === "linkedin-banner") return { width: 1536, height: 384 };
+  if (format === "facebook-cover") return { width: 1344, height: 512 };
+  if (format === "business-card") return { width: 1344, height: 768 };
+  if (format === "story") return { width: 1152, height: 2048 };
+  if (format === "thumbnail") return { width: 2048, height: 1152 };
+  if (format === "brochure") return { width: 1536, height: 1152 };
+  if (format === "pinterest-pin") return { width: 1024, height: 1536 };
+  if (format === "flyer" || format === "poster") return { width: 1152, height: 1536 };
   return { width: 1200, height: 1200 };
 }
 
@@ -222,9 +232,9 @@ export async function generateGroqSvgDesign(input: {
 }
 
 const generatedCopySchema = z.object({
-  headline: z.string().trim().min(2).max(110),
-  supportingLine: z.string().trim().min(2).max(220),
-  callToAction: z.string().trim().min(2).max(60),
+  headline: z.string().trim().min(2).max(70),
+  supportingLine: z.string().trim().min(2).max(110),
+  callToAction: z.string().trim().min(2).max(32),
   sections: z.array(z.object({
     title: z.string().trim().min(2).max(70),
     body: z.string().trim().min(2).max(220),
@@ -237,6 +247,7 @@ export async function generateCloudflareArtworkImage(input: {
   model: string;
   prompt: string;
   format: ImageDesignFormat;
+  photoFirst?: boolean;
   brandName: string;
   brandContext?: string[];
   colors: string[];
@@ -259,6 +270,7 @@ export async function generateCloudflareImageDesign(input: {
   prompt: string;
   format: ImageDesignFormat;
   layout?: string;
+  photoFirst?: boolean;
   brandName: string;
   brandContext?: string[];
   colors: string[];
@@ -279,7 +291,7 @@ export async function generateCloudflareImageDesign(input: {
     apiToken: input.apiToken,
     model: input.textModel,
     messages: [
-      { role: "system", content: "Return only valid JSON with headline, supportingLine, callToAction, and six concise sections. Limit headline to 110 characters, supportingLine to 220, callToAction to 60, each section title to 70, and each section body to 220. Keep all copy relevant to the user brief and brand. Do not place copy inside the generated image." },
+      { role: "system", content: "Return only valid JSON with headline, supportingLine, callToAction, and six concise sections. Limit headline to 70 characters, supportingLine to 110, callToAction to 32, each section title to 70, and each section body to 180. Keep the graphic copy concise, specific to the user brief and brand, and separate from any full caption. Do not place copy inside the generated image." },
       { role: "user", content: `${buildImageDesignPrompt(input)}\n\nReturn one JSON object with the keys headline, supportingLine, callToAction, and sections. Each section must contain title and body and obey the stated character limits.` },
     ],
     responseFormat: { type: "json_object" },
@@ -335,6 +347,25 @@ function makeFlyerPage(input: { id: string; size: { width: number; height: numbe
     textPanel("cta-panel", width * 0.075, y, width * 0.54, height * 0.065, color, 1),
     text("call-to-action", input.copy.callToAction, width * 0.1, y + height * 0.015, width * 0.49, height * 0.04, Math.max(18, width * 0.022), foreground, 800),
   ];
+  if (input.format === "linkedin-banner" || input.format === "facebook-cover") {
+    const titleColor = "#FFFFFF";
+    return {
+      id: `${input.id}-page-1`,
+      name: input.format === "linkedin-banner" ? "LinkedIn banner" : "Facebook cover",
+      role: "cover",
+      width,
+      height,
+      background: { type: "color", color: ink },
+      layers: [
+        image("ai-artwork", width * 0.56, 0, width * 0.44, height),
+        { id: "banner-rule", type: "shape", shape: "rectangle", x: width * 0.54, y: height * 0.14, width: width * 0.012, height: height * 0.72, fill: accent },
+        text("brand-name", input.brandName.toLocaleUpperCase(), width * 0.065, height * 0.13, width * 0.43, height * 0.12, Math.max(15, height * 0.085), accent, 750),
+        text("headline", input.copy.headline, width * 0.065, height * 0.3, width * 0.43, height * 0.34, Math.max(28, height * 0.2), titleColor, 800),
+        text("supporting-line", input.copy.supportingLine, width * 0.07, height * 0.68, width * 0.42, height * 0.13, Math.max(14, height * 0.075), titleColor, 450),
+        text("call-to-action", input.copy.callToAction, width * 0.07, height * 0.87, width * 0.4, height * 0.09, Math.max(13, height * 0.065), accent, 800),
+      ],
+    };
+  }
   if (layout === "split") {
     return {
       id: `${input.id}-page-1`, name: "Split editorial", role: "cover", width, height,
@@ -562,6 +593,7 @@ export function createAiDesignDocument(input: {
   title: string;
   format: ImageDesignFormat;
   layout?: string;
+  templateId?: string;
   brandName: string;
   colors: string[];
   fonts: string[];
@@ -569,9 +601,15 @@ export function createAiDesignDocument(input: {
   copy: DesignCopy;
   prompt: string;
   model: string;
+  logoSrc?: string;
+  provider?: string;
 }): DesignDocument {
   const palette = input.colors.filter((color) => /^#[\da-f]{6}$/i.test(color)).slice(0, 6);
-  const finalPalette = palette.length >= 3 ? palette : ["#112544", "#3298ED", "#F4F0E8"];
+  const finalPalette = [
+    palette[0] ?? "#24364B",
+    palette[1] ?? palette[0] ?? "#9A8258",
+    palette[2] ?? "#F4F0E8",
+  ];
   const dataUrl = `data:image/webp;base64,${input.imageData.toString("base64")}`;
   const size = input.format === "brochure" ? { width: 3300, height: 2550 } : getDesignPageSize(input.format);
   const pages = input.format === "brochure"
@@ -579,19 +617,38 @@ export function createAiDesignDocument(input: {
     : input.format === "carousel"
       ? makeCarouselPages({ id: input.id, dataUrl, brandName: input.brandName, colors: finalPalette, fonts: input.fonts, copy: input.copy, layout: input.layout })
       : [makeFlyerPage({ id: input.id, size, dataUrl, brandName: input.brandName, colors: finalPalette, fonts: input.fonts, copy: input.copy, format: input.format, layout: input.layout })];
+  const finalPages = input.logoSrc
+    ? pages.map((page) => ({
+        ...page,
+        layers: [
+          ...page.layers,
+          {
+            id: `brand-logo-${page.id}`,
+            type: "image" as const,
+            x: page.width * 0.075,
+            y: page.height * 0.018,
+            width: page.width * 0.18,
+            height: page.height * 0.055,
+            src: input.logoSrc,
+            fit: "contain" as const,
+          },
+        ],
+      }))
+    : pages;
   return parseDesignDocument({
     version: designDocumentVersion,
     id: input.id,
     title: input.title,
+    ...(input.templateId ? { templateId: input.templateId } : {}),
     palette: finalPalette,
     metadata: {
       layout: input.layout ?? "editorial",
-      provider: "cloudflare",
+      provider: input.provider ?? "cloudflare",
       model: input.model,
       prompt: input.prompt.slice(0, 2200),
       ...(input.fonts[0] ? { brandFont: input.fonts[0] } : {}),
       imageMimeType: "image/webp",
     },
-    pages,
+    pages: finalPages,
   });
 }

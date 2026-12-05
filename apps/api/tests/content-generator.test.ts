@@ -36,12 +36,26 @@ const validAsset = {
   idea: "Promote the spring tasting menu for nearby guests",
   pillar: "Seasonal menu",
   firstComment: "Ask us about the spring tasting menu.",
+  graphicCopy: {
+    headline: "A fresh taste of spring",
+    supportingLine: "Seasonal dishes, served at Juniper House.",
+    callToAction: "See the menu",
+  },
   platformCaptions: [{
     platform: "Instagram",
     caption: "Spring flavors are on the menu at Juniper House.",
     hashtags: ["#SpringTasting"],
   }],
 };
+
+test("graphic copy is validated separately and capped for image layouts", () => {
+  const parsed = generatedAssetSchema.parse(validAsset);
+  assert.notEqual(parsed.graphicCopy?.supportingLine, parsed.caption);
+  assert.equal(generatedAssetSchema.safeParse({
+    ...validAsset,
+    graphicCopy: { ...validAsset.graphicCopy, headline: "H".repeat(71) },
+  }).success, false);
+});
 
 const cloudflareAccountId = "a".repeat(32);
 const cloudflareModel = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";

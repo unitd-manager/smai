@@ -14,6 +14,7 @@ test("image-art prompts preserve user direction and include explicit platform ic
   const prompt = buildImageDesignPrompt({
     prompt: "A sculpted rocket with a glowing Instagram icon and violet sparks.",
     format: "flyer",
+    photoFirst: true,
     brandName: "North Studio",
     brandContext: ["creative services"],
     colors: ["#243B72", "#20A4F3"],
@@ -21,6 +22,7 @@ test("image-art prompts preserve user direction and include explicit platform ic
   assert.match(prompt, /sculpted rocket with a glowing Instagram icon/);
   assert.match(prompt, /Include recognizable logos, social platform marks, or specific symbols only when the user explicitly asks/);
   assert.match(prompt, /creative services/);
+  assert.match(prompt, /photorealistic commercial photography, not an illustration/);
 });
 
 test("prompt-led artwork generation sends the brief directly to the image model without a layout preset", async () => {
@@ -45,7 +47,35 @@ test("prompt-led artwork generation sends the brief directly to the image model 
     assert.equal(calls.length, 1);
     assert.match(calls[0]?.url ?? "", /\/ai\/run\/@cf\/test\/image$/);
     assert.match(String(calls[0]?.body.prompt), /ceramic bowl of steaming ramen/);
+    assert.equal(calls[0]?.body.steps, 4);
+    assert.equal("width" in (calls[0]?.body ?? {}), false);
+    assert.equal("height" in (calls[0]?.body ?? {}), false);
     assert.doesNotMatch(String(calls[0]?.body.prompt), /Visual composition:/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Cloudflare image requests avoid unsupported dimensions and use the supported step parameter", async () => {
+  const originalFetch = globalThis.fetch;
+  let body: Record<string, unknown> | undefined;
+  globalThis.fetch = async (_input, init) => {
+    body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    return new Response(JSON.stringify({ success: true, result: { image: Buffer.from("image-fixture").toString("base64") } }), { status: 200 });
+  };
+  try {
+    await generateCloudflareArtworkImage({
+      accountId: "test-account",
+      apiToken: "test-token",
+      model: "@cf/test/image",
+      prompt: "A calm team at work",
+      format: "linkedin-banner",
+      brandName: "North Studio",
+      colors: ["#243B35"],
+    });
+    assert.equal(body?.steps, 4);
+    assert.equal("width" in (body ?? {}), false);
+    assert.equal("height" in (body ?? {}), false);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -81,6 +111,9 @@ test("image generation chooses a matching composition ratio for each output form
   assert.equal(imageAspectRatio("story"), "9:16");
   assert.equal(imageAspectRatio("brochure"), "4:3");
   assert.equal(imageAspectRatio("pinterest-pin"), "2:3");
+  assert.equal(imageAspectRatio("linkedin-banner"), "4:1");
+  assert.equal(imageAspectRatio("facebook-cover"), "21:8");
+  assert.equal(imageAspectRatio("business-card"), "7:4");
 });
 
 test("artwork provider selection follows photo mode and reports the provider actually used", () => {
@@ -93,8 +126,59 @@ test("artwork provider selection follows photo mode and reports the provider act
 
 test("photorealistic artwork uses explicit visual direction, not generic scene language", () => {
   assert.equal(isPhotorealisticArtworkRequested("Create a realistic poster"), true);
+  assert.equal(isPhotorealisticArtworkRequested("Promote tonight's tasting menu", "Restaurant"), true);
+  assert.equal(isPhotorealisticArtworkRequested("Show the new electric model", "Automotive"), true);
+  assert.equal(isPhotorealisticArtworkRequested("Share a useful brand principle", "Marketing agency"), false);
   assert.equal(isPhotorealisticArtworkRequested("Use a real-world scene and credible demonstration"), false);
   assert.equal(isPhotorealisticArtworkRequested("Use an abstract composition"), false);
+});
+
+test("image-backed documents preserve brand colors, logo, and selected layout", () => {
+  const document = createAiDesignDocument({
+    id: "brand-post",
+    title: "A fresh table",
+    format: "post",
+    layout: "split",
+    templateId: "brand-template",
+    brandName: "Juniper House",
+    colors: ["#3E563C", "#C39A56", "#F5F1E8"],
+    fonts: ["Cormorant Garamond", "Inter"],
+    imageData: Buffer.from("compressed-art-fixture"),
+    copy,
+    prompt: "A seasonal restaurant campaign",
+    model: "test-image-model",
+    logoSrc: "data:image/png;base64,logo",
+  });
+
+  test("wide social banners keep their platform ratio and reserve a readable copy panel", () => {
+    const document = createAiDesignDocument({
+      id: "linkedin-banner",
+      title: "Meet the studio",
+      format: "linkedin-banner",
+      brandName: "North Studio",
+      colors: ["#243B35", "#C39A56", "#F5F1E8"],
+      fonts: [],
+      imageData: Buffer.from("compressed-art-fixture"),
+      copy,
+      prompt: "A creative studio campaign",
+      model: "test-image-model",
+    });
+    const page = document.pages[0]!;
+    const hero = page.layers.find((layer) => layer.id === "ai-artwork");
+    const copyPanel = page.layers.find((layer) => layer.id === "banner-rule");
+    assert.equal(page.width / page.height, 4);
+    assert.equal(hero?.type, "image");
+    assert.equal(hero?.width, page.width * 0.44);
+    assert.equal(hero?.height, page.height);
+    assert.equal(hero?.x, page.width * 0.56);
+    assert.ok(hero && hero.width / hero.height > 1.7);
+    assert.equal(copyPanel?.type, "shape");
+  });
+  assert.deepEqual(document.palette, ["#3E563C", "#C39A56", "#F5F1E8"]);
+  assert.equal(document.templateId, "brand-template");
+  assert.equal(document.metadata?.layout, "split");
+  assert.equal(document.pages[0]?.layers.find((layer) => layer.id.startsWith("brand-logo-"))?.type, "image");
+  assert.equal(document.pages[0]?.layers.find((layer) => layer.id === "ai-artwork")?.type, "image");
 });
 
 test("Cloudflare reference artwork uses image-to-image and returns validated editable copy", async () => {
@@ -135,8 +219,9 @@ test("Cloudflare reference artwork uses image-to-image and returns validated edi
     assert.equal(calls[0]?.url.includes("/ai/run/@cf/runwayml/stable-diffusion-v1-5-img2img"), true);
     assert.equal(calls[0]?.authorization, "Bearer cf-test-token");
     assert.equal(calls[0]?.body.image_b64, Buffer.from("reference-fixture").toString("base64"));
-    assert.equal(calls[0]?.body.width, 1024);
-    assert.equal(calls[0]?.body.height, 1365);
+    assert.equal(calls[0]?.body.width, 1152);
+    assert.equal(calls[0]?.body.height, 1536);
+    assert.equal(calls[0]?.body.num_steps, 20);
     assert.equal(calls[1]?.url.endsWith("/ai/v1/chat/completions"), true);
     assert.equal(calls[1]?.authorization, "Bearer cf-test-token");
   } finally {
@@ -148,9 +233,9 @@ test("Cloudflare artwork copy is normalized when model text exceeds schema limit
   const originalFetch = globalThis.fetch;
   const oversizedCopy = {
     ...copy,
-    headline: "H".repeat(111),
-    supportingLine: "S".repeat(221),
-    callToAction: "C".repeat(61),
+    headline: "H".repeat(71),
+    supportingLine: "S".repeat(111),
+    callToAction: "C".repeat(33),
     sections: copy.sections.map((section, index) => index === 0
       ? { title: "T".repeat(71), body: "B".repeat(221) }
       : section),
@@ -170,9 +255,9 @@ test("Cloudflare artwork copy is normalized when model text exceeds schema limit
       brandName: "Juniper House",
       colors: ["#253746"],
     });
-    assert.equal(generated.copy.headline.length, 110);
-    assert.equal(generated.copy.supportingLine.length, 220);
-    assert.equal(generated.copy.callToAction.length, 60);
+    assert.equal(generated.copy.headline.length, 70);
+    assert.equal(generated.copy.supportingLine.length, 110);
+    assert.equal(generated.copy.callToAction.length, 32);
     assert.equal(generated.copy.sections.length, 6);
     assert.equal(generated.copy.sections[0]?.title.length, 70);
     assert.equal(generated.copy.sections[0]?.body.length, 220);
@@ -182,8 +267,8 @@ test("Cloudflare artwork copy is normalized when model text exceeds schema limit
 });
 
 test("Groq SVG artwork is restricted to local vector markup and gets the selected canvas size", () => {
-  const svg = sanitizeGroqArtworkSvg('<svg><defs><linearGradient id="sky"><stop offset="0" stop-color="#3024b8"/></linearGradient></defs><rect width="1024" height="1365" fill="url(#sky)"/><path d="M 100 900 L 500 200 L 900 900 Z" fill="#fff"/></svg>', "flyer").toString();
-  assert.match(svg, /width="1024" height="1365" viewBox="0 0 1024 1365"/);
+  const svg = sanitizeGroqArtworkSvg('<svg><defs><linearGradient id="sky"><stop offset="0" stop-color="#3024b8"/></linearGradient></defs><rect width="1152" height="1536" fill="url(#sky)"/><path d="M 100 900 L 500 200 L 900 900 Z" fill="#fff"/></svg>', "flyer").toString();
+  assert.match(svg, /width="1152" height="1536" viewBox="0 0 1152 1536"/);
   assert.match(svg, /linearGradient/);
   assert.throws(() => sanitizeGroqArtworkSvg('<svg><script>alert(1)</script></svg>', "flyer"), /unsupported SVG/);
   assert.throws(() => sanitizeGroqArtworkSvg('<svg><image href="https:\/\/example.com\/image.png"/></svg>', "flyer"), /unsupported SVG/);

@@ -1,7 +1,8 @@
 import jwt from "jsonwebtoken";
 import { Prisma } from "@prisma/client";
-import { prisma } from "../db.js";
+import { centralPrisma, prisma } from "../db.js";
 import { approvalEmailConfigured, cloudflareAiConfigured, env } from "../env.js";
+import { canWriteWorkspace, isCreatorWorkspaceExempt } from "./workspace-access.js";
 import { isInstagramMediaHostingConfigured } from "./instagram.js";
 import { createInstagramAutopilotSchedule, getNextWeeklyAutopilotRunAt } from "./instagram-autopilot-schedule.js";
 import { sendAutopilotApprovalEmail } from "./approval-email.js";
@@ -803,14 +804,29 @@ async function queueDueProfiles(now: Date) {
     const hasColors = Array.isArray(profile.brand.kit?.colors) && profile.brand.kit.colors.some((color) => typeof color === "string" && /^#[\da-f]{6}$/i.test(color));
     const hasFonts = Array.isArray(profile.brand.kit?.fonts) && profile.brand.kit.fonts.some((font) => typeof font === "string" && font.trim());
     const goals = strings(profile.goals);
-    const [account, workspace, owner] = await Promise.all([
+    const [account, workspace, owner, centralOwner] = await Promise.all([
       prisma.socialAccount.findFirst({ where: { workspaceId: profile.workspaceId, brandId: profile.brandId, provider: "instagram", status: "CONNECTED" }, select: { id: true } }),
       prisma.workspace.findUnique({ where: { id: profile.workspaceId }, select: { trialEndsAt: true, subscription: { select: { status: true } }, billingWorkspace: { select: { trialEndsAt: true, subscription: { select: { status: true } } } } } }),
       prisma.membership.findFirst({ where: { workspaceId: profile.workspaceId, role: "OWNER" }, select: { id: true } }),
+      centralPrisma.membership.findFirst({
+        where: { workspaceId: profile.workspaceId, role: "OWNER" },
+        select: {
+          user: { select: { email: true } },
+          workspace: { select: { billingWorkspaceId: true } },
+        },
+      }),
     ]);
     const subscriptionStatus = workspace?.billingWorkspace?.subscription?.status ?? workspace?.subscription?.status;
     const trialEndsAt = workspace?.billingWorkspace?.trialEndsAt ?? workspace?.trialEndsAt;
-    const canWrite = subscriptionStatus === "active" || (subscriptionStatus === "trialing" && Boolean(trialEndsAt && trialEndsAt > now));
+    const trialExempt = centralOwner ? isCreatorWorkspaceExempt({
+      userEmail: centralOwner.user.email,
+      superAdminEmail: env.SUPER_ADMIN_EMAIL,
+      role: "OWNER",
+      billingWorkspaceId: centralOwner.workspace.billingWorkspaceId,
+      workspaceId: profile.workspaceId,
+      creatorWorkspaceId: env.CREATOR_WORKSPACE_ID,
+    }) : false;
+    const canWrite = canWriteWorkspace(subscriptionStatus ?? null, trialEndsAt ?? new Date(0), trialExempt, now);
     // Wait until all required inputs and delivery channels are ready. Keeping the due date
     // unchanged lets the worker pick this brand up as soon as setup is complete.
     if (!profile.brand.name.trim() || !profile.industry?.trim() || !profile.products?.trim() || !profile.audience?.trim() ||

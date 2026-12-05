@@ -246,11 +246,11 @@ export const appNavigation: AppNavGroup[] = [
           actionLabel: "Review product plans",
           actionHref: "/dashboard/admin-plans",
           panels: [
-            { title: "Workspace directory", description: "Customer workspace records and their account status belong in this view." },
-            { title: "Plan assignment", description: "Plan definitions can be reviewed from the administration plans page.", linkLabel: "Open plans", linkHref: "/dashboard/admin-plans" },
+            { title: "Trial access", description: "New signups receive the existing 14-day trial. Expired trials stay available in read-only mode." },
+            { title: "Manual activation", description: "Assign a Starter, Pro, Agency, or Enterprise plan after confirming payment.", linkLabel: "Review product plans", linkHref: "/dashboard/admin-plans" },
             { title: "Support requests", description: "Website enquiries and demo requests are handled in their own queue.", linkLabel: "Open requests", linkHref: "/dashboard/admin-requests" },
           ],
-          availabilityNote: "Customer administration data is not connected to this installation yet.",
+          availabilityNote: "Manual activation does not process payments. Confirm payment separately before changing a customer's plan.",
         },
       },
       {
@@ -263,10 +263,10 @@ export const appNavigation: AppNavGroup[] = [
           actionHref: "/pricing",
           panels: [
             { title: "Plan catalog", description: "Keep plan names, included features and limits consistent with the public pricing page.", linkLabel: "Open pricing page", linkHref: "/pricing" },
-            { title: "Customer subscriptions", description: "Subscription assignment and changes require a configured billing provider." },
+            { title: "Customer subscriptions", description: "Assign and activate a plan from the customer workspace directory.", linkLabel: "Open customer workspaces", linkHref: "/dashboard/admin-customers" },
             { title: "Usage limits", description: "Document limits clearly before they are applied to customer workspaces." },
           ],
-          availabilityNote: "Administrative plan editing and billing-provider controls are not configured.",
+          availabilityNote: "Plan activation is manual. No payment provider is connected to this installation.",
         },
       },
       {

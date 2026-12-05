@@ -43,6 +43,7 @@ const envSchema = z.object({
     z.string().url().optional(),
   ),
   FACEBOOK_APP_ID: z.preprocess((value) => (value === "" ? undefined : value), z.string().optional()),
+  FACEBOOK_LOGIN_CONFIG_ID: z.string().optional(),
   FACEBOOK_APP_SECRET: z.preprocess((value) => (value === "" ? undefined : value), z.string().optional()),
   FACEBOOK_REDIRECT_URI: z.preprocess(
     (value) => (value === "" ? undefined : value),
@@ -111,6 +112,10 @@ const envSchema = z.object({
   SUPER_ADMIN_EMAIL: z.preprocess(
     (value) => (value === "" ? undefined : value),
     z.string().email().optional(),
+  ),
+  CREATOR_WORKSPACE_ID: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+    z.string().trim().min(1).optional(),
   ),
   DATABASE_URL: z.string().min(1),
   CENTRAL_DATABASE_URL: z.preprocess((value) => value === "" ? undefined : value, z.string().url().optional()),

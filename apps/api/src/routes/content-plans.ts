@@ -6,6 +6,7 @@ import { prisma } from "../db.js";
 import { requireAuth, requireCompleteBrandProfile, requireWritableWorkspace, requireWorkspace } from "../middleware/auth.js";
 import { checkPostQuality } from "../services/post-quality.js";
 import { isInstagramMediaHostingConfigured } from "../services/instagram.js";
+import type { PrismaClient as TenantPrismaClient } from "../generated/tenant/index.js";
 
 const router = Router();
 const planItemSchema = z.object({
@@ -328,6 +329,7 @@ router.post("/:id/execute", requireWritableWorkspace, async (req, res, next) => 
     }
 
     const execution = await prisma.$transaction(async (tx) => {
+      const tenantTx = tx as unknown as TenantPrismaClient;
       const freshPlan = await tx.contentPlan.findFirst({
         where: { id, workspaceId: req.workspace!.id },
         select: { status: true },
@@ -337,15 +339,16 @@ router.post("/:id/execute", requireWritableWorkspace, async (req, res, next) => 
       }
       const createdPostIds: string[] = [];
       for (const entry of prepared) {
-        const post = await tx.post.create({
+        const post = await tenantTx.post.create({
           data: {
             workspaceId: req.workspace!.id,
             resellerId: req.workspace!.resellerId,
             brandId: plan.brandId,
+            campaignId: id,
             designId: entry.designId,
             title: typeof entry.content.title === "string" ? entry.content.title : plan.name,
             caption: entry.caption,
-            hashtags: Array.isArray(entry.content.hashtags) ? entry.content.hashtags : Prisma.JsonNull,
+            hashtags: Array.isArray(entry.content.hashtags) ? entry.content.hashtags : undefined,
             status: "SCHEDULED",
             scheduledAt: new Date(entry.item.scheduledAt!),
             timezone: plan.brand.timezone || "UTC",

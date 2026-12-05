@@ -8,6 +8,7 @@ process.env.INSTAGRAM_REDIRECT_URI = "https://api.example.test/api/social-accoun
 process.env.PUBLIC_API_URL = "https://api.example.test";
 process.env.SOCIAL_TOKEN_ENCRYPTION_KEY = "a".repeat(64);
 process.env.FACEBOOK_APP_ID = "test-facebook-app";
+process.env.FACEBOOK_LOGIN_CONFIG_ID = "test-facebook-login-config";
 process.env.FACEBOOK_APP_SECRET = "test-facebook-secret";
 process.env.FACEBOOK_REDIRECT_URI = "https://api.example.test/api/social-accounts/facebook/callback";
 
@@ -15,17 +16,16 @@ const instagram = await import("../src/services/instagram.js");
 const facebook = await import("../src/services/facebook.js");
 const { decryptSocialToken } = await import("../src/services/social-token-crypto.js");
 
-test("Facebook OAuth URL requests Page-list and Instagram Business Discovery permissions", () => {
+test("Facebook OAuth URL uses the configured Login for Business configuration", () => {
   const authorizationUrl = new URL(facebook.makeFacebookAuthorizationUrl("oauth-state"));
   assert.equal(authorizationUrl.origin, "https://www.facebook.com");
   assert.equal(authorizationUrl.pathname, "/v26.0/dialog/oauth");
   assert.equal(authorizationUrl.searchParams.get("client_id"), "test-facebook-app");
   assert.equal(authorizationUrl.searchParams.get("redirect_uri"), process.env.FACEBOOK_REDIRECT_URI);
   assert.equal(authorizationUrl.searchParams.get("response_type"), "code");
-  assert.equal(
-    authorizationUrl.searchParams.get("scope"),
-    "pages_show_list,instagram_basic,instagram_manage_insights,pages_read_engagement",
-  );
+  assert.equal(authorizationUrl.searchParams.get("config_id"), process.env.FACEBOOK_LOGIN_CONFIG_ID);
+  assert.equal(authorizationUrl.searchParams.get("override_default_response_type"), "true");
+  assert.equal(authorizationUrl.searchParams.has("scope"), false);
   assert.equal(authorizationUrl.searchParams.get("state"), "oauth-state");
 });
 

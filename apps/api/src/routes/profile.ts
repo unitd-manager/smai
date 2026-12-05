@@ -11,6 +11,7 @@ import {
 } from "../middleware/auth.js";
 import { isInstagramMediaHostingConfigured } from "../services/instagram.js";
 import { runInstagramAutopilot } from "../services/instagram-autopilot.js";
+import { canWriteWorkspace } from "../services/workspace-access.js";
 import { autopilotFormatOptions, defaultAutopilotVideoSettings, defaultInstagramAutopilotScheduleSettings, defaultInstagramAutopilotSettings, getAutopilotPostCount, getAutopilotRunProgress, readAutopilotScheduleSettings } from "../services/instagram-autopilot.js";
 import { getNextWeeklyAutopilotRunAt } from "../services/instagram-autopilot-schedule.js";
 import { starterTemplates } from "../services/template-library.js";
@@ -112,7 +113,7 @@ function hasNonEmptyList(value: unknown) {
   return Array.isArray(value) && value.some((item) => typeof item === "string" && item.trim());
 }
 
-async function getInstagramAutopilotStatus(workspaceId: string, brandId?: string) {
+async function getInstagramAutopilotStatus(workspaceId: string, brandId?: string, trialExempt = false) {
   const brand = await prisma.brand.findFirst({
     where: { workspaceId, ...(brandId ? { id: brandId } : {}) },
     select: {
@@ -189,8 +190,11 @@ async function getInstagramAutopilotStatus(workspaceId: string, brandId?: string
   if (!connectedPlatforms.length) blockers.push("Connect a supported social publishing account. Autopilot uses connected channels automatically; no platform selection is needed.");
   const subscriptionStatus = workspace?.billingWorkspace?.subscription?.status ?? workspace?.subscription?.status ?? null;
   const trialEndsAt = workspace?.billingWorkspace?.trialEndsAt ?? workspace?.trialEndsAt;
-  const canWrite = subscriptionStatus === "active" ||
-    (subscriptionStatus === "trialing" && Boolean(trialEndsAt && trialEndsAt > new Date()));
+  const canWrite = canWriteWorkspace(
+    subscriptionStatus,
+    trialEndsAt ?? new Date(0),
+    trialExempt,
+  );
   if (!canWrite) {
     blockers.push(subscriptionStatus === "trialing"
       ? "Your 14-day free trial has ended. Upgrade your plan to generate and save posts."
@@ -334,7 +338,7 @@ router.get("/", async (req, res, next) => {
 
 router.get("/instagram-autopilot/status", async (req, res, next) => {
   try {
-    const status = await getInstagramAutopilotStatus(req.workspace!.id, req.header("x-brand-id"));
+    const status = await getInstagramAutopilotStatus(req.workspace!.id, req.header("x-brand-id"), req.workspace!.trialExempt);
     if (!status) {
       res.status(404).json({ error: "No brand profile exists in this workspace." });
       return;
@@ -450,7 +454,7 @@ router.post(
         res.status(400).json({ error: templateError });
         return;
       }
-      const status = await getInstagramAutopilotStatus(req.workspace!.id, req.header("x-brand-id"));
+      const status = await getInstagramAutopilotStatus(req.workspace!.id, req.header("x-brand-id"), req.workspace!.trialExempt);
       if (!status) {
         res.status(404).json({ error: "No brand profile exists in this workspace." });
         return;

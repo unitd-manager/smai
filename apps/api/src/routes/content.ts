@@ -19,16 +19,21 @@ import { recordDesignVersion, recordGeneratedContentVersion } from "../services/
 import { getAiGenerationLimit } from "../services/plan-limits.js";
 import { readStoredBytes } from "../services/object-storage.js";
 import { createAiComposedDesign } from "../services/design-composition.js";
-import { generateCloudflareArtworkImage, generateGroqSvgDesign, imageDesignFormats, isPhotorealisticArtworkRequested, selectArtworkProvider } from "../services/design-image-generator.js";
+import { createAiDesignDocument, generateCloudflareArtworkImage, generateGroqSvgDesign, imageAspectRatio, imageDesignFormats, isPhotorealisticArtworkRequested, selectArtworkProvider, type DesignCopy } from "../services/design-image-generator.js";
 
 const router = Router();
 const templateMatchesFormat = (templateFormat: string | undefined, format: string) =>
   templateFormat === format || templateFormat === "video" && format === "thumbnail";
 
-async function fetchPexelsImageDataUrls(query: string, count: number, apiKey: string | undefined) {
+async function fetchPexelsImageDataUrls(query: string, count: number, format: string, apiKey: string | undefined) {
   if (!apiKey || !query.trim() || count < 1) return [];
   try {
-    const response = await fetch(`https://api.pexels.com/v1/search?query=${encodeURIComponent(query.trim())}&per_page=${Math.min(count, 12)}&orientation=portrait`, {
+    const aspectRatio = imageDesignFormats.includes(format as (typeof imageDesignFormats)[number])
+      ? imageAspectRatio(format as (typeof imageDesignFormats)[number])
+      : "1:1";
+    const [ratioWidth, ratioHeight] = aspectRatio.split(":").map(Number);
+    const orientation = ratioWidth === ratioHeight ? "square" : ratioWidth! > ratioHeight! ? "landscape" : "portrait";
+    const response = await fetch(`https://api.pexels.com/v1/search?query=${encodeURIComponent(query.trim())}&per_page=${Math.min(count, 12)}&orientation=${orientation}`, {
       headers: { Authorization: apiKey },
       signal: AbortSignal.timeout(20_000),
     });
@@ -52,32 +57,61 @@ async function fetchPexelsImageDataUrls(query: string, count: number, apiKey: st
   }
 }
 
-function addEditorialVisual(document: DesignDocument, images: string[]) {
-  if (!images.length) return document;
+class VisualAssetRequiredError extends Error {
+  constructor(format: string) {
+    super(`No usable image could be generated or found for this ${format} design. Configure Cloudflare image generation or a Pexels stock-image key, then try again.`);
+    this.name = "VisualAssetRequiredError";
+  }
+}
+
+function normalizeGraphicText(value: string | undefined, fallback: string, limit: number) {
+  const text = value?.trim().replace(/\s+/g, " ") || fallback.trim().replace(/\s+/g, " ");
+  if (text.length <= limit) return text;
+  const clipped = text.slice(0, limit - 1);
+  const wordBoundary = clipped.lastIndexOf(" ");
+  return `${clipped.slice(0, wordBoundary > limit * 0.75 ? wordBoundary : clipped.length).trimEnd()}…`;
+}
+
+function designCopyForAsset(asset: GeneratedAsset): DesignCopy {
+  const firstSlide = asset.slides?.[0];
+  const leadSlide = firstSlide && typeof firstSlide === "object" ? firstSlide : undefined;
+  const graphicCopy = asset.graphicCopy ?? asset.posterText;
+  const platformCta = asset.platformCaptions.find((item) => item.callToAction?.trim())?.callToAction;
+  const firstCaptionLine = asset.caption.split(/(?<=[.!?])\s+/)[0] ?? asset.caption;
+  const sections = asset.slides?.map((slide, index) => typeof slide === "string" ? ({
+    title: normalizeGraphicText(slide, `Key message ${index + 1}`, 70),
+    body: normalizeGraphicText(firstCaptionLine, asset.caption, 180),
+  }) : ({
+    title: normalizeGraphicText(slide.headline, `Key message ${index + 1}`, 70),
+    body: normalizeGraphicText(slide.body || slide.subheading, asset.caption, 180),
+  })) ?? asset.sections?.map((section, index) => {
+    const [title, ...body] = section.split(/:\s*/, 2);
+    return {
+      title: normalizeGraphicText(title, `Key message ${index + 1}`, 70),
+      body: normalizeGraphicText(body.join(": "), asset.caption, 180),
+    };
+  }) ?? [];
   return {
-    ...document,
-    pages: document.pages.map((page, index) => {
-      const image = images[index % images.length];
-      return {
-        ...page,
-        background: { type: "image" as const, src: image!, fit: "cover" as const, opacity: 1 },
-        layers: [
-          {
-            id: `editorial-image-overlay-${index}`,
-            type: "shape" as const,
-            x: 0,
-            y: 0,
-            width: page.width,
-            height: page.height,
-            shape: "rectangle" as const,
-            fill: "#10263a",
-            opacity: 0.34,
-          },
-          ...page.layers,
-        ],
-      };
-    }),
+    headline: normalizeGraphicText(graphicCopy?.headline, leadSlide?.headline ?? asset.title, 70),
+    supportingLine: normalizeGraphicText(graphicCopy?.supportingLine, leadSlide?.subheading || leadSlide?.body || firstCaptionLine, 110),
+    callToAction: normalizeGraphicText(graphicCopy?.callToAction, platformCta ?? "Learn more", 32),
+    sections: sections.length ? sections : [{ title: "Learn more", body: normalizeGraphicText(asset.caption, asset.title, 180) }],
   };
+}
+
+const artworkLayouts = ["editorial", "split", "bold", "collage", "framed", "magazine", "type-led", "triptych", "spotlight", "grid"] as const;
+
+function selectArtworkLayouts(templateLayout: string | undefined, recommendedTemplate: string | undefined, format: string) {
+  const template = templateLayout && artworkLayouts.includes(templateLayout as (typeof artworkLayouts)[number]) ? templateLayout : undefined;
+  const recommendation = recommendedTemplate?.toLowerCase() ?? "";
+  const aiChoice = artworkLayouts.find((layout) => recommendation.includes(layout) ||
+    (layout === "split" && /split|image and text/.test(recommendation)) ||
+    (layout === "magazine" && /editorial|cover/.test(recommendation)) ||
+    (layout === "spotlight" && /product|portrait|photo/.test(recommendation)));
+  const formatDefault = format === "carousel" ? "editorial" : "split";
+  const selected = template ?? aiChoice ?? formatDefault;
+  const alternatives = artworkLayouts.filter((layout) => layout !== selected);
+  return [selected, ...alternatives].slice(0, 3);
 }
 const requestSchema = z.object({
   idea: z.string().trim().default(""),
@@ -293,6 +327,7 @@ router.post("/generate", requireWritableWorkspace, async (req, res, next) => {
       req.workspace!.subscriptionStatus,
       req.workspace!.trialEndsAt,
       now,
+      req.workspace!.trialExempt,
     );
     if (generationLimit !== null && usage + input.formats.length > generationLimit) {
       res.status(403).json({
@@ -362,125 +397,138 @@ router.post("/generate", requireWritableWorkspace, async (req, res, next) => {
     }
 
     const designWarnings: string[] = [];
-    const dynamicDocuments = new Map<string, ReturnType<typeof createDesignDocument>>();
-    const visualImagesByFormat = new Map<string, string[]>();
+    const designDocumentsByFormat = new Map<string, DesignDocument[]>();
+    const visualBuffersByFormat = new Map<string, Buffer>();
     const aiArtworkFormats = new Set<string>();
-    const artworkProvider = selectArtworkProvider({
-      photorealistic: isPhotorealisticArtworkRequested(input.idea),
-      groqConfigured: Boolean(env.GROQ_API_KEY),
-      cloudflareConfigured: cloudflareAiConfigured,
-    });
-    await Promise.all(generated.map(async (asset) => {
-      const queryParts = [
-        brand.name,
-        brand.profile?.industry,
-        input.idea,
-        asset.title,
-      ].filter((value): value is string => typeof value === "string" && value.trim().length > 0);
-      const query = [...new Set(queryParts.join(" ").split(/\s+/))].slice(0, 12).join(" ");
-      const template = requestedTemplate ?? preferredTemplates.get(asset.format);
-      if (templateMatchesFormat(template?.format, asset.format)) return;
-      const baseDocument = createDesignDocument({
-        id: `dynamic-${asset.format}`,
-        title: asset.title,
-        colors: brandColors,
-        fonts: brandFonts,
-        logoSrc: brandLogoSrc,
-        variant: 0,
-        format: asset.format,
-        content: {
-          brandName: brand.name,
-          caption: asset.caption,
-          ...(asset.slides ? { slides: asset.slides } : {}),
-          ...(asset.sections ? { sections: asset.sections } : {}),
-          ...(asset.posterText ? { posterText: asset.posterText } : {}),
-        },
-      });
-      const compositionPromise = createAiComposedDesign(baseDocument, {
-        format: asset.format,
-        title: asset.title,
-        colors: brandColors,
-        fonts: brandFonts,
-      }).catch((error: unknown) => {
-        designWarnings.push(`${asset.title}: AI layout planning fell back to the built-in composition (${error instanceof Error ? error.message : "layout planning failed"}).`.slice(0, 360));
-        return null;
-      });
-      const imageFormat = imageDesignFormats.find((format) => format === asset.format);
-      let visualImages: string[] = [];
-      let artworkGenerationFailed = false;
-      if (artworkProvider && imageFormat) {
-        try {
-          const prompt = [
-            input.idea.trim() ? `User brief: ${input.idea.trim()}` : `Content idea: ${asset.idea}`,
-            `Post title: ${asset.title}`,
-            `Post copy context: ${asset.caption}`,
-          ].join("\n\n").slice(0, 2200);
-          const image = artworkProvider === "groq"
-            ? (await generateGroqSvgDesign({
-                apiKey: env.GROQ_API_KEY!,
-                model: env.GROQ_MODEL,
-                prompt,
-                format: imageFormat,
-                brandName: brand.name,
-                brandContext: [brand.profile?.description, brand.profile?.industry, brand.profile?.products, brand.profile?.audience].filter((value): value is string => Boolean(value)),
-                colors: brandColors,
-              })).image
-            : await generateCloudflareArtworkImage({
-                accountId: env.CLOUDFLARE_ACCOUNT_ID!,
-                apiToken: env.CLOUDFLARE_API_TOKEN!,
-                model: env.CLOUDFLARE_IMAGE_MODEL,
-                prompt,
-                format: imageFormat,
-                brandName: brand.name,
-                brandContext: [brand.profile?.description, brand.profile?.industry, brand.profile?.products, brand.profile?.audience].filter((value): value is string => Boolean(value)),
-                colors: brandColors,
-              });
-          const optimizedImage = await sharp(image, { limitInputPixels: 25_000_000 })
-            .rotate()
-            .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
-            .webp({ quality: 84, effort: 4 })
-            .toBuffer();
-          visualImages = [`data:image/webp;base64,${optimizedImage.toString("base64")}`];
-          aiArtworkFormats.add(asset.format);
-        } catch (error) {
-          artworkGenerationFailed = true;
-          const detail = error instanceof Error ? error.message
-            .replace(env.CLOUDFLARE_API_TOKEN ?? "\u0000", "[redacted]")
-            .replace(env.GROQ_API_KEY ?? "\u0000", "[redacted]")
-            .replace(/[\r\n\t]+/g, " ")
-            .slice(0, 240) : "Unknown artwork provider error";
-          console.warn("Prompt-led artwork generation failed; trying stock imagery.", {
-            format: asset.format,
-            provider: artworkProvider,
-            detail,
-          });
-        }
-      }
-      if (!visualImages.length) {
-        visualImages = await fetchPexelsImageDataUrls(query, asset.format === "carousel" ? (asset.slides?.length ?? 6) : 3, env.PEXELS_API_KEY);
-      }
-      if (artworkGenerationFailed && visualImages.length) {
-        designWarnings.push(`${asset.title}: prompt-matched artwork was unavailable, so stock imagery was used instead.`);
-      } else if ((!artworkProvider || !imageFormat) && visualImages.length) {
-        designWarnings.push(`${asset.title}: prompt-matched artwork is unavailable for this setup or format, so stock imagery was used instead.`);
-      } else if (!visualImages.length) {
-        designWarnings.push(`${asset.title}: no artwork image could be generated or found; the design contains editable copy only.`);
-      }
-      visualImagesByFormat.set(asset.format, visualImages);
-      const composedDocument = await compositionPromise;
-      if (composedDocument) {
-        const visualDocument = addEditorialVisual(composedDocument, visualImages);
-        dynamicDocuments.set(asset.format, {
-          ...visualDocument,
-          pages: visualDocument.pages.map((page, index) => {
-            const logoLayer = baseDocument.pages[index]?.layers.find((layer) => layer.id === "brand-logo");
-            return logoLayer && !page.layers.some((layer) => layer.id === "brand-logo")
-              ? { ...page, layers: [...page.layers, logoLayer] }
-              : page;
-          }),
+    try {
+      await Promise.all(generated.map(async (asset) => {
+        const imageFormat = imageDesignFormats.find((format) => format === asset.format);
+        if (!imageFormat) return;
+
+        const template = requestedTemplate ?? preferredTemplates.get(asset.format);
+        const templateJson = template && isJsonRecord(template.templateJson) ? template.templateJson : undefined;
+        const templateLayout = typeof templateJson?.layout === "string" ? templateJson.layout : undefined;
+        const photoFirst = isPhotorealisticArtworkRequested(input.idea, brand.profile?.industry ?? "", brand.profile?.products ?? "");
+        const artworkProvider = selectArtworkProvider({
+          photorealistic: photoFirst,
+          groqConfigured: Boolean(env.GROQ_API_KEY),
+          cloudflareConfigured: cloudflareAiConfigured,
         });
-      }
-    }));
+        const artworkModel = artworkProvider === "cloudflare" ? env.CLOUDFLARE_IMAGE_MODEL
+          : artworkProvider === "groq" ? env.GROQ_MODEL
+            : "pexels";
+        const query = [
+          brand.profile?.industry,
+          brand.profile?.products,
+          asset.idea,
+          asset.title,
+        ].filter((value): value is string => typeof value === "string" && value.trim().length > 0)
+          .join(" ").split(/\s+/).slice(0, 14).join(" ");
+        const prompt = [
+          `Business: ${brand.name}${brand.profile?.industry ? ` (${brand.profile.industry})` : ""}.`,
+          brand.profile?.description ? `Business context: ${brand.profile.description}` : "",
+          brand.profile?.products ? `Relevant products or services: ${brand.profile.products}` : "",
+          `Campaign direction: ${input.idea.trim() || asset.idea}`,
+          `Specific content concept: ${asset.idea}`,
+          `Artwork title: ${asset.title}`,
+          "Create only the visual asset. Do not render text, captions, logos, or watermarks into the image; editable branded typography is composed separately.",
+        ].filter(Boolean).join("\n\n").slice(0, 2200);
+        let visualImage: Buffer | null = null;
+        let artworkGenerationFailed = false;
+        if (artworkProvider) {
+          try {
+            const image = artworkProvider === "groq"
+              ? (await generateGroqSvgDesign({
+                  apiKey: env.GROQ_API_KEY!,
+                  model: env.GROQ_MODEL,
+                  prompt,
+                  format: imageFormat,
+                  brandName: brand.name,
+                  brandContext: [brand.profile?.description, brand.profile?.industry, brand.profile?.products, brand.profile?.audience].filter((value): value is string => Boolean(value)),
+                  colors: brandColors,
+                })).image
+              : await generateCloudflareArtworkImage({
+                  accountId: env.CLOUDFLARE_ACCOUNT_ID!,
+                  apiToken: env.CLOUDFLARE_API_TOKEN!,
+                  model: env.CLOUDFLARE_IMAGE_MODEL,
+                  prompt,
+                  format: imageFormat,
+                  photoFirst,
+                  brandName: brand.name,
+                  brandContext: [brand.profile?.description, brand.profile?.industry, brand.profile?.products, brand.profile?.audience].filter((value): value is string => Boolean(value)),
+                  colors: brandColors,
+                });
+            visualImage = image;
+            aiArtworkFormats.add(asset.format);
+          } catch (error) {
+            artworkGenerationFailed = true;
+            const detail = error instanceof Error ? error.message
+              .replace(env.CLOUDFLARE_API_TOKEN ?? "\u0000", "[redacted]")
+              .replace(env.GROQ_API_KEY ?? "\u0000", "[redacted]")
+              .replace(/[\r\n\t]+/g, " ")
+              .slice(0, 240) : "Unknown artwork provider error";
+            console.warn("Prompt-led artwork generation failed; trying stock imagery.", {
+              format: asset.format,
+              provider: artworkProvider,
+              detail,
+            });
+          }
+        }
+        if (!visualImage) {
+          const stockImages = await fetchPexelsImageDataUrls(query, 1, asset.format, env.PEXELS_API_KEY);
+          const encodedImage = stockImages[0]?.split(",", 2)[1];
+          if (encodedImage) visualImage = Buffer.from(encodedImage, "base64");
+        }
+        if (!visualImage) throw new VisualAssetRequiredError(asset.format);
+        if (artworkGenerationFailed || !artworkProvider) {
+          designWarnings.push(`${asset.title}: prompt-matched artwork was unavailable; licensed stock imagery was used instead.`);
+        }
+        const imageData = await sharp(visualImage, { limitInputPixels: 25_000_000 })
+          .rotate()
+          .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
+          .webp({ quality: 84, effort: 4 })
+          .toBuffer();
+        visualBuffersByFormat.set(asset.format, imageData);
+        const layouts = selectArtworkLayouts(templateLayout, asset.platformCaptions[0]?.recommendedTemplate, asset.format);
+        const copy = designCopyForAsset(asset);
+        if (input.templateCopy) {
+          copy.headline = normalizeGraphicText(input.templateCopy.headline, copy.headline, 70);
+          copy.supportingLine = normalizeGraphicText(input.templateCopy.supportingLine, copy.supportingLine, 110);
+          copy.callToAction = normalizeGraphicText(input.templateCopy.callToAction, copy.callToAction, 32);
+        }
+        const documents = layouts.map((layout, variant) => createAiDesignDocument({
+          id: `dynamic-${asset.format}-${variant}`,
+          title: asset.title,
+          format: imageFormat,
+          layout,
+          ...(template && variant === 0 ? { templateId: template.id } : {}),
+          brandName: brand.name,
+          colors: brandColors,
+          fonts: brandFonts,
+          imageData,
+          copy,
+          prompt,
+          model: artworkModel,
+          provider: artworkProvider ?? "pexels",
+          ...(brandLogoSrc ? { logoSrc: brandLogoSrc } : {}),
+        }));
+        try {
+          documents[0] = await createAiComposedDesign(documents[0]!, {
+            format: asset.format,
+            title: asset.title,
+            colors: brandColors,
+            fonts: brandFonts,
+          });
+        } catch (error) {
+          designWarnings.push(`${asset.title}: AI layout planning kept the image-aware base composition (${error instanceof Error ? error.message : "layout planning failed"}).`.slice(0, 360));
+        }
+        designDocumentsByFormat.set(asset.format, documents);
+      }));
+    } catch (error) {
+      if (!(error instanceof VisualAssetRequiredError)) throw error;
+      res.status(503).json({ error: error.message, code: "VISUAL_ASSET_UNAVAILABLE" });
+      return;
+    }
 
     const saved = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM Workspace WHERE id = ${req.workspace!.id} FOR UPDATE`;
@@ -497,11 +545,19 @@ router.post("/generate", requireWritableWorkspace, async (req, res, next) => {
       const items = [];
       for (const asset of generated) {
         const template = requestedTemplate ?? preferredTemplates.get(asset.format);
-        const posterText = input.templateCopy ? {
-          headline: input.templateCopy.headline || asset.posterText?.headline || asset.title,
-          supportingLine: input.templateCopy.supportingLine || asset.posterText?.supportingLine || asset.caption,
-          callToAction: input.templateCopy.callToAction || asset.posterText?.callToAction || "LEARN MORE",
-        } : asset.posterText;
+        const graphicCopy = designCopyForAsset(asset);
+        if (input.templateCopy) {
+          graphicCopy.headline = normalizeGraphicText(input.templateCopy.headline, graphicCopy.headline, 70);
+          graphicCopy.supportingLine = normalizeGraphicText(input.templateCopy.supportingLine, graphicCopy.supportingLine, 110);
+          graphicCopy.callToAction = normalizeGraphicText(input.templateCopy.callToAction, graphicCopy.callToAction, 32);
+        }
+        const posterText = asset.posterText
+          ? {
+              headline: graphicCopy.headline,
+              supportingLine: graphicCopy.supportingLine,
+              callToAction: graphicCopy.callToAction,
+            }
+          : undefined;
         const content = await tx.generatedContent.create({
           data: {
             workspaceId: req.workspace!.id,
@@ -511,6 +567,7 @@ router.post("/generate", requireWritableWorkspace, async (req, res, next) => {
             request: input.idea || null,
             contentJson: {
               ...asset,
+              ...(imageDesignFormats.includes(asset.format as (typeof imageDesignFormats)[number]) ? { graphicCopy } : {}),
               ...(posterText ? { posterText } : {}),
               ...(asset.format === "video" && input.videoBrief ? { videoBrief: input.videoBrief } : {}),
               platforms: input.platforms,
@@ -529,19 +586,38 @@ router.post("/generate", requireWritableWorkspace, async (req, res, next) => {
           snapshot: content.contentJson as Prisma.InputJsonValue,
           note: "Created",
         });
+        const visualImage = visualBuffersByFormat.get(asset.format);
+        const visualAsset = visualImage
+          ? await tx.mediaAsset.create({
+              data: {
+                workspaceId: req.workspace!.id,
+                resellerId: req.workspace!.resellerId,
+                brandId: brand.id,
+                ownerId: req.auth!.userId,
+                inGallery: false,
+                fileName: `${asset.title.replace(/[\\/:*?"<>|]/g, "-").slice(0, 170) || "generated-design"}.webp`,
+                storageKey: "database-upload",
+                mimeType: "image/webp",
+                sizeBytes: BigInt(visualImage.length),
+                fileData: new Uint8Array(visualImage),
+                metadata: { source: "generated-design", contentId: content.id },
+              },
+              select: { id: true },
+            })
+          : null;
         const designs = await Promise.all(
-          (templateMatchesFormat(template?.format, asset.format) ? [0] : [0, 1, 2]).map(async (variant) => {
+          (designDocumentsByFormat.get(asset.format)?.map((_, variant) => variant) ??
+            (templateMatchesFormat(template?.format, asset.format) ? [0] : [0, 1, 2])).map(async (variant) => {
             const appliesTemplate = templateMatchesFormat(template?.format, asset.format);
             const templateJson = template && appliesTemplate && isJsonRecord(template.templateJson) ? template.templateJson : undefined;
-            const templatePaletteValues: unknown[] = Array.isArray(templateJson?.palette) ? templateJson.palette : [];
-            const templateColors = templatePaletteValues.filter((color): color is string =>
-              typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color)).slice(0, 6);
-            const layout = typeof templateJson?.layout === "string" ? templateJson.layout : undefined;
+            const preparedDocuments = designDocumentsByFormat.get(asset.format);
+            const preparedDocument = preparedDocuments?.[variant];
+            const layout = preparedDocument?.metadata?.layout ?? (typeof templateJson?.layout === "string" ? templateJson.layout : undefined);
             const previewTemplate = templateJson ? { ...templateJson } : undefined;
             const fallbackDocument = createDesignDocument({
               id: `${content.id}-${variant}`,
               title: asset.title,
-              colors: templateColors.length >= 3 ? templateColors : brandColors,
+              colors: brandColors,
               fonts: brandFonts,
               logoSrc: brandLogoSrc,
               variant,
@@ -550,17 +626,22 @@ router.post("/generate", requireWritableWorkspace, async (req, res, next) => {
               templateId: appliesTemplate ? template?.id : undefined,
               content: {
                 brandName: brand.name,
-                caption: asset.caption,
+                caption: graphicCopy.supportingLine,
                 ...(asset.slides ? { slides: asset.slides } : {}),
                 ...(asset.sections ? { sections: asset.sections } : {}),
-                ...(posterText ? { posterText } : {}),
+                posterText: graphicCopy,
               },
             });
-            const dynamicDocument = variant === 0 && dynamicDocuments.has(asset.format)
-              ? { ...dynamicDocuments.get(asset.format)!, id: `${content.id}-${variant}` }
-              : null;
-            const visualImages = visualImagesByFormat.get(asset.format) ?? [];
-            const document = dynamicDocument ?? addEditorialVisual(fallbackDocument, visualImages);
+            const document = preparedDocument
+              ? {
+                  ...preparedDocument,
+                  id: `${content.id}-${variant}`,
+                  pages: preparedDocument.pages.map((page, pageIndex) => ({
+                    ...page,
+                    id: `${content.id}-${variant}-page-${pageIndex + 1}`,
+                  })),
+                }
+              : fallbackDocument;
             const previewUrl = renderDesignPageSvg(document);
             return tx.design.create({
               data: {
@@ -575,7 +656,7 @@ router.post("/generate", requireWritableWorkspace, async (req, res, next) => {
                   platforms: input.platforms,
                   document,
                   variant,
-                  previewUrl,
+                  ...(visualAsset ? { visualAssetId: visualAsset.id } : {}),
                   template: previewTemplate ?? null,
                 },
                 previewUrl,
@@ -618,7 +699,9 @@ router.post("/generate", requireWritableWorkspace, async (req, res, next) => {
       groqConfigured: Boolean(env.GROQ_API_KEY),
       openaiConfigured: Boolean(env.OPENAI_API_KEY),
       configured: Boolean(cloudflareAiConfigured || env.GROQ_API_KEY || env.OPENAI_API_KEY),
-      renderer: aiArtworkFormats.size ? "prompt-led-ai-artwork" : "built-in-svg",
+      renderer: aiArtworkFormats.size ? "prompt-led-ai-artwork"
+        : visualBuffersByFormat.size ? "image-backed-stock-artwork"
+          : "built-in-svg",
       aiArtworkGenerated: aiArtworkFormats.size > 0,
       ...(designWarnings.length ? { designWarnings } : {}),
       generatedCount: generated.length,
@@ -894,6 +977,7 @@ router.post("/:id/regenerate-platform", requireWritableWorkspace, async (req, re
       req.workspace!.subscriptionStatus,
       req.workspace!.trialEndsAt,
       now,
+      req.workspace!.trialExempt,
     );
     if (generationLimit !== null && usage >= generationLimit) {
       res.status(403).json({

@@ -15,6 +15,7 @@ declare global {
         trialEndsAt: Date;
         subscriptionStatus: string | null;
         subscriptionPlan: string | null;
+        trialExempt: boolean;
       };
     }
   }
