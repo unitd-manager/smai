@@ -312,6 +312,7 @@ export function CompetitorIntelligenceClient() {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [queuedResearchJobId, setQueuedResearchJobId] = useState("");
   const [tab, setTab] = useState<"overview" | "evidence" | "analysis" | "compare" | "posts">("analysis");
   const [sourceLabel, setSourceLabel] = useState("");
   const [sourceUrl, setSourceUrl] = useState("");
@@ -356,15 +357,26 @@ export function CompetitorIntelligenceClient() {
   const latestResearchJobId = data?.researchJobs?.[0]?.id;
   const latestResearchJob = data?.researchJobs?.[0];
   const latestResearchStatus = latestResearchJob?.status;
+  const queuedResearchNotice = "Competitor research queued. Public activity will appear as collection completes.";
+  const visibleNotice = notice === queuedResearchNotice &&
+    queuedResearchJobId === latestResearchJobId &&
+    latestResearchStatus &&
+    !["QUEUED", "RUNNING"].includes(latestResearchStatus)
+    ? ""
+    : notice;
 
   async function refreshResearch() {
     setBusy("research");
     setError("");
     setNotice("");
     try {
-      await apiRequest("/api/competitors/research", { method: "POST", body: JSON.stringify({}) });
+      const { job } = await apiRequest<{ job: { id: string } }>("/api/competitors/research", {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      setQueuedResearchJobId(job.id);
       await load();
-      setNotice("Competitor research queued. Public activity will appear as collection completes.");
+      setNotice(queuedResearchNotice);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not queue competitor research.");
     } finally {
@@ -382,12 +394,6 @@ export function CompetitorIntelligenceClient() {
     const timer = window.setInterval(() => void load(), 5000);
     return () => window.clearInterval(timer);
   }, [latestResearchJobId, latestResearchStatus, load]);
-
-  useEffect(() => {
-    if (latestResearchStatus && !["QUEUED", "RUNNING"].includes(latestResearchStatus)) {
-      setNotice((current) => current.startsWith("Competitor research queued.") ? "" : current);
-    }
-  }, [latestResearchJobId, latestResearchStatus]);
 
   useEffect(() => {
     if (loading || !data) return;
@@ -2445,7 +2451,7 @@ html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-pro
           })}{!data.competitors.length && <p className="ci-evidence-empty">Add a competitor profile to see collected sources and analysis here.</p>}</div>
         </section>
       </div>}
-      {notice && <p className="form-success" role="status">{notice}</p>}
+      {visibleNotice && <p className="form-success" role="status">{visibleNotice}</p>}
       {loading && <p className="loading-label">Loading competitor research…</p>}
 
       {showProfileForm && (profileFormPlacement === "page" || Boolean(data?.competitors.length)) && renderProfileForm()}
@@ -2675,7 +2681,7 @@ html[data-theme-mode="light"] body .app-shell .dashboard-content.ci-page .ci-pro
         {!rankedCompetitors.length && <div className="ci-empty ci-card"><h3>No verified business profiles yet</h3><p>Save your industry, products, and location in Brand Kit. Competitor discovery then runs automatically in the background.</p><div className="ci-empty-actions"><Link className="button button-outline" href="/onboarding">Open Brand Kit</Link><button className="button button-outline" type="button" onClick={() => startNewProfile()}><Plus size={15} aria-hidden="true" /> Add a profile</button></div></div>}
       </section>}
       {showProfileForm && renderProfileForm()}
-      {notice && <p className="form-success" role="status">{notice}</p>}
+      {visibleNotice && <p className="form-success" role="status">{visibleNotice}</p>}
       {error && <div className="notice notice-error ci-error-alert" role="alert"><div className="ci-error-summary"><p>{error.length > 260 ? `${error.slice(0, 260).trimEnd()}…` : error}</p>{error.length > 260 && <details><summary>Show full error details</summary><pre>{error}</pre></details>}</div><button className="button button-outline" type="button" onClick={() => void load()}>Try again</button></div>}
       {loading && <p className="loading-label">Loading competitor intelligence…</p>}    </section>
   );
