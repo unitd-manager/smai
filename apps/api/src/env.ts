@@ -108,6 +108,7 @@ const envSchema = z.object({
   S3_ACCESS_KEY_ID: z.preprocess((value) => (value === "" ? undefined : value), z.string().optional()),
   S3_SECRET_ACCESS_KEY: z.preprocess((value) => (value === "" ? undefined : value), z.string().optional()),
   S3_FORCE_PATH_STYLE: z.enum(["true", "false"]).default("false"),
+  MEDIA_STORAGE_PROVIDER: z.enum(["auto", "local", "s3"]).default("auto"),
   MEDIA_STORAGE_DIR: z.preprocess((value) => typeof value === "string" && value.trim() ? value.trim() : undefined, z.string().optional()),
   SUPER_ADMIN_EMAIL: z.preprocess(
     (value) => (value === "" ? undefined : value),
@@ -165,7 +166,7 @@ if (env.NODE_ENV === "production") {
     databaseHost(env.TENANT_DATABASE_ADMIN_URL ?? "") !== expectedHost) {
     throw new Error("Production database URLs must use the configured aaPanel MySQL host.");
   }
-  if (!env.S3_BUCKET || !env.S3_REGION) {
+  if (env.MEDIA_STORAGE_PROVIDER === "local" || !env.S3_BUCKET || !env.S3_REGION) {
     throw new Error("Production requires S3-compatible object storage; media files cannot be stored in tenant databases.");
   }
 } else {
@@ -176,6 +177,9 @@ if (env.NODE_ENV === "production") {
     if (databaseUrl && !isLoopbackHost(databaseHost(databaseUrl))) {
       throw new Error("Development and test central/provisioner database URLs must resolve to localhost.");
     }
+  }
+  if (env.MEDIA_STORAGE_PROVIDER === "s3" && (!env.S3_BUCKET || !env.S3_REGION)) {
+    throw new Error("MEDIA_STORAGE_PROVIDER=s3 requires S3_BUCKET and S3_REGION.");
   }
 }
 

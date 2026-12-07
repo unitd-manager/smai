@@ -6,6 +6,13 @@ import { Prisma as CentralPrisma } from "../src/generated/central/index.js";
 import { Prisma as TenantPrisma } from "../src/generated/tenant/index.js";
 import { centralPrisma, prisma } from "../src/db.js";
 import { env } from "../src/env.js";
+import {
+  inspectStoredObject,
+  isObjectStorageConfigured,
+  putStoredObject,
+  readObjectPrefix,
+  toObjectStorageKey,
+} from "../src/services/object-storage.js";
 import { putLocalStoredObject, readLocalStoredObject, toLocalStorageKey } from "../src/services/local-media-storage.js";
 import {
   closeTenantProvisioner,
@@ -142,9 +149,16 @@ async function sourceFindMany(modelName: string, args: Row = {}) {
   if (!selection) return [];
   const where = args.where as Row | undefined;
   assertSourceWhereFields(modelName, where);
+  const requestedFields = args.select && typeof args.select === "object" && !Array.isArray(args.select)
+    ? Object.keys(args.select as Row).filter((name) => (args.select as Row)[name] === true)
+    : selection.fields;
+  const unavailableField = requestedFields.find((name) => !selection.fields.includes(name));
+  if (unavailableField) {
+    throw new Error(`Source ${modelName} table cannot provide the requested ${unavailableField} field.`);
+  }
   const rows = await modelDelegate(source, modelName).findMany({
     ...args,
-    select: selection.select,
+    select: Object.fromEntries(requestedFields.map((name) => [name, true])),
   });
   if (rows.length > 0) assertTargetFieldsAvailable(modelName, selection.fields);
   return rows;
@@ -223,6 +237,68 @@ function assertLocalOnly() {
   }
 }
 
+function databaseTarget(url: string, label: string) {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error(`${label} must be a valid MySQL URL.`);
+  }
+  const host = parsed.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  const database = decodeURIComponent(parsed.pathname.replace(/^\/+/, ""));
+  if (parsed.protocol !== "mysql:" || !host || !database || database.includes("/")) {
+    throw new Error(`${label} must identify a MySQL database.`);
+  }
+  return { host, database };
+}
+
+function assertProductionTarget(args: string[]) {
+  const check = args.length === 1 && args[0] === "--check";
+  const apply = args.length === 7 &&
+    args[0] === "--apply" &&
+    args[1] === "--confirm-source-db" &&
+    args[3] === "--confirm-central-db" &&
+    args[5] === "--backup";
+  if (!check && !apply) {
+    throw new Error(
+      "Production import requires --check, or --apply --confirm-source-db <name> --confirm-central-db <name> --backup <verified-backup-path>.",
+    );
+  }
+  if (env.TENANT_DATABASE_TARGET !== "aapanel" || !env.AAPANEL_MYSQL_HOST ||
+    !process.env.CENTRAL_DATABASE_URL || !process.env.TENANT_DATABASE_ADMIN_URL ||
+    !env.CENTRAL_DATABASE_URL || !env.TENANT_DATABASE_ADMIN_URL || !env.TENANT_DB_ENCRYPTION_KEY) {
+    throw new Error("Production import requires explicit aaPanel source, central, provisioner, and tenant encryption settings.");
+  }
+  if (!isObjectStorageConfigured()) {
+    throw new Error("Production import requires configured S3-compatible storage for migrated media.");
+  }
+
+  const source = databaseTarget(env.DATABASE_URL, "DATABASE_URL");
+  const central = databaseTarget(env.CENTRAL_DATABASE_URL, "CENTRAL_DATABASE_URL");
+  const admin = databaseTarget(env.TENANT_DATABASE_ADMIN_URL, "TENANT_DATABASE_ADMIN_URL");
+  const expectedHost = env.AAPANEL_MYSQL_HOST.toLowerCase();
+  if ([source, central, admin].some(({ host }) => host !== expectedHost)) {
+    throw new Error("All production database URLs must use the configured aaPanel MySQL host.");
+  }
+  if (source.database.toLowerCase() === central.database.toLowerCase() ||
+    central.database.toLowerCase() === admin.database.toLowerCase()) {
+    throw new Error("The legacy source, central target, and tenant provisioner databases must be distinct.");
+  }
+  const systemDatabases = ["mysql", "information_schema", "performance_schema", "sys"];
+  if (systemDatabases.includes(central.database.toLowerCase()) ||
+    systemDatabases.includes(source.database.toLowerCase())) {
+    throw new Error("The source and central target cannot be MySQL system databases.");
+  }
+  if (apply && (args[2] !== source.database || args[4] !== central.database)) {
+    throw new Error("The confirmation database names must exactly match DATABASE_URL and CENTRAL_DATABASE_URL.");
+  }
+  const backupPath = apply ? args[6] : undefined;
+  if (apply && (!backupPath || !existsSync(backupPath))) {
+    throw new Error("The verified source backup path does not exist on this server.");
+  }
+  return { apply, backupPath };
+}
+
 async function assertApiStopped() {
   const port = env.API_PORT;
   await new Promise<void>((resolvePromise, rejectPromise) => {
@@ -230,7 +306,7 @@ async function assertApiStopped() {
     socket.setTimeout(1_000);
     socket.once("connect", () => {
       socket.destroy();
-      rejectPromise(new Error(`Stop the local API on port ${port} before migrating account data.`));
+      rejectPromise(new Error(`Stop the API on port ${port} before migrating account data.`));
     });
     socket.once("timeout", () => {
       socket.destroy();
@@ -246,9 +322,22 @@ async function assertApiStopped() {
 
 function chunkRows(rows: Row[]) {
   const batches: Row[][] = [];
-  for (let index = 0; index < rows.length; index += batchSize) {
-    batches.push(rows.slice(index, index + batchSize));
+  let batch: Row[] = [];
+  let batchBytes = 0;
+  const maxBatchBytes = 4 * 1024 * 1024;
+  for (const row of rows) {
+    const rowBytes = Buffer.byteLength(JSON.stringify(row, (_key, value: unknown) =>
+      typeof value === "bigint" ? value.toString() : value,
+    ));
+    if (batch.length > 0 && (batch.length >= batchSize || batchBytes + rowBytes > maxBatchBytes)) {
+      batches.push(batch);
+      batch = [];
+      batchBytes = 0;
+    }
+    batch.push(row);
+    batchBytes += rowBytes;
   }
+  if (batch.length > 0) batches.push(batch);
   return batches;
 }
 
@@ -265,11 +354,27 @@ async function withForeignKeysDisabled(
   operation: () => Promise<void>,
 ) {
   await transaction.$executeRawUnsafe("SET FOREIGN_KEY_CHECKS=0");
+  let operationError: unknown;
+  let didFail = false;
   try {
     await operation();
-  } finally {
-    await transaction.$executeRawUnsafe("SET FOREIGN_KEY_CHECKS=1");
+  } catch (error) {
+    operationError = error;
+    didFail = true;
   }
+  let resetError: unknown;
+  try {
+    await transaction.$executeRawUnsafe("SET FOREIGN_KEY_CHECKS=1");
+  } catch (error) {
+    resetError = error;
+  }
+  if (didFail && resetError) {
+    const operationMessage = operationError instanceof Error ? operationError.message : String(operationError);
+    const resetMessage = resetError instanceof Error ? resetError.message : String(resetError);
+    throw new Error(`Import failed (${operationMessage}) and foreign-key checks could not be restored (${resetMessage}).`);
+  }
+  if (didFail) throw operationError;
+  if (resetError) throw resetError;
 }
 
 function templateWhere(workspaceId: string, resellerId: string | null): Row {
@@ -308,7 +413,7 @@ async function runDryRun(workspaces: Row[], tenantModelNames: string[]) {
   }
   const mediaBlobs = await sourceFindMany("MediaAsset", {
     where: { fileData: { not: null } },
-    select: { id: true, fileData: true, sizeBytes: true },
+    select: { id: true, sizeBytes: true },
   });
   const mediaBytes = rowsAsRecords(mediaBlobs).reduce(
     (total, row) => total + Number(row.sizeBytes ?? 0),
@@ -414,10 +519,11 @@ async function provisionWorkspaces(workspaceIds: string[], allowRetryResume: boo
 async function prepareMediaFiles(workspaceId: string) {
   const assets = rowsAsRecords(await sourceFindMany("MediaAsset", {
     where: { workspaceId, fileData: { not: null } },
-    select: { id: true, fileData: true },
+    select: { id: true, fileData: true, mimeType: true },
   }));
   const storageKeys = new Map<string, string>();
   let bytesCopied = 0;
+  const objectStorage = isObjectStorageConfigured();
   for (const asset of assets) {
     if (!(asset.fileData instanceof Uint8Array)) {
       throw new Error(`Media asset ${String(asset.id)} has an invalid database blob.`);
@@ -425,18 +531,31 @@ async function prepareMediaFiles(workspaceId: string) {
     const id = String(asset.id);
     const key = `workspaces/${workspaceId}/media/${id}`;
     const bytes = Buffer.from(asset.fileData);
-    try {
-      const existing = await readLocalStoredObject(key);
-      if (!existing.equals(bytes)) {
-        throw new Error(`Existing local media for asset ${id} does not match the database blob.`);
+    const mimeType = typeof asset.mimeType === "string" ? asset.mimeType : "application/octet-stream";
+    if (objectStorage) {
+      await putStoredObject(key, bytes, mimeType, { workspaceid: workspaceId });
+      const stored = await inspectStoredObject(key);
+      const prefix = await readObjectPrefix(key);
+      if (stored.workspaceId !== workspaceId || stored.sizeBytes !== bytes.length ||
+        stored.mimeType.toLowerCase() !== mimeType.toLowerCase() ||
+        !prefix.subarray(0, Math.min(bytes.length, 16)).equals(bytes.subarray(0, 16))) {
+        throw new Error(`S3 media verification failed for asset ${id}; its source database blob was left intact.`);
       }
-    } catch (error) {
-      if (!(error && typeof error === "object" && "code" in error && error.code === "ENOENT")) {
-        throw error;
+      storageKeys.set(id, toObjectStorageKey(key));
+    } else {
+      try {
+        const existing = await readLocalStoredObject(key);
+        if (!existing.equals(bytes)) {
+          throw new Error(`Existing local media for asset ${id} does not match the database blob.`);
+        }
+      } catch (error) {
+        if (!(error && typeof error === "object" && "code" in error && error.code === "ENOENT")) {
+          throw error;
+        }
+        await putLocalStoredObject(key, bytes);
       }
-      await putLocalStoredObject(key, bytes);
+      storageKeys.set(id, toLocalStorageKey(key));
     }
-    storageKeys.set(id, toLocalStorageKey(key));
     bytesCopied += bytes.length;
   }
   return { storageKeys, filesCopied: assets.length, bytesCopied };
@@ -455,50 +574,56 @@ async function migrateTenantWorkspace(
 ) {
   const media = await prepareMediaFiles(workspaceId);
   await runWithTenantContext(workspaceId, async () => {
-    await prisma.$transaction(async (transaction) => {
-      await withForeignKeysDisabled(transaction, async () => {
-        for (const modelName of tenantModelNames) {
+    for (const modelName of tenantModelNames) {
+      await prisma.$transaction(async (transaction) => {
+        await withForeignKeysDisabled(transaction, async () => {
           const target = modelDelegate(transaction, modelName);
           if (modelName === "Template") await target.deleteMany();
           else await target.deleteMany({ where: { workspaceId } });
-        }
+        });
+      }, { maxWait: 30_000, timeout: 600_000 });
+    }
 
-        for (const modelName of tenantModelNames) {
-          const model = tenantModels.find(({ name }) => name === modelName);
-          if (!model) throw new Error(`Tenant model ${modelName} is missing.`);
-          const where = tenantWhere(modelName, workspaceId, resellerId);
-          let skip = 0;
-          let announced = false;
-          while (true) {
-            const rows = rowsAsRecords(await sourceFindMany(modelName, {
-              where,
-              orderBy: { id: "asc" },
-              skip,
-              take: batchSize,
-            }));
-            if (rows.length === 0) break;
-            if (!announced) {
-              console.info("Importing tenant records.", { workspaceId, modelName });
-              announced = true;
-            }
-            if (modelName === "MediaAsset") {
-              for (const row of rows) {
-                if (row.fileData === null || row.fileData === undefined) continue;
-                const key = media.storageKeys.get(String(row.id));
-                if (!key) throw new Error(`Media asset ${String(row.id)} was not copied to local file storage.`);
-                row.storageKey = key;
-                row.fileData = null;
-              }
-            }
-            await modelDelegate(transaction, modelName).createMany({
-              data: rows,
-              skipDuplicates: true,
-            });
-            skip += rows.length;
+    for (const modelName of tenantModelNames) {
+      const model = tenantModels.find(({ name }) => name === modelName);
+      if (!model) throw new Error(`Tenant model ${modelName} is missing.`);
+      const where = tenantWhere(modelName, workspaceId, resellerId);
+      let skip = 0;
+      let announced = false;
+      while (true) {
+        const rows = rowsAsRecords(await sourceFindMany(modelName, {
+          where,
+          orderBy: { id: "asc" },
+          skip,
+          take: batchSize,
+        }));
+        if (rows.length === 0) break;
+        if (!announced) {
+          console.info("Importing tenant records.", { workspaceId, modelName });
+          announced = true;
+        }
+        if (modelName === "MediaAsset") {
+          for (const row of rows) {
+            if (row.fileData === null || row.fileData === undefined) continue;
+            const key = media.storageKeys.get(String(row.id));
+            if (!key) throw new Error(`Media asset ${String(row.id)} was not copied to local file storage.`);
+            row.storageKey = key;
+            row.fileData = null;
           }
         }
-      });
-    }, { maxWait: 30_000, timeout: 600_000 });
+        for (const batch of chunkRows(rows)) {
+          await prisma.$transaction(async (transaction) => {
+            await withForeignKeysDisabled(transaction, async () => {
+              await modelDelegate(transaction, modelName).createMany({
+                data: batch,
+                skipDuplicates: true,
+              });
+            });
+          }, { maxWait: 30_000, timeout: 600_000 });
+        }
+        skip += rows.length;
+      }
+    }
   });
 
   for (const modelName of tenantModelNames) {
@@ -523,15 +648,17 @@ async function migrateTenantWorkspace(
 }
 
 async function main() {
-  assertLocalOnly();
-  const apply = process.argv.includes("--apply");
-  const backupPath = process.env.LOCAL_MIGRATION_BACKUP;
-  if (apply) {
-    if (!backupPath || !existsSync(backupPath) || (await stat(backupPath)).size === 0) {
-      throw new Error("Set LOCAL_MIGRATION_BACKUP to a non-empty local database backup before applying.");
-    }
-    await assertApiStopped();
+  const production = env.NODE_ENV === "production";
+  const productionOptions = production ? assertProductionTarget(process.argv.slice(2)) : null;
+  if (!production) assertLocalOnly();
+  const apply = productionOptions?.apply ?? process.argv.includes("--apply");
+  const backupPath = productionOptions?.backupPath ?? process.env.LOCAL_MIGRATION_BACKUP;
+  if (apply && (!backupPath || !existsSync(backupPath) || (await stat(backupPath)).size === 0)) {
+    throw new Error(production
+      ? "The verified source backup must be a non-empty file on this server."
+      : "Set LOCAL_MIGRATION_BACKUP to a non-empty local database backup before applying.");
   }
+  if (apply) await assertApiStopped();
 
   await inspectSourceSchema();
   for (const requiredModel of ["User", "Workspace", "Membership"]) {

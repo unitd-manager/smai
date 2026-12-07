@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 import { createDesignDocument, renderDesignPageSvg, type DesignDocument } from "@united-technologies/shared/design-document";
 import { Prisma } from "@prisma/client";
@@ -17,7 +18,20 @@ import { starterTemplates } from "../services/template-library.js";
 import { getBusinessContext } from "../services/business-context.js";
 import { recordDesignVersion, recordGeneratedContentVersion } from "../services/content-version-history.js";
 import { getAiGenerationLimit } from "../services/plan-limits.js";
-import { readStoredBytes } from "../services/object-storage.js";
+import {
+  deleteStoredObject,
+  fromObjectStorageKey,
+  isObjectStorageConfigured,
+  putStoredObject,
+  readStoredBytes,
+  toObjectStorageKey,
+} from "../services/object-storage.js";
+import {
+  deleteLocalStoredObject,
+  fromLocalStorageKey,
+  putLocalStoredObject,
+  toLocalStorageKey,
+} from "../services/local-media-storage.js";
 import { createAiComposedDesign } from "../services/design-composition.js";
 import { createAiDesignDocument, generateCloudflareArtworkImage, generateGroqSvgDesign, imageAspectRatio, imageDesignFormats, isPhotorealisticArtworkRequested, selectArtworkProvider, type DesignCopy } from "../services/design-image-generator.js";
 
@@ -97,6 +111,56 @@ function designCopyForAsset(asset: GeneratedAsset): DesignCopy {
     callToAction: normalizeGraphicText(graphicCopy?.callToAction, platformCta ?? "Learn more", 32),
     sections: sections.length ? sections : [{ title: "Learn more", body: normalizeGraphicText(asset.caption, asset.title, 180) }],
   };
+}
+
+type StoredVisual = {
+  id: string;
+  storageKey: string;
+  objectStorage: boolean;
+};
+
+async function removeStoredVisuals(visuals: StoredVisual[]) {
+  for (const visual of visuals) {
+    try {
+      if (visual.objectStorage) {
+        const key = fromObjectStorageKey(visual.storageKey);
+        if (key) await deleteStoredObject(key);
+      } else {
+        const key = fromLocalStorageKey(visual.storageKey);
+        if (key) await deleteLocalStoredObject(key);
+      }
+    } catch (error) {
+      console.error("Could not remove an unused generated visual.", {
+        storageKey: visual.storageKey,
+        error: error instanceof Error ? error.message : "Unexpected cleanup error.",
+      });
+    }
+  }
+}
+
+async function storeGeneratedVisuals(workspaceId: string, images: Map<string, Buffer>) {
+  const visuals = new Map<string, StoredVisual>();
+  const stored: StoredVisual[] = [];
+  const objectStorage = isObjectStorageConfigured();
+  try {
+    for (const [format, image] of images) {
+      const id = randomUUID();
+      const key = `workspaces/${workspaceId}/media/${id}`;
+      const storageKey = objectStorage ? toObjectStorageKey(key) : toLocalStorageKey(key);
+      const visual = { id, storageKey, objectStorage };
+      stored.push(visual);
+      if (objectStorage) {
+        await putStoredObject(key, image, "image/webp", { workspaceid: workspaceId, source: "generated-design" });
+      } else {
+        await putLocalStoredObject(key, image);
+      }
+      visuals.set(format, visual);
+    }
+  } catch (error) {
+    await removeStoredVisuals(stored);
+    throw error;
+  }
+  return { visuals, stored };
 }
 
 const artworkLayouts = ["editorial", "split", "bold", "collage", "framed", "magazine", "type-led", "triptych", "spotlight", "grid"] as const;
@@ -530,6 +594,10 @@ router.post("/generate", requireWritableWorkspace, async (req, res, next) => {
       return;
     }
 
+    const { visuals: storedVisuals, stored: stagedVisuals } = await storeGeneratedVisuals(
+      req.workspace!.id,
+      visualBuffersByFormat,
+    );
     const saved = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM Workspace WHERE id = ${req.workspace!.id} FOR UPDATE`;
       const currentUsage = await tx.generatedContent.count({
@@ -587,19 +655,23 @@ router.post("/generate", requireWritableWorkspace, async (req, res, next) => {
           note: "Created",
         });
         const visualImage = visualBuffersByFormat.get(asset.format);
-        const visualAsset = visualImage
+        const storedVisual = storedVisuals.get(asset.format);
+        if (visualImage && !storedVisual) {
+          throw new Error(`Generated visual storage was not prepared for ${asset.format}.`);
+        }
+        const visualAsset = visualImage && storedVisual
           ? await tx.mediaAsset.create({
               data: {
+                id: storedVisual.id,
                 workspaceId: req.workspace!.id,
                 resellerId: req.workspace!.resellerId,
                 brandId: brand.id,
                 ownerId: req.auth!.userId,
                 inGallery: false,
                 fileName: `${asset.title.replace(/[\\/:*?"<>|]/g, "-").slice(0, 170) || "generated-design"}.webp`,
-                storageKey: "database-upload",
+                storageKey: storedVisual.storageKey,
                 mimeType: "image/webp",
                 sizeBytes: BigInt(visualImage.length),
-                fileData: new Uint8Array(visualImage),
                 metadata: { source: "generated-design", contentId: content.id },
               },
               select: { id: true },
@@ -683,8 +755,15 @@ router.post("/generate", requireWritableWorkspace, async (req, res, next) => {
         items.push({ ...content, designs });
       }
       return { limitReached: false as const, used: currentUsage + generated.length, items };
-    }, { maxWait: 10_000, timeout: 30_000 });
+    }, { maxWait: 10_000, timeout: 30_000 }).catch((error: unknown) => {
+      console.error("Could not confirm generated content metadata; stored visuals were retained.", {
+        workspaceId: req.workspace!.id,
+        mediaAssetIds: stagedVisuals.map(({ id }) => id),
+      });
+      throw error;
+    });
     if (saved.limitReached) {
+      await removeStoredVisuals(stagedVisuals);
       if (generationLimit === null) throw new Error("Unrestricted trial generation was incorrectly limited.");
       res.status(403).json({
         error: `This workspace has reached its ${generationLimit} monthly generation limit.`,

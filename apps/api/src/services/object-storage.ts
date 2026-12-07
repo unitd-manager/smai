@@ -38,7 +38,7 @@ function getClient() {
 }
 
 export function isObjectStorageConfigured() {
-  return Boolean(env.S3_BUCKET && env.S3_REGION);
+  return env.MEDIA_STORAGE_PROVIDER !== "local" && Boolean(env.S3_BUCKET && env.S3_REGION);
 }
 
 export function toObjectStorageKey(key: string) {
