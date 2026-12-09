@@ -44,6 +44,11 @@ function parseDatabaseUrl(value, label) {
   return { host, port: url.port || "3306", database };
 }
 
+function normalizeMysqlHost(host) {
+  const normalized = host.trim().replace(/^\[|\]$/g, "").toLowerCase();
+  return normalized === "localhost" ? "127.0.0.1" : normalized;
+}
+
 let central;
 let source;
 let admin;
@@ -56,7 +61,11 @@ try {
   process.exit(1);
 }
 
-if (central.host !== expectedHost || source.host !== expectedHost || admin.host !== expectedHost) {
+if (
+  normalizeMysqlHost(central.host) !== normalizeMysqlHost(expectedHost) ||
+  normalizeMysqlHost(source.host) !== normalizeMysqlHost(expectedHost) ||
+  normalizeMysqlHost(admin.host) !== normalizeMysqlHost(expectedHost)
+) {
   console.error("All production database URLs must use the configured aaPanel MySQL host.");
   process.exit(1);
 }

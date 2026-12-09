@@ -6,6 +6,7 @@ import { Prisma as CentralPrisma } from "../src/generated/central/index.js";
 import { Prisma as TenantPrisma } from "../src/generated/tenant/index.js";
 import { centralPrisma, prisma } from "../src/db.js";
 import { env } from "../src/env.js";
+import { normalizeMysqlHost } from "../src/services/mysql-host.js";
 import {
   inspectStoredObject,
   isObjectStorageConfigured,
@@ -276,8 +277,8 @@ function assertProductionTarget(args: string[]) {
   const source = databaseTarget(env.DATABASE_URL, "DATABASE_URL");
   const central = databaseTarget(env.CENTRAL_DATABASE_URL, "CENTRAL_DATABASE_URL");
   const admin = databaseTarget(env.TENANT_DATABASE_ADMIN_URL, "TENANT_DATABASE_ADMIN_URL");
-  const expectedHost = env.AAPANEL_MYSQL_HOST.toLowerCase();
-  if ([source, central, admin].some(({ host }) => host !== expectedHost)) {
+  const expectedHost = normalizeMysqlHost(env.AAPANEL_MYSQL_HOST);
+  if ([source, central, admin].some(({ host }) => normalizeMysqlHost(host) !== expectedHost)) {
     throw new Error("All production database URLs must use the configured aaPanel MySQL host.");
   }
   if (source.database.toLowerCase() === central.database.toLowerCase() ||

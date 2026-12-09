@@ -49,3 +49,14 @@ test("aaPanel migration refuses database URLs on a different host", () => {
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /configured aaPanel MySQL host/);
 });
+
+test("aaPanel migration accepts loopback aliases and a separate tenant database port", () => {
+  const result = runMigration(["--check"], {
+    AAPANEL_MYSQL_HOST: "localhost",
+    DATABASE_URL: "mysql://release:placeholder@localhost:3306/smai_legacy",
+    CENTRAL_DATABASE_URL: "mysql://release:placeholder@localhost:3306/smai_central",
+    TENANT_DATABASE_ADMIN_URL: "mysql://release:placeholder@127.0.0.1:3339/mysql",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /smai_central/);
+});

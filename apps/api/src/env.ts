@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { brand } from "@united-technologies/shared/brand";
+import { normalizeMysqlHost } from "./services/mysql-host.js";
 
 const localEnv = loadDotenv({ path: resolve(dirname(fileURLToPath(import.meta.url)), "../.env") });
 for (const [key, value] of Object.entries(localEnv.parsed ?? {})) {
@@ -160,10 +161,10 @@ if (env.NODE_ENV === "production") {
     !process.env.CENTRAL_DATABASE_URL || !process.env.TENANT_DATABASE_ADMIN_URL || !env.TENANT_DB_ENCRYPTION_KEY) {
     throw new Error("Production requires aaPanel-only central/provisioner URLs, AAPANEL_MYSQL_HOST, and TENANT_DB_ENCRYPTION_KEY.");
   }
-  const expectedHost = env.AAPANEL_MYSQL_HOST.toLowerCase();
-  if (databaseHost(env.DATABASE_URL) !== expectedHost ||
-    databaseHost(env.CENTRAL_DATABASE_URL ?? "") !== expectedHost ||
-    databaseHost(env.TENANT_DATABASE_ADMIN_URL ?? "") !== expectedHost) {
+  const expectedHost = normalizeMysqlHost(env.AAPANEL_MYSQL_HOST);
+  if (normalizeMysqlHost(databaseHost(env.DATABASE_URL)) !== expectedHost ||
+    normalizeMysqlHost(databaseHost(env.CENTRAL_DATABASE_URL ?? "")) !== expectedHost ||
+    normalizeMysqlHost(databaseHost(env.TENANT_DATABASE_ADMIN_URL ?? "")) !== expectedHost) {
     throw new Error("Production database URLs must use the configured aaPanel MySQL host.");
   }
   if (env.MEDIA_STORAGE_PROVIDER === "local" || !env.S3_BUCKET || !env.S3_REGION) {
