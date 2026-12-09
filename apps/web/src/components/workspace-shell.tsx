@@ -25,6 +25,7 @@ import {
 const themeChangeEvent = "united-technologies-theme-change";
 const pendingThemeStorageKey = "united-technologies.theme-settings-pending";
 const pendingThemeScopeStorageKey = "united-technologies.theme-settings-pending-scope";
+const workspaceStatusCheckError = "We couldn't check your workspace setup. Please try again shortly.";
 
 function subscribeToTheme(onChange: () => void) {
   window.addEventListener("storage", onChange);
@@ -240,6 +241,7 @@ export function WorkspaceShell({
         const { workspaces: refreshed } = await apiRequest<WorkspaceResponse>("/api/workspaces");
         if (!active) return;
         setWorkspaces(refreshed);
+        setError((current) => current === workspaceStatusCheckError ? "" : current);
         const selected = refreshed.find((workspace) => workspace.id === activeWorkspaceId);
         if (selected?.tenantStatus === "READY") {
           const savedBrandId = window.localStorage.getItem("united-technologies.brandId");
@@ -249,8 +251,8 @@ export function WorkspaceShell({
           if (selectedBrandId) window.localStorage.setItem("united-technologies.brandId", selectedBrandId);
           else window.localStorage.removeItem("united-technologies.brandId");
         }
-      } catch (requestError) {
-        if (active) setError(`Could not check workspace setup: ${requestError instanceof Error ? requestError.message : "Unknown error."}`);
+      } catch {
+        if (active) setError(workspaceStatusCheckError);
       }
     };
     const interval = window.setInterval(() => void refreshWorkspaceStatus(), 3_000);
@@ -706,12 +708,20 @@ export function WorkspaceShell({
             </div>
           </section>
         ) : activeWorkspace.tenantStatus !== "READY" ? (
-          <section className="dashboard-content">
-            <div className="notice notice-error" role="status">
-              {activeWorkspace.tenantStatus === "MISSING"
-                ? "This workspace has no tenant database assigned. Contact support to complete the local workspace migration."
-                : "Your isolated workspace database is being prepared. This page will update automatically."}
-            </div>
+          <section className="dashboard-content" aria-live="polite">
+            {activeWorkspace.tenantStatus === "MISSING" ? (
+              <div className="notice notice-error" role="alert">
+                <span>We couldn't finish setting up your workspace. Reload to try again, or contact support if the issue continues.</span>
+                <button type="button" onClick={() => window.location.reload()}>Reload</button>
+              </div>
+            ) : (
+              <>
+                <h1>Getting your workspace ready</h1>
+                <p className="dashboard-lead" role="status">
+                  We're finishing your setup in the background. This page will update automatically when it's ready.
+                </p>
+              </>
+            )}
           </section>
         ) : pathname.startsWith("/dashboard/admin-") && !isSuperAdmin ? (
           <section className="dashboard-content"><div className="notice notice-error" role="alert">You do not have permission to access this area.</div></section>

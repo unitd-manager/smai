@@ -76,7 +76,7 @@ export function AgencyWorkspacesClient() {
       });
       setClients((current) => [...current, response.client]);
       setName("");
-      setNotice(`${response.client.name} workspace created. Its separate database is being prepared.`);
+      setNotice(`${response.client.name} workspace created. Setup is continuing in the background.`);
       openWorkspace(response.client, "/onboarding");
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not create client workspace.");
@@ -127,7 +127,7 @@ export function AgencyWorkspacesClient() {
               <div>
                 <h3>{client.name}</h3>
                 <p>{client.tenantStatus !== "READY"
-                  ? client.tenantStatus === "MISSING" ? "Database setup needs support" : "Separate database is being prepared"
+                  ? client.tenantStatus === "MISSING" ? "Workspace setup needs attention" : "Setup in progress"
                   : client.brandId ? "Brand setup started" : "Brand setup needed"} · {client.memberCount} {client.memberCount === 1 ? "member" : "members"}</p>
               </div>
               <div className="agency-client-actions">
