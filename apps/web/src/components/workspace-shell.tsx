@@ -693,8 +693,8 @@ export function WorkspaceShell({
           <span>You appear to be offline or the API is temporarily unavailable.</span>
           <button type="button" onClick={() => window.location.reload()}>Retry connection</button>
         </div>}
-        {instagramSyncMessage && <div className="notice notice-gold" role="status">{instagramSyncMessage}</div>}
-        {instagramSyncError && (pathname === "/dashboard/posts" || pathname === "/dashboard/social-accounts") && <div className="shell-error" role="alert">Instagram deletion sync failed: {instagramSyncError}</div>}
+        {pathname === "/dashboard/posts" && instagramSyncMessage && <div className="notice notice-gold" role="status">{instagramSyncMessage}</div>}
+        {pathname === "/dashboard/posts" && instagramSyncError && <div className="shell-error" role="alert">Instagram post status could not be refreshed: {instagramSyncError}</div>}
         {error && <div className="shell-error" role="alert">{error}</div>}
         {loading || (activeWorkspace?.tenantStatus === "READY" && pathname !== "/onboarding" && profileGateChecking) ? (
           <section className="dashboard-content"><p className="loading-label">Preparing your workspace…</p></section>

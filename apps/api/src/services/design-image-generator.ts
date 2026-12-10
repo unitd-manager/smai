@@ -36,6 +36,16 @@ export function selectArtworkProvider(input: {
   return null;
 }
 
+export function selectArtworkProviders(input: {
+  photorealistic: boolean;
+  groqConfigured: boolean;
+  cloudflareConfigured: boolean;
+}): ArtworkGenerationProvider[] {
+  const primary = selectArtworkProvider(input);
+  if (primary === "groq" && input.cloudflareConfigured) return ["groq", "cloudflare"];
+  return primary ? [primary] : [];
+}
+
 export function imageAspectRatio(format: ImageDesignFormat) {
   if (format === "linkedin-banner") return "4:1";
   if (format === "facebook-cover") return "21:8";

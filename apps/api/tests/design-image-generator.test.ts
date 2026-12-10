@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { renderDesignPageSvg } from "@united-technologies/shared/design-document";
-import { buildImageDesignPrompt, createAiDesignDocument, generateCloudflareArtworkImage, generateCloudflareImageDesign, imageAspectRatio, isPhotorealisticArtworkRequested, sanitizeGroqArtworkSvg, selectArtworkProvider, type DesignCopy } from "../src/services/design-image-generator.js";
+import { buildImageDesignPrompt, createAiDesignDocument, generateCloudflareArtworkImage, generateCloudflareImageDesign, imageAspectRatio, isPhotorealisticArtworkRequested, sanitizeGroqArtworkSvg, selectArtworkProvider, selectArtworkProviders, type DesignCopy } from "../src/services/design-image-generator.js";
 
 const copy: DesignCopy = {
   headline: "Ideas that take off",
@@ -122,6 +122,13 @@ test("artwork provider selection follows photo mode and reports the provider act
   assert.equal(selectArtworkProvider({ photorealistic: false, groqConfigured: true, cloudflareConfigured: true }), "groq");
   assert.equal(selectArtworkProvider({ photorealistic: false, groqConfigured: false, cloudflareConfigured: true }), "cloudflare");
   assert.equal(selectArtworkProvider({ photorealistic: false, groqConfigured: false, cloudflareConfigured: false }), null);
+});
+
+test("artwork provider order falls back from Groq to Cloudflare without using vectors for photorealistic requests", () => {
+  assert.deepEqual(selectArtworkProviders({ photorealistic: false, groqConfigured: true, cloudflareConfigured: true }), ["groq", "cloudflare"]);
+  assert.deepEqual(selectArtworkProviders({ photorealistic: true, groqConfigured: true, cloudflareConfigured: true }), ["cloudflare"]);
+  assert.deepEqual(selectArtworkProviders({ photorealistic: false, groqConfigured: false, cloudflareConfigured: true }), ["cloudflare"]);
+  assert.deepEqual(selectArtworkProviders({ photorealistic: false, groqConfigured: false, cloudflareConfigured: false }), []);
 });
 
 test("photorealistic artwork uses explicit visual direction, not generic scene language", () => {

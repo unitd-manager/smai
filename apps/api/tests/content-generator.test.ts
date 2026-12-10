@@ -260,6 +260,42 @@ test("social content falls through Cloudflare and Groq to optional OpenAI", asyn
   }
 });
 
+test("social content falls back to local templates when Cloudflare and Groq are unavailable", async () => {
+  const provider = selectContentProvider({
+    cloudflareAccountId,
+    cloudflareApiToken: "cf-test-token",
+    cloudflareModel,
+    groqApiKey: "gsk-test",
+    groqModel: "llama-test",
+  });
+  const templateRequest: ContentRequest = { ...request, formats: ["poster", "flyer"] };
+  const originalFetch = globalThis.fetch;
+  let cloudflareCalls = 0;
+  let groqCalls = 0;
+  globalThis.fetch = async (input) => {
+    if (String(input).includes("api.cloudflare.com")) {
+      cloudflareCalls += 1;
+      return new Response(JSON.stringify({ error: "model unavailable" }), { status: 400 });
+    }
+    groqCalls += 1;
+    return new Response(JSON.stringify({ error: { message: "rate limit" } }), { status: 429 });
+  };
+
+  try {
+    const generated = await provider.generate(templateRequest);
+    assert.equal(provider.name, "template");
+    assert.equal(provider.model, "local-template-v1");
+    assert.equal(cloudflareCalls, 1);
+    assert.equal(groqCalls, 3);
+    assert.deepEqual(generated.map((asset) => asset.format), ["poster", "flyer"]);
+    assert.equal(generated[0]?.posterText?.headline.includes(request.idea), true);
+    assert.equal(generated[1]?.sections?.length, 3);
+    assert.equal(generated[0]?.caption.includes(request.idea), true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("OpenAI can be selected as the sole configured text provider", () => {
   const provider = selectContentProvider({ openAiApiKey: "sk-openai-test" });
   assert.ok(provider instanceof OpenAiContentProvider);

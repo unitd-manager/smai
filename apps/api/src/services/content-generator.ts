@@ -147,7 +147,7 @@ export type ContentRequest = {
 };
 
 export type ContentProvider = {
-  name: "cloudflare" | "groq" | "openai";
+  name: "cloudflare" | "groq" | "openai" | "template";
   model: string | null;
   generate(request: ContentRequest): Promise<GeneratedAsset[]>;
 };
@@ -161,6 +161,24 @@ export class ContentProviderError extends Error {
     super(message, options);
     this.name = "ContentProviderError";
   }
+}
+
+async function generateWithFallback(
+  primary: ContentProvider,
+  fallback: ContentProvider | undefined,
+  request: ContentRequest,
+  error: unknown,
+) {
+  if (!fallback) throw error;
+  console.warn("Text content provider failed; using its next fallback.", {
+    provider: primary.name,
+    fallback: fallback.name,
+    ...(error instanceof ContentProviderError ? { status: error.status } : {}),
+  });
+  const generated = await fallback.generate(request);
+  primary.name = fallback.name;
+  primary.model = fallback.model ?? primary.model;
+  return generated;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -389,11 +407,7 @@ export class CloudflareContentProvider implements ContentProvider {
     try {
       return await this.generateWithCloudflare(request);
     } catch (error) {
-      if (!this.fallback) throw error;
-      const generated = await this.fallback.generate(request);
-      this.name = this.fallback.name;
-      this.model = this.fallback.model ?? this.model;
-      return generated;
+      return generateWithFallback(this, this.fallback, request, error);
     }
   }
 
@@ -472,11 +486,7 @@ export class GroqContentProvider implements ContentProvider {
     try {
       return await this.generateWithGroq(request);
     } catch (error) {
-      if (!this.fallback) throw error;
-      const generated = await this.fallback.generate(request);
-      this.name = this.fallback.name;
-      this.model = this.fallback.model ?? this.model;
-      return generated;
+      return generateWithFallback(this, this.fallback, request, error);
     }
   }
 
@@ -560,11 +570,23 @@ export class GroqContentProvider implements ContentProvider {
 }
 
 export class OpenAiContentProvider implements ContentProvider {
-  readonly name = "openai" as const;
+  name: ContentProvider["name"] = "openai";
 
-  constructor(private readonly apiKey: string, readonly model: string) {}
+  constructor(
+    private readonly apiKey: string,
+    public model: string,
+    private readonly fallback?: ContentProvider,
+  ) {}
 
   async generate(request: ContentRequest) {
+    try {
+      return await this.generateWithOpenAi(request);
+    } catch (error) {
+      return generateWithFallback(this, this.fallback, request, error);
+    }
+  }
+
+  private async generateWithOpenAi(request: ContentRequest) {
     let lastValidationError: unknown;
     for (let validationAttempt = 0; validationAttempt < 2; validationAttempt += 1) {
       let response: Response | undefined;
@@ -636,6 +658,121 @@ export class OpenAiContentProvider implements ContentProvider {
   }
 }
 
+function cleanText(value: string | null | undefined) {
+  return value?.trim().replace(/\s+/g, " ") ?? "";
+}
+
+function truncateText(value: string, limit: number) {
+  const text = cleanText(value);
+  if (text.length <= limit) return text;
+  return `${text.slice(0, limit - 3).trimEnd()}...`;
+}
+
+function makeHashtag(value: string | null | undefined) {
+  const tag = cleanText(value)
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z\d]/gi, "")
+    .slice(0, 70);
+  return tag ? `#${tag}` : null;
+}
+
+export class LocalTemplateContentProvider implements ContentProvider {
+  name: ContentProvider["name"] = "template";
+  model = "local-template-v1";
+
+  async generate(request: ContentRequest) {
+    const brandName = cleanText(request.brand.name) || "Your business";
+    const idea = cleanText(request.idea) || `An update from ${brandName}.`;
+    const title = truncateText(idea, 120) || `Update from ${brandName}`;
+    const headline = truncateText(title, 70) || `Update from ${brandName}`;
+    const carouselSlideCount = Math.min(10, Math.max(2, request.carouselSlideCount ?? 6));
+    const details = [
+      request.brand.products,
+      request.brand.offers,
+      request.brand.description,
+      request.brand.audience,
+    ].map(cleanText).filter(Boolean);
+    const supportingLine = truncateText(details[0] ?? `An update from ${brandName}.`, 110);
+    const caption = [idea, ...details.slice(0, 2), `Learn more about ${brandName}.`].join("\n\n");
+    const hashtags = [...new Set([request.brand.name, request.brand.industry]
+      .map(makeHashtag)
+      .filter((tag): tag is string => tag !== null))];
+    const platforms = request.platforms.length ? request.platforms : ["Instagram"];
+    const sectionDetails = [
+      `Overview: ${idea}`,
+      `What we offer: ${cleanText(request.brand.products) || cleanText(request.brand.description) || idea}`,
+      `Who it's for: ${cleanText(request.brand.audience) || idea}`,
+      `Current offer: ${cleanText(request.brand.offers) || cleanText(request.brand.products) || idea}`,
+      `More about ${brandName}: ${cleanText(request.brand.description) || idea}`,
+      `Next step: Learn more about ${brandName}.`,
+    ];
+
+    const assets = request.formats.map((format) => {
+      const asset: GeneratedAsset = {
+        format,
+        title,
+        caption,
+        hashtags,
+        idea,
+        pillar: "Brand update",
+        firstComment: `Learn more about ${brandName}.`,
+        graphicCopy: {
+          headline,
+          supportingLine,
+          callToAction: "Learn more",
+        },
+        platformCaptions: platforms.map((platform) => ({
+          platform,
+          caption,
+          hashtags,
+          hook: headline,
+          callToAction: "Learn more",
+          bestFormat: format,
+          formatReason: "Local template fallback based only on supplied details; review before publishing.",
+          recommendedTemplate: truncateText(request.template?.name ?? "Editorial draft", 120),
+          firstComment: `Learn more about ${brandName}.`,
+        })),
+        ...(format === "poster" || format === "festival-greeting" || format === "offer-sale"
+          ? {
+              posterText: {
+                headline,
+                supportingLine,
+                callToAction: "Learn more",
+              },
+            }
+          : {}),
+        ...(format === "carousel"
+          ? {
+              slides: Array.from(
+                { length: carouselSlideCount },
+                (_, index) => ({
+                  headline: index === 0 ? headline : index === carouselSlideCount - 1
+                    ? "Learn more"
+                    : truncateText(details[index - 1] ?? `More about ${brandName}`, 70),
+                  subheading: supportingLine,
+                  body: details[index - 1] ?? idea,
+                }),
+              ),
+            }
+          : {}),
+        ...(format === "flyer" ? { sections: sectionDetails.slice(0, 3) } : {}),
+        ...(format === "brochure" ? { sections: sectionDetails } : {}),
+        ...(format === "video" ? {
+          scenes: [
+            `Opening: ${idea}`,
+            ...details.slice(0, 2).map((detail) => `Details: ${detail}`),
+            `Next step: Learn more about ${brandName}.`,
+          ],
+        } : {}),
+      };
+      return generatedAssetSchema.parse(asset);
+    });
+
+    return assets;
+  }
+}
+
 export function selectContentProvider(
   settings: {
     cloudflareAccountId?: string;
@@ -647,18 +784,19 @@ export function selectContentProvider(
     openAiModel?: string;
   },
 ): ContentProvider {
+  const templateProvider = new LocalTemplateContentProvider();
   const openAiProvider = settings.openAiApiKey
-    ? new OpenAiContentProvider(settings.openAiApiKey, settings.openAiModel ?? "gpt-4o-mini")
+    ? new OpenAiContentProvider(settings.openAiApiKey, settings.openAiModel ?? "gpt-4o-mini", templateProvider)
     : undefined;
   const groqProvider = settings.groqApiKey
-    ? new GroqContentProvider(settings.groqApiKey, settings.groqModel ?? "openai/gpt-oss-120b", openAiProvider)
+    ? new GroqContentProvider(settings.groqApiKey, settings.groqModel ?? "openai/gpt-oss-120b", openAiProvider ?? templateProvider)
     : undefined;
   if (settings.cloudflareAccountId && settings.cloudflareApiToken) {
     return new CloudflareContentProvider(
       settings.cloudflareAccountId,
       settings.cloudflareApiToken,
       settings.cloudflareModel ?? "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-      groqProvider ?? openAiProvider,
+      groqProvider ?? openAiProvider ?? templateProvider,
     );
   }
   if (groqProvider) return groqProvider;

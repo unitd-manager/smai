@@ -80,6 +80,8 @@ type CreatedItem = {
 
 type GenerationResponse = {
   provider: string;
+  fallbackUsed: boolean;
+  fallbackNotice?: string;
   cloudflareConfigured: boolean;
   groqConfigured: boolean;
   openaiConfigured: boolean;
@@ -375,9 +377,11 @@ export function CreateClient() {
       }
       setAiConfigured(response.configured);
       setUsage(response.usage);
+      const providerLabel = response.fallbackUsed ? "the local template fallback" : response.provider;
+      const fallbackNote = response.fallbackNotice ? ` ${response.fallbackNotice}` : "";
       const warningNote = response.designWarnings?.length ? ` Design note: ${response.designWarnings[0]}` : "";
       const designNote = response.aiArtworkGenerated ? "prompt-matched AI artwork and editable layouts" : "editable layouts";
-      setNotice(`${response.items.length} draft${response.items.length === 1 ? " is" : "s are"} ready for your review, generated with ${response.provider} and saved with ${designNote}. Nothing is scheduled or published until you choose an action.${warningNote}`);
+      setNotice(`${response.items.length} draft${response.items.length === 1 ? " is" : "s are"} ready for your review, generated with ${providerLabel} and saved with ${designNote}. Nothing is scheduled or published until you choose an action.${fallbackNote}${warningNote}`);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not create content.");
     } finally {
