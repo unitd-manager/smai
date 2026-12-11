@@ -20,6 +20,7 @@
     "prisma:migrate:dev": "node prisma/migrate-dev.mjs",
     "prisma:migrate:tenant": "node prisma/migrate-local.mjs tenant",
     "prisma:migrate:existing-local-data": "tsx prisma/migrate-existing-local-data.ts",
+    "tenant:rebuild-existing-test-workspaces": "tsx prisma/rebuild-existing-test-tenants.ts",
     "prisma:seed": "tsx prisma/seed.ts",
     "pretest": "npm run prisma:generate:tenants",
     "media:backfill:s3": "tsx src/scripts/migrate-media-to-s3.ts"

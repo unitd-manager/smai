@@ -18,7 +18,7 @@ type BootstrapData = {
   emailType: EmailType;
   segment: string;
   actorId: string;
-  creationEvent: "workspace.created" | "agency.client_workspace.created";
+  creationEvent: "workspace.created" | "agency.client_workspace.created" | "tenant.workspace.reinitialized";
 };
 
 const apiRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -194,7 +194,7 @@ function parseBootstrapData(encryptedBootstrapData: string | null): BootstrapDat
     !emailTypes.includes(value.emailType as EmailType) ||
     typeof value.segment !== "string" ||
     typeof value.actorId !== "string" ||
-    !["workspace.created", "agency.client_workspace.created"].includes(String(value.creationEvent)) ||
+    !["workspace.created", "agency.client_workspace.created", "tenant.workspace.reinitialized"].includes(String(value.creationEvent)) ||
     (value.companyWebsite !== undefined && typeof value.companyWebsite !== "string")) {
     throw new Error("Tenant bootstrap data is invalid.");
   }

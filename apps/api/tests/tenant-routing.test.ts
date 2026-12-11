@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { tenantDatabaseContext } from "../src/database-context.js";
 import { centralPrisma, prisma } from "../src/db.js";
+import { groupTenantWorkspaces } from "../src/services/group-tenant-workspaces.js";
 import { scopeTenantQueryArgs } from "../src/services/tenant-db.js";
 
 test("tenant models cannot be accessed without workspace context", () => {
@@ -51,6 +52,14 @@ test("selected site IDs scope site-owned reads and writes", () => {
   }, "workspace-a", "site-a"), {
     data: { workspaceId: "workspace-a", siteId: "site-a", fileName: "asset.png" },
   });
+});
+
+test("existing workspaces are grouped without exceeding configured shard capacity", () => {
+  assert.deepEqual(groupTenantWorkspaces(["w1", "w2", "w3", "w4", "w5", "w6"], 5), [
+    ["w1", "w2", "w3", "w4", "w5"],
+    ["w6"],
+  ]);
+  assert.throws(() => groupTenantWorkspaces(["w1"], 0), /positive safe integer/);
 });
 
 test("shared templates are readable globally but writes remain workspace-scoped", () => {
