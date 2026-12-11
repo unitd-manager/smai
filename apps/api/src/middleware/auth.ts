@@ -36,6 +36,7 @@ export async function requireWorkspace(req: Request, res: Response, next: NextFu
   }
 
   const requestedId = req.header("x-workspace-id");
+  const requestedSiteId = req.header("x-site-id")?.trim() || null;
   const membership = await centralPrisma.membership.findFirst({
     where: {
       userId: req.auth.userId,
@@ -102,12 +103,32 @@ export async function requireWorkspace(req: Request, res: Response, next: NextFu
     subscriptionPlan: membership.workspace.billingWorkspace?.subscription?.plan ??
       membership.workspace.subscription?.plan ?? null,
     trialExempt,
+    siteId: requestedSiteId,
   };
   if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method) && membership.role === "VIEWER") {
     res.status(403).json({ error: "Viewer access is read-only. Ask a workspace administrator for editing access." });
     return;
   }
-  await attachTenantContext(req.workspace.id, res, next);
+  await attachTenantContext(req.workspace.id, res, (error?: unknown) => {
+    if (error) {
+      next(error as Parameters<NextFunction>[0]);
+      return;
+    }
+    if (!requestedSiteId) {
+      next();
+      return;
+    }
+    void prisma.site.findFirst({
+      where: { siteId: requestedSiteId, workspaceId: req.workspace!.id, isActive: true },
+      select: { siteId: true },
+    }).then((site) => {
+      if (!site) {
+        res.status(404).json({ error: "Site not found in this workspace." });
+        return;
+      }
+      next();
+    }).catch(next);
+  }, requestedSiteId);
 }
 
 export async function requireCompleteBrandProfile(req: Request, res: Response, next: NextFunction) {

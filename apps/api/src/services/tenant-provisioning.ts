@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,7 +9,7 @@ import { PrismaClient as CentralPrismaClient } from "../generated/central/index.
 import { PrismaClient as TenantPrismaClient } from "../generated/tenant/index.js";
 import { centralPrisma } from "../db.js";
 import { env } from "../env.js";
-import { decryptTenantValue, createTenantConnection, encryptTenantValue } from "./tenant-credentials.js";
+import { decryptTenantValue, createTenantShardConnection, encryptTenantValue } from "./tenant-credentials.js";
 import { starterTemplates } from "./template-library.js";
 
 type BootstrapData = {
@@ -43,13 +44,51 @@ export async function registerTenantDatabase(
   bootstrap: BootstrapData,
 ) {
   assertTenantProvisioningConfigured();
-  const credentials = createTenantConnection(workspaceId);
+  const allocatorId = "workspace-shard-allocation";
+  await tx.$queryRaw`SELECT id FROM TenantShardAllocator WHERE id = ${allocatorId} FOR UPDATE`;
+  const allocator = await tx.tenantShardAllocator.findUnique({ where: { id: allocatorId } });
+  if (!allocator) {
+    throw new Error("Tenant shard allocator is not initialized. Apply central database migrations before registering workspaces.");
+  }
+  const shards = await tx.tenantShard.findMany({
+    where: { status: { in: ["QUEUED", "PROVISIONING", "RETRY_WAIT", "READY"] } },
+    orderBy: { shardNumber: "asc" },
+  });
+  let shard = shards.find((candidate) => candidate.assignedWorkspaceCount < candidate.capacity);
+  if (!shard) {
+    const id = randomUUID();
+    const credentials = createTenantShardConnection(id, allocator.nextShardNumber);
+    shard = await tx.tenantShard.create({
+      data: {
+        id,
+        shardNumber: allocator.nextShardNumber,
+        databaseName: credentials.databaseName,
+        databaseUser: credentials.databaseUser,
+        encryptedConnection: credentials.encryptedConnection,
+        capacity: env.TENANT_WORKSPACES_PER_DATABASE,
+      },
+    });
+    await tx.tenantShardAllocator.update({
+      where: { id: allocatorId },
+      data: { nextShardNumber: { increment: 1 } },
+    });
+  }
+  const reserved = await tx.tenantShard.updateMany({
+    where: {
+      id: shard.id,
+      assignedWorkspaceCount: shard.assignedWorkspaceCount,
+      capacity: { gt: shard.assignedWorkspaceCount },
+      status: { in: ["QUEUED", "PROVISIONING", "RETRY_WAIT", "READY"] },
+    },
+    data: { assignedWorkspaceCount: { increment: 1 } },
+  });
+  if (reserved.count !== 1) {
+    throw new Error("Tenant shard capacity changed during allocation; retry workspace registration.");
+  }
   return tx.tenantDatabase.create({
     data: {
       workspaceId,
-      databaseName: credentials.databaseName,
-      databaseUser: credentials.databaseUser,
-      encryptedConnection: credentials.encryptedConnection,
+      shardId: shard.id,
       encryptedBootstrapData: encryptTenantValue(JSON.stringify(bootstrap)),
       status: "QUEUED",
       nextAttemptAt: new Date(),
@@ -85,6 +124,11 @@ async function createDatabaseAndUser(input: {
 }) {
   const admin = getProvisioner();
   const databaseUrl = new URL(decryptTenantValue(input.encryptedConnection));
+  const urlDatabaseName = decodeURIComponent(databaseUrl.pathname.replace(/^\/+/, ""));
+  const urlDatabaseUser = decodeURIComponent(databaseUrl.username);
+  if (urlDatabaseName !== input.databaseName || urlDatabaseUser !== input.databaseUser) {
+    throw new Error("Stored tenant database credentials do not match the registry mapping.");
+  }
   const password = decodeURIComponent(databaseUrl.password);
   const database = quoteIdentifier(input.databaseName);
   const user = quoteLiteral(input.databaseUser);
@@ -97,6 +141,13 @@ async function createDatabaseAndUser(input: {
   );
   await admin.$executeRawUnsafe(`GRANT ALL PRIVILEGES ON ${database}.* TO ${user}@${host}`);
   return databaseUrl.toString();
+}
+
+async function latestTenantSchemaVersion() {
+  const migrationFolders = await import("node:fs/promises").then(({ readdir }) =>
+    readdir(resolve(apiRoot, "prisma/tenant/migrations"), { withFileTypes: true }),
+  );
+  return migrationFolders.filter((item) => item.isDirectory()).map((item) => item.name).sort().at(-1) ?? null;
 }
 
 function runTenantMigrations(databaseUrl: string) {
@@ -191,11 +242,25 @@ async function initializeTenant(input: {
         },
         select: { id: true },
       });
+      const website = bootstrap.companyWebsite?.trim() || null;
+      const siteUrl = website ? new URL(website) : null;
+      const site = siteUrl
+        ? await tx.site.create({
+            data: {
+              workspaceId: input.workspaceId,
+              name: siteUrl.hostname,
+              url: siteUrl.toString(),
+              normalizedHost: siteUrl.hostname.toLowerCase(),
+            },
+            select: { siteId: true },
+          })
+        : null;
       await tx.companyProfile.create({
         data: {
           workspaceId: input.workspaceId,
           resellerId: input.resellerId,
           brandId: brand.id,
+          siteId: site?.siteId,
           companyWebsite: bootstrap.companyWebsite,
           accountType: bootstrap.accountType,
           emailType: bootstrap.emailType,
@@ -251,21 +316,50 @@ function redactError(error: unknown) {
     .slice(0, 2000);
 }
 
-async function provision(mapping: {
+async function provisionShard(mapping: {
   id: string;
-  workspaceId: string;
   databaseName: string;
   databaseUser: string;
   encryptedConnection: string;
-  encryptedBootstrapData: string | null;
-  attempts: number;
 }) {
+  const databaseUrl = await createDatabaseAndUser(mapping);
+  await runTenantMigrations(databaseUrl);
+  const schemaVersion = await latestTenantSchemaVersion();
+  if (!schemaVersion) throw new Error("No tenant database migrations were found.");
+  await centralPrisma.tenantShard.update({
+    where: { id: mapping.id },
+    data: {
+      status: "READY",
+      schemaVersion,
+      lastError: null,
+      lockedAt: null,
+      nextAttemptAt: new Date(),
+      provisionedAt: new Date(),
+    },
+  });
+}
+
+async function provisionLegacyTenant(mapping: {
+  id: string;
+  workspaceId: string;
+  databaseName: string | null;
+  databaseUser: string | null;
+  encryptedConnection: string | null;
+  encryptedBootstrapData: string | null;
+}) {
+  if (!mapping.databaseName || !mapping.databaseUser || !mapping.encryptedConnection) {
+    throw new Error("Legacy workspace database credentials are incomplete.");
+  }
   const workspace = await centralPrisma.workspace.findUnique({
     where: { id: mapping.workspaceId },
     select: { resellerId: true },
   });
   if (!workspace) throw new Error("The central workspace is missing.");
-  const databaseUrl = await createDatabaseAndUser(mapping);
+  const databaseUrl = await createDatabaseAndUser({
+    databaseName: mapping.databaseName,
+    databaseUser: mapping.databaseUser,
+    encryptedConnection: mapping.encryptedConnection,
+  });
   await runTenantMigrations(databaseUrl);
   await initializeTenant({
     workspaceId: mapping.workspaceId,
@@ -273,11 +367,7 @@ async function provision(mapping: {
     encryptedConnection: mapping.encryptedConnection,
     encryptedBootstrapData: mapping.encryptedBootstrapData,
   });
-
-  const migrationFolders = await import("node:fs/promises").then(({ readdir }) =>
-    readdir(resolve(apiRoot, "prisma/tenant/migrations"), { withFileTypes: true }),
-  );
-  const schemaVersion = migrationFolders.filter((item) => item.isDirectory()).map((item) => item.name).sort().at(-1) ?? null;
+  const schemaVersion = await latestTenantSchemaVersion();
   await centralPrisma.tenantDatabase.update({
     where: { id: mapping.id },
     data: {
@@ -294,19 +384,12 @@ async function provision(mapping: {
 
 async function migratePendingTenantSchemas() {
   if (!configured()) return;
-  const migrationFolders = await import("node:fs/promises").then(({ readdir }) =>
-    readdir(resolve(apiRoot, "prisma/tenant/migrations"), { withFileTypes: true }),
-  );
-  const latestSchemaVersion = migrationFolders
-    .filter((item) => item.isDirectory())
-    .map((item) => item.name)
-    .sort()
-    .at(-1);
+  const latestSchemaVersion = await latestTenantSchemaVersion();
   if (!latestSchemaVersion) throw new Error("No tenant database migrations were found.");
 
   const now = new Date();
   const staleBefore = new Date(now.getTime() - 30 * 60 * 1000);
-  const candidates = await centralPrisma.tenantDatabase.findMany({
+  const shardCandidates = await centralPrisma.tenantShard.findMany({
     where: {
       status: "READY",
       nextAttemptAt: { lte: now },
@@ -315,13 +398,13 @@ async function migratePendingTenantSchemas() {
         { OR: [{ lockedAt: null }, { lockedAt: { lte: staleBefore } }] },
       ],
     },
-    orderBy: { createdAt: "asc" },
-    take: 1,
-    select: { id: true, workspaceId: true, encryptedConnection: true, schemaVersion: true },
+    orderBy: { shardNumber: "asc" },
+    take: 2,
+    select: { id: true, encryptedConnection: true, schemaVersion: true },
   });
 
-  for (const candidate of candidates) {
-    const claimed = await centralPrisma.tenantDatabase.updateMany({
+  for (const candidate of shardCandidates) {
+    const claimed = await centralPrisma.tenantShard.updateMany({
       where: {
         id: candidate.id,
         status: "READY",
@@ -334,7 +417,7 @@ async function migratePendingTenantSchemas() {
 
     try {
       await runTenantMigrations(decryptTenantValue(candidate.encryptedConnection));
-      await centralPrisma.tenantDatabase.update({
+      await centralPrisma.tenantShard.update({
         where: { id: candidate.id },
         data: {
           schemaVersion: latestSchemaVersion,
@@ -343,10 +426,10 @@ async function migratePendingTenantSchemas() {
           nextAttemptAt: new Date(),
         },
       });
-      console.info("Tenant workspace database schema was updated.", { workspaceId: candidate.workspaceId, schemaVersion: latestSchemaVersion });
+      console.info("Tenant shard database schema was updated.", { shardId: candidate.id, schemaVersion: latestSchemaVersion });
     } catch (error) {
       const message = redactError(error);
-      await centralPrisma.tenantDatabase.update({
+      await centralPrisma.tenantShard.update({
         where: { id: candidate.id },
         data: {
           lockedAt: null,
@@ -354,7 +437,53 @@ async function migratePendingTenantSchemas() {
           nextAttemptAt: new Date(Date.now() + 5 * 60 * 1000),
         },
       });
-      console.error("Tenant workspace database schema update failed; it will retry.", {
+      console.error("Tenant shard database schema update failed; it will retry.", {
+        shardId: candidate.id,
+        error: message,
+      });
+    }
+  }
+
+  const legacyCandidates = await centralPrisma.tenantDatabase.findMany({
+    where: {
+      shardId: null,
+      status: "READY",
+      nextAttemptAt: { lte: now },
+      AND: [
+        { OR: [{ schemaVersion: null }, { schemaVersion: { lt: latestSchemaVersion } }] },
+        { OR: [{ lockedAt: null }, { lockedAt: { lte: staleBefore } }] },
+      ],
+    },
+    orderBy: { createdAt: "asc" },
+    take: 2,
+    select: { id: true, workspaceId: true, encryptedConnection: true, schemaVersion: true },
+  });
+  for (const candidate of legacyCandidates) {
+    if (!candidate.encryptedConnection) continue;
+    const claimed = await centralPrisma.tenantDatabase.updateMany({
+      where: {
+        id: candidate.id,
+        status: "READY",
+        schemaVersion: candidate.schemaVersion,
+        shardId: null,
+        OR: [{ lockedAt: null }, { lockedAt: { lte: staleBefore } }],
+      },
+      data: { lockedAt: now, lastError: null },
+    });
+    if (claimed.count !== 1) continue;
+    try {
+      await runTenantMigrations(decryptTenantValue(candidate.encryptedConnection));
+      await centralPrisma.tenantDatabase.update({
+        where: { id: candidate.id },
+        data: { schemaVersion: latestSchemaVersion, lockedAt: null, lastError: null, nextAttemptAt: new Date() },
+      });
+    } catch (error) {
+      const message = redactError(error);
+      await centralPrisma.tenantDatabase.update({
+        where: { id: candidate.id },
+        data: { lockedAt: null, lastError: message, nextAttemptAt: new Date(Date.now() + 5 * 60 * 1000) },
+      });
+      console.error("Legacy tenant schema update failed; it will retry.", {
         workspaceId: candidate.workspaceId,
         error: message,
       });
@@ -368,7 +497,68 @@ export async function runTenantProvisioningJobs() {
   try {
     const now = new Date();
     const staleBefore = new Date(now.getTime() - 15 * 60 * 1000);
-    const candidates = await centralPrisma.tenantDatabase.findMany({
+    const shardCandidates = await centralPrisma.tenantShard.findMany({
+      where: {
+        OR: [
+          { status: { in: ["QUEUED", "PROVISIONING", "RETRY_WAIT"] }, nextAttemptAt: { lte: now } },
+          { status: "RUNNING", updatedAt: { lte: staleBefore } },
+        ],
+      },
+      orderBy: [{ nextAttemptAt: "asc" }, { shardNumber: "asc" }],
+      take: 2,
+      select: {
+        id: true,
+        shardNumber: true,
+        databaseName: true,
+        databaseUser: true,
+        encryptedConnection: true,
+        attempts: true,
+        status: true,
+        updatedAt: true,
+      },
+    });
+
+    for (const candidate of shardCandidates) {
+      if (!configured()) {
+        console.error("Tenant shard provisioning is queued but central/provisioner/encryption configuration is incomplete.", {
+          shardId: candidate.id,
+        });
+        return;
+      }
+      const claimed = await centralPrisma.tenantShard.updateMany({
+        where: {
+          id: candidate.id,
+          status: candidate.status,
+          updatedAt: candidate.updatedAt,
+        },
+        data: { status: "RUNNING", lockedAt: now, attempts: { increment: 1 }, lastError: null },
+      });
+      if (claimed.count !== 1) continue;
+
+      try {
+        await provisionShard(candidate);
+        console.info("Tenant shard database is ready.", { shardId: candidate.id });
+      } catch (error) {
+        const delayMs = Math.min(30_000 * (2 ** Math.min(candidate.attempts, 10)), 6 * 60 * 60 * 1000);
+        const message = redactError(error);
+        await centralPrisma.tenantShard.update({
+          where: { id: candidate.id },
+          data: {
+            status: "RETRY_WAIT",
+            lockedAt: null,
+            nextAttemptAt: new Date(Date.now() + delayMs),
+            lastError: message,
+          },
+        });
+        console.error("Tenant shard database provisioning failed; it will retry.", {
+          shardId: candidate.id,
+          attempt: candidate.attempts + 1,
+          error: message,
+        });
+      }
+    }
+
+    const tenantCandidates = await centralPrisma.tenantDatabase.findMany({
       where: {
         OR: [
           { status: { in: ["QUEUED", "PROVISIONING", "RETRY_WAIT"] }, nextAttemptAt: { lte: now } },
@@ -380,6 +570,7 @@ export async function runTenantProvisioningJobs() {
       select: {
         id: true,
         workspaceId: true,
+        shardId: true,
         databaseName: true,
         databaseUser: true,
         encryptedConnection: true,
@@ -387,15 +578,16 @@ export async function runTenantProvisioningJobs() {
         attempts: true,
         status: true,
         updatedAt: true,
+        shard: { select: { status: true, encryptedConnection: true, schemaVersion: true } },
       },
     });
-
-    for (const candidate of candidates) {
-      if (!configured()) {
-        console.error("Tenant provisioning is queued but local central/provisioner/encryption configuration is incomplete.", {
+    for (const candidate of tenantCandidates) {
+      if (candidate.shardId && candidate.shard?.status !== "READY") continue;
+      if (!candidate.shardId && (!candidate.databaseName || !candidate.databaseUser || !candidate.encryptedConnection)) {
+        console.error("Legacy tenant mapping is incomplete; workspace bootstrap cannot run.", {
           workspaceId: candidate.workspaceId,
         });
-        return;
+        continue;
       }
       const claimed = await centralPrisma.tenantDatabase.updateMany({
         where: {
@@ -406,10 +598,35 @@ export async function runTenantProvisioningJobs() {
         data: { status: "RUNNING", lockedAt: now, attempts: { increment: 1 }, lastError: null },
       });
       if (claimed.count !== 1) continue;
-
       try {
-        await provision({ ...candidate, attempts: candidate.attempts + 1 });
-        console.info("Tenant workspace database is ready.", { workspaceId: candidate.workspaceId });
+        if (candidate.shardId) {
+          const workspace = await centralPrisma.workspace.findUnique({
+            where: { id: candidate.workspaceId },
+            select: { resellerId: true },
+          });
+          if (!workspace || !candidate.shard) throw new Error("Tenant shard or workspace is missing.");
+          await initializeTenant({
+            workspaceId: candidate.workspaceId,
+            resellerId: workspace.resellerId,
+            encryptedConnection: candidate.shard.encryptedConnection,
+            encryptedBootstrapData: candidate.encryptedBootstrapData,
+          });
+          await centralPrisma.tenantDatabase.update({
+            where: { id: candidate.id },
+            data: {
+              status: "READY",
+              schemaVersion: candidate.shard.schemaVersion,
+              encryptedBootstrapData: null,
+              lastError: null,
+              lockedAt: null,
+              nextAttemptAt: new Date(),
+              provisionedAt: new Date(),
+            },
+          });
+        } else {
+          await provisionLegacyTenant(candidate);
+        }
+        console.info("Tenant workspace is ready.", { workspaceId: candidate.workspaceId, shardId: candidate.shardId });
       } catch (error) {
         const delayMs = Math.min(30_000 * (2 ** Math.min(candidate.attempts, 10)), 6 * 60 * 60 * 1000);
         const message = redactError(error);
@@ -422,7 +639,7 @@ export async function runTenantProvisioningJobs() {
             lastError: message,
           },
         });
-        console.error("Tenant workspace database provisioning failed; it will retry.", {
+        console.error("Tenant workspace bootstrap failed; it will retry.", {
           workspaceId: candidate.workspaceId,
           attempt: candidate.attempts + 1,
           error: message,

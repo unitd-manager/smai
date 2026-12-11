@@ -114,6 +114,7 @@ model Workspace {
   inboxAutomationConfigs   InboxAutomationConfig[]
   inboxAutomationRules     InboxAutomationRule[]
   inboxAutomationEvents    InboxAutomationEvent[]
+  sites                    Site[]
   tenantDatabase           TenantDatabase?
 
   @@index([resellerId])
@@ -136,9 +137,11 @@ model Membership {
 model TenantDatabase {
   id                     String    @id @default(cuid())
   workspaceId            String    @unique
-  databaseName           String    @unique @db.VarChar(64)
-  databaseUser           String    @unique @db.VarChar(32)
-  encryptedConnection    String    @db.Text
+  tenantId               String    @unique @default(cuid()) @db.VarChar(64)
+  shardId                String?
+  databaseName           String?   @unique @db.VarChar(64)
+  databaseUser           String?   @unique @db.VarChar(32)
+  encryptedConnection    String?   @db.Text
   encryptedBootstrapData String?   @db.Text
   status                 String    @default("PROVISIONING") @db.VarChar(24)
   attempts               Int       @default(0)
@@ -150,8 +153,39 @@ model TenantDatabase {
   updatedAt              DateTime  @updatedAt
   provisionedAt          DateTime?
   workspace              Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  shard                  TenantShard? @relation(fields: [shardId], references: [id], onDelete: Restrict)
 
   @@index([status, nextAttemptAt])
+  @@index([shardId, status])
+}
+
+model TenantShard {
+  id                     String          @id @default(cuid())
+  shardNumber            Int             @unique
+  databaseName           String          @unique @db.VarChar(64)
+  databaseUser           String          @unique @db.VarChar(32)
+  encryptedConnection    String          @db.Text
+  capacity               Int             @default(5)
+  assignedWorkspaceCount Int             @default(0)
+  status                 String          @default("QUEUED") @db.VarChar(24)
+  attempts               Int             @default(0)
+  nextAttemptAt          DateTime        @default(now())
+  lockedAt               DateTime?
+  lastError              String?         @db.Text
+  schemaVersion          String?         @db.VarChar(191)
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
+  provisionedAt          DateTime?
+  workspaces             TenantDatabase[]
+
+  @@index([status, nextAttemptAt])
+  @@index([status, assignedWorkspaceCount])
+}
+
+model TenantShardAllocator {
+  id              String   @id @db.VarChar(64)
+  nextShardNumber Int      @default(1)
+  updatedAt       DateTime @updatedAt
 }
 
 model Brand {
@@ -184,11 +218,39 @@ model Brand {
   @@index([workspaceId, resellerId])
 }
 
+model Site {
+  siteId           String           @id @default(cuid()) @db.VarChar(64)
+  workspaceId      String
+  name             String           @db.VarChar(191)
+  url              String?          @db.VarChar(2048)
+  normalizedHost   String?          @db.VarChar(255)
+  settings         Json?
+  isActive         Boolean          @default(true)
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  workspace        Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  companyProfiles  CompanyProfile[]
+  mediaAssets      MediaAsset[]
+  videoRenderJobs  VideoRenderJob[]
+  designs          Design[]
+  generatedContents GeneratedContent[]
+  contentVersions  ContentVersion[]
+  contentSets      ContentSet[]
+  contentPlans     ContentPlan[]
+  posts            Post[]
+  postTargets      PostTarget[]
+
+  @@unique([workspaceId, siteId])
+  @@unique([workspaceId, normalizedHost])
+  @@index([workspaceId, isActive, createdAt])
+}
+
 model CompanyProfile {
   id                          String      @id @default(cuid())
   workspaceId                 String
   resellerId                  String?
   brandId                     String      @unique
+  siteId                      String?     @db.VarChar(64)
   companyWebsite              String?
   websiteVerified             Boolean     @default(false)
   accountType                 AccountType @default(BUSINESS)
@@ -214,9 +276,11 @@ model CompanyProfile {
   instagramAutopilotNextRunAt DateTime?
   instagramAutopilotSettings  Json?
   brand                       Brand       @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  site                        Site?       @relation(fields: [workspaceId, siteId], references: [workspaceId, siteId], onDelete: Restrict)
   updatedAt                   DateTime    @updatedAt
 
   @@index([workspaceId, resellerId])
+  @@index([workspaceId, siteId])
 }
 
 model BrandKit {
@@ -415,6 +479,7 @@ model MetaDataDeletionRequest {
 model MediaAsset {
   id          String       @id @default(cuid())
   workspaceId String
+  siteId      String?      @db.VarChar(64)
   resellerId  String?
   brandId     String?
   ownerId     String?
@@ -427,14 +492,17 @@ model MediaAsset {
   metadata    Json?
   createdAt   DateTime     @default(now())
   workspace   Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  site        Site?        @relation(fields: [workspaceId, siteId], references: [workspaceId, siteId], onDelete: Restrict)
   postTargets PostTarget[]
 
   @@index([workspaceId, resellerId, createdAt])
+  @@index([workspaceId, siteId, createdAt])
 }
 
 model VideoRenderJob {
   id            String    @id @default(cuid())
   workspaceId   String
+  siteId        String?   @db.VarChar(64)
   brandId       String?
   contentId     String
   status        String    @default("QUEUED")
@@ -452,10 +520,12 @@ model VideoRenderJob {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
   workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  site          Site?     @relation(fields: [workspaceId, siteId], references: [workspaceId, siteId], onDelete: Restrict)
   brand         Brand?    @relation(fields: [brandId], references: [id], onDelete: SetNull)
 
   @@index([status, createdAt])
   @@index([workspaceId, status, createdAt])
+  @@index([workspaceId, siteId, createdAt])
   @@index([status, nextAttemptAt])
   @@index([status, heartbeatAt])
 }
@@ -503,6 +573,7 @@ model Template {
 model Design {
   id          String           @id @default(cuid())
   workspaceId String
+  siteId      String?          @db.VarChar(64)
   resellerId  String?
   brandId     String
   templateId  String?
@@ -514,10 +585,12 @@ model Design {
   createdAt   DateTime         @default(now())
   updatedAt   DateTime         @updatedAt
   workspace   Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  site        Site?            @relation(fields: [workspaceId, siteId], references: [workspaceId, siteId], onDelete: Restrict)
   brand       Brand            @relation(fields: [brandId], references: [id], onDelete: Cascade)
   versions    ContentVersion[]
 
   @@index([workspaceId, resellerId, createdAt])
+  @@index([workspaceId, siteId, createdAt])
   @@index([brandId, status])
 }
 
@@ -525,6 +598,7 @@ model GeneratedContent {
   id            String           @id @default(cuid())
   automationKey String?          @unique
   workspaceId   String
+  siteId        String?          @db.VarChar(64)
   resellerId    String?
   brandId       String
   request       String?          @db.Text
@@ -535,16 +609,19 @@ model GeneratedContent {
   inGallery     Boolean          @default(false)
   createdAt     DateTime         @default(now())
   workspace     Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  site          Site?            @relation(fields: [workspaceId, siteId], references: [workspaceId, siteId], onDelete: Restrict)
   brand         Brand            @relation(fields: [brandId], references: [id], onDelete: Cascade)
   versions      ContentVersion[]
 
   @@index([workspaceId, resellerId, createdAt])
+  @@index([workspaceId, siteId, createdAt])
   @@index([brandId, createdAt])
 }
 
 model ContentVersion {
   id                 String            @id @default(cuid())
   workspaceId        String
+  siteId             String?           @db.VarChar(64)
   generatedContentId String?
   designId           String?
   version            Int
@@ -553,17 +630,20 @@ model ContentVersion {
   note               String?
   createdAt          DateTime          @default(now())
   workspace          Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  site               Site?             @relation(fields: [workspaceId, siteId], references: [workspaceId, siteId], onDelete: Restrict)
   generatedContent   GeneratedContent? @relation(fields: [generatedContentId], references: [id], onDelete: Cascade)
   design             Design?           @relation(fields: [designId], references: [id], onDelete: Cascade)
 
   @@unique([generatedContentId, version])
   @@unique([designId, version])
   @@index([workspaceId, createdAt])
+  @@index([workspaceId, siteId, createdAt])
 }
 
 model ContentSet {
   id          String    @id @default(cuid())
   workspaceId String
+  siteId      String?   @db.VarChar(64)
   resellerId  String?
   brandId     String
   name        String
@@ -574,15 +654,18 @@ model ContentSet {
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  site        Site?     @relation(fields: [workspaceId, siteId], references: [workspaceId, siteId], onDelete: Restrict)
   brand       Brand     @relation(fields: [brandId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId, resellerId, createdAt], map: "ContentSet_workspace_created_idx")
+  @@index([workspaceId, siteId, createdAt])
   @@index([brandId, createdAt], map: "ContentSet_brand_created_idx")
 }
 
 model ContentPlan {
   id          String    @id @default(cuid())
   workspaceId String
+  siteId      String?   @db.VarChar(64)
   resellerId  String?
   brandId     String
   name        String
@@ -593,16 +676,19 @@ model ContentPlan {
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  site        Site?     @relation(fields: [workspaceId, siteId], references: [workspaceId, siteId], onDelete: Restrict)
   brand       Brand     @relation(fields: [brandId], references: [id], onDelete: Cascade)
   posts           Post[]
 
   @@index([workspaceId, resellerId, startsAt])
+  @@index([workspaceId, siteId, startsAt])
   @@index([brandId, startsAt])
 }
 
 model Post {
   id          String              @id @default(cuid())
   workspaceId String
+  siteId      String?              @db.VarChar(64)
   resellerId  String?
   brandId     String
   campaignId  String?
@@ -616,6 +702,7 @@ model Post {
   createdAt   DateTime            @default(now())
   updatedAt   DateTime            @updatedAt
   workspace   Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  site        Site?               @relation(fields: [workspaceId, siteId], references: [workspaceId, siteId], onDelete: Restrict)
   brand       Brand               @relation(fields: [brandId], references: [id], onDelete: Cascade)
   campaign    ContentPlan?        @relation(fields: [campaignId], references: [id], onDelete: SetNull)
   targets     PostTarget[]
@@ -625,6 +712,7 @@ model Post {
   analytics   AnalyticsSnapshot[]
 
   @@index([workspaceId, resellerId, status, scheduledAt])
+  @@index([workspaceId, siteId, scheduledAt])
   @@index([brandId, scheduledAt])
   @@index([workspaceId, campaignId, scheduledAt])
 }
@@ -632,6 +720,7 @@ model Post {
 model PostTarget {
   id              String       @id @default(cuid())
   workspaceId     String
+  siteId          String?      @db.VarChar(64)
   resellerId      String?
   postId          String
   platform        String
@@ -646,11 +735,13 @@ model PostTarget {
   error           String?      @db.Text
   createdAt       DateTime     @default(now())
   workspace       Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  site            Site?        @relation(fields: [workspaceId, siteId], references: [workspaceId, siteId], onDelete: Restrict)
   post            Post         @relation(fields: [postId], references: [id], onDelete: Cascade)
   mediaAsset      MediaAsset?  @relation(fields: [mediaAssetId], references: [id], onDelete: Restrict)
   publishJobs     PublishJob[]
 
   @@index([workspaceId, resellerId, status])
+  @@index([workspaceId, siteId, status])
   @@index([postId, platform])
   @@index([mediaAssetId])
 }

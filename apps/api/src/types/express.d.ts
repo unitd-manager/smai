@@ -16,6 +16,7 @@ declare global {
         subscriptionStatus: string | null;
         subscriptionPlan: string | null;
         trialExempt: boolean;
+        siteId: string | null;
       };
     }
   }

@@ -3519,6 +3519,13 @@ html[data-app-theme="dark"] .app-shell select option { background: var(--navy-95
 .account-settings-card dl > div { display: grid; grid-template-columns: minmax(100px, .3fr) 1fr; gap: 12px; }
 .account-settings-card dt { color: var(--navy-500); font-size: 12px; font-weight: 700; }
 .account-settings-card dd { margin: 0; color: var(--navy-800); font-size: 13px; overflow-wrap: anywhere; }
+.site-settings-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.site-settings-list li { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-top: 1px solid var(--ivory-300); padding-top: 12px; }
+.site-settings-list li > div { display: grid; min-width: 0; gap: 5px; }
+.site-settings-list strong { color: var(--foreground); font-size: 14px; }
+.site-settings-list a, .site-settings-list code, .site-settings-list span { overflow-wrap: anywhere; color: var(--navy-600); font-size: 12px; }
+.site-settings-list code { font-family: var(--font-mono, monospace); }
+.site-settings-list .button { flex: 0 0 auto; }
 .account-password-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .account-password-form > div, .account-password-form > label:first-of-type, .account-password-form > .form-error, .account-password-form > .form-success { grid-column: 1 / -1; }
 .account-password-form label { display: grid; gap: 6px; color: var(--navy-700); font-size: 12px; font-weight: 700; }

@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 
 export const instant = false;
 
-const sections = ["publishing", "appearance", "account"];
+const sections = ["sites", "publishing", "appearance", "account"];
 
 export function generateStaticParams() {
   return sections.map((section) => ({ section }));

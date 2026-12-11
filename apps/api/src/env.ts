@@ -129,6 +129,7 @@ const envSchema = z.object({
     z.string().regex(/^[0-9a-f]{64}$/i).optional(),
   ),
   TENANT_DB_PREFIX: z.string().regex(/^[a-z][a-z0-9_]{1,20}$/).default("smai_tenant_"),
+  TENANT_WORKSPACES_PER_DATABASE: z.coerce.number().int().min(1).max(100).default(5),
   TENANT_DB_MAX_CLIENTS: z.coerce.number().int().min(1).max(100).default(20),
   TENANT_DB_CONNECTION_LIMIT: z.coerce.number().int().min(1).max(10).default(3),
   TENANT_DB_IDLE_MS: z.coerce.number().int().min(10_000).max(3_600_000).default(300_000),

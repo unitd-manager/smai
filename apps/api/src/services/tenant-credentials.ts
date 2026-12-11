@@ -42,3 +42,29 @@ export function createTenantConnection(workspaceId: string) {
     encryptedConnection: encryptTenantValue(url.toString()),
   };
 }
+
+export function createTenantShardConnection(shardId: string, shardNumber: number) {
+  const adminUrl = env.TENANT_DATABASE_ADMIN_URL;
+  if (!adminUrl) throw new Error("Tenant database provisioning requires TENANT_DATABASE_ADMIN_URL.");
+  if (!Number.isSafeInteger(shardNumber) || shardNumber < 1) {
+    throw new Error("Tenant shard number must be a positive safe integer.");
+  }
+  const suffix = createHash("sha256").update(shardId).digest("hex").slice(0, 20);
+  const databaseName = `${env.TENANT_DB_PREFIX}shard_${String(shardNumber).padStart(8, "0")}`;
+  const databaseUser = `t_${suffix}`;
+  if (databaseName.length > 64 || databaseUser.length > 32) {
+    throw new Error("Generated tenant shard database credentials exceed MySQL identifier limits.");
+  }
+  const password = randomBytes(32).toString("base64url");
+  const url = new URL(adminUrl);
+  url.pathname = `/${databaseName}`;
+  url.username = databaseUser;
+  url.password = password;
+
+  return {
+    databaseName,
+    databaseUser,
+    connectionUrl: url.toString(),
+    encryptedConnection: encryptTenantValue(url.toString()),
+  };
+}

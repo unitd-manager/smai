@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { tenantDatabaseContext } from "../src/database-context.js";
 import { centralPrisma, prisma } from "../src/db.js";
+import { scopeTenantQueryArgs } from "../src/services/tenant-db.js";
 
 test("tenant models cannot be accessed without workspace context", () => {
   assert.throws(() => prisma.brand, /Workspace database context is required/);
@@ -10,10 +11,60 @@ test("tenant models cannot be accessed without workspace context", () => {
 test("tenant models use the workspace-scoped client while central models remain available", () => {
   const tenantBrandDelegate = { findMany: "tenant-brand-delegate" };
   tenantDatabaseContext.run(
-    { workspaceId: "workspace-a", client: { brand: tenantBrandDelegate } },
+    { workspaceId: "workspace-a", tenantId: "tenant-a", shardId: "shard-a", client: { brand: tenantBrandDelegate } },
     () => {
       assert.equal(prisma.brand, tenantBrandDelegate);
       assert.equal(prisma.user, centralPrisma.user);
     },
   );
+});
+
+test("tenant query scoping overrides caller workspace filters and scopes writes", () => {
+  assert.deepEqual(scopeTenantQueryArgs("Post", "findMany", {
+    where: { workspaceId: "workspace-b", status: "DRAFT" },
+  }, "workspace-a"), {
+    where: { workspaceId: "workspace-a", status: "DRAFT" },
+  });
+  assert.deepEqual(scopeTenantQueryArgs("MediaAsset", "create", {
+    data: { workspaceId: "workspace-b", fileName: "asset.png" },
+  }, "workspace-a"), {
+    data: { workspaceId: "workspace-a", fileName: "asset.png" },
+  });
+  assert.deepEqual(scopeTenantQueryArgs("Site", "create", {
+    data: { workspaceId: "workspace-b", siteId: "site-a", name: "Example" },
+  }, "workspace-a"), {
+    data: { workspaceId: "workspace-a", siteId: "site-a", name: "Example" },
+  });
+  assert.deepEqual(scopeTenantQueryArgs("InboxItem", "deleteMany", {}, "workspace-a"), {
+    where: { workspaceId: "workspace-a" },
+  });
+});
+
+test("selected site IDs scope site-owned reads and writes", () => {
+  assert.deepEqual(scopeTenantQueryArgs("Post", "findMany", {
+    where: { workspaceId: "workspace-b", siteId: "site-b", status: "DRAFT" },
+  }, "workspace-a", "site-a"), {
+    where: { workspaceId: "workspace-a", siteId: "site-a", status: "DRAFT" },
+  });
+  assert.deepEqual(scopeTenantQueryArgs("MediaAsset", "create", {
+    data: { workspaceId: "workspace-b", siteId: "site-b", fileName: "asset.png" },
+  }, "workspace-a", "site-a"), {
+    data: { workspaceId: "workspace-a", siteId: "site-a", fileName: "asset.png" },
+  });
+});
+
+test("shared templates are readable globally but writes remain workspace-scoped", () => {
+  assert.deepEqual(scopeTenantQueryArgs("Template", "findMany", {
+    where: { workspaceId: "workspace-b", format: "square" },
+  }, "workspace-a"), {
+    where: {
+      format: "square",
+      AND: [{ OR: [{ workspaceId: "workspace-a" }, { workspaceId: null }] }],
+    },
+  });
+  assert.deepEqual(scopeTenantQueryArgs("Template", "create", {
+    data: { workspaceId: null, name: "private template" },
+  }, "workspace-a"), {
+    data: { workspaceId: "workspace-a", name: "private template" },
+  });
 });

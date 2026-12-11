@@ -87,6 +87,8 @@ export async function apiRequest<T>(
     if (workspaceId) requestHeaders.set("x-workspace-id", workspaceId);
     const brandId = window.localStorage.getItem("united-technologies.brandId");
     if (brandId) requestHeaders.set("x-brand-id", brandId);
+    const siteId = window.localStorage.getItem("united-technologies.siteId");
+    if (siteId) requestHeaders.set("x-site-id", siteId);
   }
 
   const method = (init.method ?? "GET").toUpperCase();

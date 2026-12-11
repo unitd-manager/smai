@@ -114,9 +114,11 @@ model Membership {
 model TenantDatabase {
   id                     String    @id @default(cuid())
   workspaceId            String    @unique
-  databaseName           String    @unique @db.VarChar(64)
-  databaseUser           String    @unique @db.VarChar(32)
-  encryptedConnection    String    @db.Text
+  tenantId               String    @unique @default(cuid()) @db.VarChar(64)
+  shardId                String?
+  databaseName           String?   @unique @db.VarChar(64)
+  databaseUser           String?   @unique @db.VarChar(32)
+  encryptedConnection    String?   @db.Text
   encryptedBootstrapData String?   @db.Text
   status                 String    @default("PROVISIONING") @db.VarChar(24)
   attempts               Int       @default(0)
@@ -128,8 +130,41 @@ model TenantDatabase {
   updatedAt              DateTime  @updatedAt
   provisionedAt          DateTime?
   workspace              Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  shard                  TenantShard? @relation(fields: [shardId], references: [id], onDelete: Restrict)
 
   @@index([status, nextAttemptAt])
+  @@index([shardId, status])
+
+}
+
+model TenantShard {
+  id                     String          @id @default(cuid())
+  shardNumber            Int             @unique
+  databaseName           String          @unique @db.VarChar(64)
+  databaseUser           String          @unique @db.VarChar(32)
+  encryptedConnection    String          @db.Text
+  capacity               Int             @default(5)
+  assignedWorkspaceCount Int             @default(0)
+  status                 String          @default("QUEUED") @db.VarChar(24)
+  attempts               Int             @default(0)
+  nextAttemptAt          DateTime        @default(now())
+  lockedAt               DateTime?
+  lastError              String?         @db.Text
+  schemaVersion          String?         @db.VarChar(191)
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
+  provisionedAt          DateTime?
+  workspaces             TenantDatabase[]
+
+  @@index([status, nextAttemptAt])
+  @@index([status, assignedWorkspaceCount])
+
+}
+
+model TenantShardAllocator {
+  id              String   @id @db.VarChar(64)
+  nextShardNumber Int      @default(1)
+  updatedAt       DateTime @updatedAt
 
 }
 

@@ -28,6 +28,8 @@ const centralModels = new Set([
   "PartnerApplication",
   "NewsletterSubscriber",
   "TenantDatabase",
+  "TenantShard",
+  "TenantShardAllocator",
 ]);
 const tenantModels = new Set([...modelNames].filter((name) => !centralModels.has(name) || name === "Workspace"));
 

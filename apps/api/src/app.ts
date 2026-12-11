@@ -8,6 +8,7 @@ import { ZodError } from "zod";
 import { env } from "./env.js";
 import { authRouter } from "./routes/auth.js";
 import { profileRouter } from "./routes/profile.js";
+import { sitesRouter } from "./routes/sites.js";
 import { contentRouter } from "./routes/content.js";
 import { templatesRouter } from "./routes/templates.js";
 import { designsRouter } from "./routes/designs.js";
@@ -76,6 +77,7 @@ app.get("/health/ready", async (_req, res) => {
 });
 app.use("/api/auth", authLimiter, authRouter);
 app.use("/api/brand-profile", profileRouter);
+app.use("/api/sites", sitesRouter);
 app.use("/api/content", contentRouter);
 app.use("/api/templates", templatesRouter);
 app.use("/api/designs", designsRouter);

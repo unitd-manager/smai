@@ -26,12 +26,12 @@ const centralModels = new Set([
   "tenantDatabase",
 ]);
 
-type TenantAutomationModels = Pick<
+type TenantOnlyModels = Pick<
   TenantPrismaClient,
-  "inboxAutomationConfig" | "inboxAutomationRule" | "inboxAutomationEvent"
+  "inboxAutomationConfig" | "inboxAutomationRule" | "inboxAutomationEvent" | "site"
 >;
 
-export const prisma = new Proxy({} as LegacyPrismaClient & TenantAutomationModels, {
+export const prisma = new Proxy({} as LegacyPrismaClient & TenantOnlyModels, {
   get(_target, property) {
     if (typeof property !== "string") return undefined;
     const contextClient = tenantDatabaseContext.getStore()?.client;
