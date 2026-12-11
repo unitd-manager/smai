@@ -9,3 +9,10 @@ export type TenantDatabaseContext = {
 };
 
 export const tenantDatabaseContext = new AsyncLocalStorage<TenantDatabaseContext>();
+
+export function runWithTenantDatabaseContext<T>(
+  context: TenantDatabaseContext,
+  callback: () => T | PromiseLike<T>,
+): Promise<T> {
+  return tenantDatabaseContext.run(context, async () => await callback());
+}

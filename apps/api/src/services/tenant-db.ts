@@ -1,7 +1,7 @@
 import { setInterval } from "node:timers";
 import type { NextFunction, Response } from "express";
 import { Prisma, PrismaClient as TenantPrismaClient } from "../generated/tenant/index.js";
-import { tenantDatabaseContext } from "../database-context.js";
+import { runWithTenantDatabaseContext, tenantDatabaseContext } from "../database-context.js";
 import { centralPrisma } from "../db.js";
 import { env } from "../env.js";
 import { decryptTenantValue } from "./tenant-credentials.js";
@@ -255,7 +255,7 @@ export async function runWithTenantContext<T>(
 ): Promise<T> {
   const lease = await acquireClient(workspaceId);
   try {
-    return await tenantDatabaseContext.run({
+    return await runWithTenantDatabaseContext({
       workspaceId,
       tenantId: lease.tenantId,
       shardId: lease.shardId,

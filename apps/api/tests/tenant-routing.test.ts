@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { tenantDatabaseContext } from "../src/database-context.js";
+import { runWithTenantDatabaseContext, tenantDatabaseContext } from "../src/database-context.js";
 import { centralPrisma, prisma } from "../src/db.js";
 import { groupTenantWorkspaces } from "../src/services/group-tenant-workspaces.js";
 import { scopeTenantQueryArgs } from "../src/services/tenant-db.js";
@@ -9,6 +9,25 @@ test("tenant models cannot be accessed without workspace context", () => {
   assert.throws(() => prisma.brand, /Workspace database context is required/);
   assert.equal(prisma.tenantShard, centralPrisma.tenantShard);
   assert.equal(prisma.tenantShardAllocator, centralPrisma.tenantShardAllocator);
+});
+
+test("lazy tenant queries are awaited before workspace context exits", async () => {
+  class LazyTenantQuery implements PromiseLike<string | undefined> {
+    then<TResult1 = string | undefined, TResult2 = never>(
+      onfulfilled?: ((value: string | undefined) => TResult1 | PromiseLike<TResult1>) | null,
+      onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
+    ): PromiseLike<TResult1 | TResult2> {
+      return Promise.resolve(tenantDatabaseContext.getStore()?.workspaceId).then(onfulfilled, onrejected);
+    }
+  }
+
+  const result = await runWithTenantDatabaseContext({
+    workspaceId: "workspace-a",
+    tenantId: "tenant-a",
+    shardId: "shard-a",
+    client: {},
+  }, () => new LazyTenantQuery());
+  assert.equal(result, "workspace-a");
 });
 
 test("tenant models use the workspace-scoped client while central models remain available", () => {
