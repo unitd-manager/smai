@@ -1,7 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { AuthForm } from "@/components/auth-form";
-import { Logo } from "@/components/logo";
 import { brand } from "@/config/brand";
 
 export const metadata: Metadata = {
@@ -12,7 +10,6 @@ export const metadata: Metadata = {
 export default function SignupPage() {
   return (
     <main className="auth-page">
-      <Link href="/" className="auth-brand"><Logo /></Link>
       <section className="auth-panel">
         <p className="eyebrow">YOUR CONTENT, THOUGHTFULLY MADE</p>
         <h1>Tell us about your business.<br /><em>We&apos;ll take it from here.</em></h1>
