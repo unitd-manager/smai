@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Eye, EyeOff, LoaderCircle } from "lucide-react";
 import { apiRequest } from "@/lib/api";
-import { brand } from "@/config/brand";
 import { CompactSelect } from "@/components/compact-select";
 
 type AuthFormProps = { mode: "signup" | "login" };
@@ -179,7 +178,7 @@ export function AuthForm({ mode }: AuthFormProps) {
       </button>
       {!isSignup && <Link className="auth-forgot-link" href="/forgot-password">Forgot your password?</Link>}
       <p className="auth-switch">
-        {isSignup ? "Already have an account?" : `New to ${brand.productName}?`}{" "}
+        {isSignup ? "Already have an account?" : "Need an account?"}{" "}
         <Link href={isSignup ? "/login" : "/signup"}>
           {isSignup ? "Sign in" : "Create an account"}
         </Link>
