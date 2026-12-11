@@ -14,9 +14,9 @@ export default function SignupPage() {
     <main className="auth-page">
       <Link href="/" className="auth-brand"><Logo /></Link>
       <section className="auth-panel">
-        <p className="eyebrow">YOUR CONTENT, THOUGHTFULLY MADE</p>
-        <h1>Tell us about your business.<br /><em>We&apos;ll take it from here.</em></h1>
-        <p className="auth-intro">Choose an individual business workspace or an agency account for managing separate client brands. Start with 14 days of access.</p>
+        <p className="eyebrow">Workspace setup</p>
+        <h1>Create your content workspace</h1>
+        <p className="auth-intro">Choose a business workspace or an agency account for separate client brands. Start with 14 days of access.</p>
         <AuthForm mode="signup" />
       </section>
     </main>
