@@ -9,6 +9,19 @@ const nextConfig: NextConfig = {
   transpilePackages: ["@united-technologies/shared"],
   cacheComponents: true,
   partialPrefetching: true,
+  async headers() {
+    const noStoreHeaders = [
+      {
+        key: "Cache-Control",
+        value: "private, no-store, max-age=0, must-revalidate",
+      },
+    ];
+
+    return [
+      { source: "/login", headers: noStoreHeaders },
+      { source: "/signup", headers: noStoreHeaders },
+    ];
+  },
   turbopack: {
     root: path.resolve(process.cwd(), "../.."),
     rules: {
