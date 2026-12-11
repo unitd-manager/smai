@@ -7,6 +7,8 @@ import { scopeTenantQueryArgs } from "../src/services/tenant-db.js";
 
 test("tenant models cannot be accessed without workspace context", () => {
   assert.throws(() => prisma.brand, /Workspace database context is required/);
+  assert.equal(prisma.tenantShard, centralPrisma.tenantShard);
+  assert.equal(prisma.tenantShardAllocator, centralPrisma.tenantShardAllocator);
 });
 
 test("tenant models use the workspace-scoped client while central models remain available", () => {

@@ -302,7 +302,7 @@ async function initializeTenant(input: {
           },
         },
       });
-    });
+    }, { maxWait: 10_000, timeout: 120_000 });
   } finally {
     await tenant.$disconnect();
   }

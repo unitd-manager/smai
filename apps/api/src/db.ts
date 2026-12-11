@@ -24,6 +24,8 @@ const centralModels = new Set([
   "partnerApplication",
   "newsletterSubscriber",
   "tenantDatabase",
+  "tenantShard",
+  "tenantShardAllocator",
 ]);
 
 type TenantOnlyModels = Pick<

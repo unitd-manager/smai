@@ -7,6 +7,7 @@
     "dev": "tsx watch src/server.ts",
     "prebuild": "npm run prisma:generate:tenants",
     "build": "tsc -p tsconfig.json",
+    "postbuild": "node prisma/copy-generated-clients.mjs",
     "start": "node dist/server.js",
     "lint": "eslint src",
     "typecheck": "tsc --noEmit -p tsconfig.json",
