@@ -679,7 +679,7 @@ export function WorkspaceShell({
                 <ChevronDown size={17} strokeWidth={2.1} aria-hidden="true" />
               </button>
               {userMenuOpen && <div className="topbar-popover user-popover">
-                <Link href="/dashboard/settings" onClick={() => setUserMenuOpen(false)}>Account & appearance</Link>
+                <Link href="/dashboard/settings" onClick={() => setUserMenuOpen(false)}>Account settings</Link>
                 <button type="button" onClick={logout} disabled={signingOut}>{signingOut ? "Signing out…" : "Sign out"}</button>
               </div>}
             </div>

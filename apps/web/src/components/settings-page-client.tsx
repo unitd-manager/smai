@@ -2,17 +2,15 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowRight, Building2, CalendarClock, Globe2, KeyRound, Palette, Settings2, UsersRound } from "lucide-react";
+import { ArrowRight, Building2, CalendarClock, Globe2, KeyRound, Settings2, UsersRound } from "lucide-react";
 import { AccountSettingsPanel } from "@/components/account-settings-panel";
 import { PublishingSettingsPanel } from "@/components/publishing-settings-panel";
-import { ThemeSettingsPanel } from "@/components/theme-settings-panel";
 import { SiteSettingsPanel } from "@/components/site-settings-panel";
 
 const settingsSections = [
   { id: "general", label: "General", description: "Workspace details and brand profile", href: "/dashboard/settings", icon: Settings2 },
   { id: "sites", label: "Sites", description: "Register websites and manage Site IDs", href: "/dashboard/settings/sites", icon: Globe2 },
   { id: "publishing", label: "Publishing", description: "Schedule and approval email", href: "/dashboard/settings/publishing", icon: CalendarClock },
-  { id: "appearance", label: "Appearance", description: "Color, layout and typography", href: "/dashboard/settings/appearance", icon: Palette },
   { id: "account", label: "Account", description: "Your details and sign-in security", href: "/dashboard/settings/account", icon: KeyRound },
 ] as const;
 
@@ -23,7 +21,7 @@ function SettingsOverview() {
         <span className="settings-overview-icon"><Building2 size={20} aria-hidden="true" /></span>
         <div>
           <h2>Make this workspace yours</h2>
-          <p>Manage your brand foundation, publishing schedule, appearance, and account from one place.</p>
+          <p>Manage your brand foundation, publishing schedule, and account from one place.</p>
         </div>
       </div>
       <div className="settings-overview-grid">
@@ -88,7 +86,6 @@ export function SettingsPageClient({ section = "general" }: { section?: string }
           {activeSection.id === "general" && <SettingsOverview />}
           {activeSection.id === "sites" && <SiteSettingsPanel />}
           {activeSection.id === "publishing" && <PublishingSettingsPanel />}
-          {activeSection.id === "appearance" && <ThemeSettingsPanel />}
           {activeSection.id === "account" && <AccountSettingsPanel />}
         </div>
       </div>

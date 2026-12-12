@@ -214,13 +214,12 @@ export const appNavigation: AppNavGroup[] = [
         label: "Settings",
         href: "/dashboard/settings",
         icon: Settings,
-        description: "Manage publishing, appearance, brand, and account preferences.",
+        description: "Manage sites, publishing, brand, and account preferences.",
         pageContent: {
           actionLabel: "Open workspace settings",
           actionHref: "/dashboard/settings",
           panels: [
             { title: "Publishing", description: "Choose the time zone used for future scheduled posts and videos.", linkLabel: "Set your time zone", linkHref: "/dashboard/settings/publishing" },
-            { title: "Appearance", description: "Set a readable color theme, layout, and font pairing.", linkLabel: "Choose an appearance", linkHref: "/dashboard/settings/appearance" },
             { title: "Account", description: "Review account details and update sign-in security.", linkLabel: "Manage account", linkHref: "/dashboard/settings/account" },
           ],
           availabilityNote: "Notification delivery is not configured for this installation.",

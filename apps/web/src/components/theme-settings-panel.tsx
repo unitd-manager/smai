@@ -5,7 +5,6 @@ import {
   applyThemeSettings,
   defaultThemeSettings,
   normalizeThemeSettings,
-  themePresets,
   type ThemeSettings,
 } from "@/lib/theme-settings";
 import { apiRequest } from "@/lib/api";
@@ -174,7 +173,7 @@ export function ThemeSettingsPanel() {
         <div>
           <p className="eyebrow">SETTINGS</p>
           <h1>Appearance</h1>
-          <p className="dashboard-lead">Choose a color palette, preview it across your workspace, then save it.</p>
+          <p className="dashboard-lead">Choose how your workspace appears, then save your preference.</p>
         </div>
         <div className="theme-settings-header-actions">
           {hasUserOverride && <button className="button button-outline" type="button" onClick={useWorkspaceDefault} disabled={loading || saving || dirty}>Use workspace default</button>}
@@ -190,30 +189,13 @@ export function ThemeSettingsPanel() {
         <>
           <section className="theme-settings-section">
             <div className="theme-settings-section-heading">
-              <div><h2>Color theme</h2><p>Select a preset or define your own brand colors.</p></div>
+              <div><h2>Appearance</h2><p>Choose light, dark, or system color mode.</p></div>
               <label className="theme-setting-field">
                 <span>Color mode</span>
                 <CompactSelect aria-label="Color mode" value={settings.mode} onChange={(event) => changeSettings({ ...settings, mode: event.target.value as ThemeSettings["mode"] })}>
                   <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
                 </CompactSelect>
               </label>
-            </div>
-            <div className="theme-preset-grid">
-              {themePresets.map((preset) => (
-                <button
-                  type="button"
-                  className={`theme-preset${settings.preset === preset.id ? " selected" : ""}`}
-                  key={preset.id}
-                  aria-pressed={settings.preset === preset.id}
-                  onClick={() => changeSettings({ ...settings, preset: preset.id })}
-                >
-                  <span className="theme-preset-copy">
-                    <strong>{preset.name}</strong>
-                    <small><i style={{ backgroundColor: preset.primary }} /><span>{preset.primaryName}</span><code>{preset.primary}</code></small>
-                    <small><i style={{ backgroundColor: preset.accent }} /><span>{preset.accentName}</span><code>{preset.accent}</code></small>
-                  </span>
-                </button>
-              ))}
             </div>
           </section>
         </>
