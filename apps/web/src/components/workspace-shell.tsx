@@ -9,7 +9,6 @@ import {
   ChevronDown,
   Menu,
   Search,
-  SunMoon,
   X,
 } from "lucide-react";
 import { appNavigation, appNavItems, workspaceNavigation } from "@/config/navigation";
@@ -19,12 +18,10 @@ import {
   applyThemeSettings,
   defaultThemeSettings,
   normalizeThemeSettings,
-  type ThemeSettings,
 } from "@/lib/theme-settings";
 
 const themeChangeEvent = "united-technologies-theme-change";
 const pendingThemeStorageKey = "united-technologies.theme-settings-pending";
-const pendingThemeScopeStorageKey = "united-technologies.theme-settings-pending-scope";
 const workspaceStatusCheckError = "We couldn't check your workspace setup. Please try again shortly.";
 
 function subscribeToTheme(onChange: () => void) {
@@ -454,33 +451,6 @@ export function WorkspaceShell({
   }, [toolSearch, visibleNavigation]);
   const activePage = visibleNavigation.flatMap((group) => group.items)
     .find((item) => pathname === item.href || (item.href !== "/dashboard" && pathname.startsWith(`${item.href}/`)));
-  function toggleTheme() {
-    const cached = window.localStorage.getItem("united-technologies.theme-settings");
-    let parsed: unknown = defaultThemeSettings;
-    try {
-      if (cached) parsed = JSON.parse(cached);
-    } catch {
-      setError("Saved appearance preferences are not valid JSON.");
-      return;
-    }
-    const settings = normalizeThemeSettings(parsed);
-    const nextSettings: ThemeSettings = { ...settings, mode: theme === "dark" ? "light" : "dark" };
-    const resolvedMode = applyThemeSettings(nextSettings);
-    window.localStorage.setItem("united-technologies.theme-settings", JSON.stringify(nextSettings));
-    window.localStorage.setItem("united-technologies.theme", resolvedMode);
-    window.localStorage.setItem(pendingThemeStorageKey, "true");
-    window.localStorage.setItem(pendingThemeScopeStorageKey, "user");
-    window.dispatchEvent(new Event(themeChangeEvent));
-    apiRequest("/api/theme-settings", {
-      method: "PUT",
-      body: JSON.stringify({ scope: "user", settings: nextSettings }),
-    }).then(() => {
-      window.localStorage.removeItem(pendingThemeStorageKey);
-      window.localStorage.removeItem(pendingThemeScopeStorageKey);
-    }).catch((requestError: unknown) => {
-      setError(`Could not save your theme preference: ${requestError instanceof Error ? requestError.message : "Unknown error."}`);
-    });
-  }
 
   async function logout() {
     setSigningOut(true);
@@ -599,22 +569,6 @@ export function WorkspaceShell({
           </div>
         </div>
         {sidebarCollapsed && sidebarTooltip && <span className="sidebar-hover-tooltip" role="tooltip" style={{ top: sidebarTooltip.top }}>{sidebarTooltip.label}</span>}
-        <button
-          className="sidebar-theme-toggle"
-          type="button"
-          aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
-          aria-pressed={theme === "dark"}
-          onMouseEnter={(event) => showSidebarTooltip(`Switch to ${theme === "dark" ? "light" : "dark"} theme`, event.currentTarget)}
-          onMouseLeave={() => setSidebarTooltip(null)}
-          onFocus={(event) => showSidebarTooltip(`Switch to ${theme === "dark" ? "light" : "dark"} theme`, event.currentTarget)}
-          onBlur={() => setSidebarTooltip(null)}
-          onClick={toggleTheme}
-        >
-          <SunMoon size={20} strokeWidth={2.1} aria-hidden="true" />
-          <span>Theme</span>
-          <span className="theme-mode">{theme === "dark" ? "Dark" : "Light"}</span>
-          <span className="theme-switch" aria-hidden="true"><span /></span>
-        </button>
       </aside>
       <button
         type="button"
