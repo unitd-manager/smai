@@ -8,6 +8,7 @@ import { requireAuth, requireCompleteBrandProfile, requireWritableWorkspace, req
 import { assertInstagramMediaHostingAvailable, listInstagramMediaIds, makeInstagramMediaUrl } from "../services/instagram.js";
 import { publishDueJobs } from "../services/publishing.js";
 import { checkPostQuality } from "../services/post-quality.js";
+import { compactImagePreviewUrl } from "../services/image-preview.js";
 import type { PrismaClient as TenantPrismaClient } from "../generated/tenant/index.js";
 
 const router = Router();
@@ -37,6 +38,16 @@ const listSchema = z.object({
   campaignId: z.string().trim().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(500).default(100),
   offset: z.coerce.number().int().min(0).max(100_000).default(0),
+  from: z.string().datetime().optional(),
+  to: z.string().datetime().optional(),
+  calendar: z.enum(["true"]).optional(),
+}).superRefine((filter, context) => {
+  if (Boolean(filter.from) !== Boolean(filter.to)) {
+    context.addIssue({ code: "custom", message: "Both date range boundaries are required.", path: ["from"] });
+  }
+  if (filter.from && filter.to && new Date(filter.from) >= new Date(filter.to)) {
+    context.addIssue({ code: "custom", message: "The date range end must follow its start.", path: ["to"] });
+  }
 });
 const approvalListSchema = z.object({
   status: z.enum(["all", "pending", "approved", "changes_requested"]).default("pending"),
@@ -47,6 +58,14 @@ const approvalReviewSchema = z.object({
   status: z.enum(["APPROVED", "CHANGES_REQUESTED"]),
   comment: z.string().trim().default(""),
 });
+
+async function mapWithConcurrency<T, R>(items: T[], concurrency: number, task: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = [];
+  for (let index = 0; index < items.length; index += concurrency) {
+    results.push(...await Promise.all(items.slice(index, index + concurrency).map(task)));
+  }
+  return results;
+}
 const approvalSubmitSchema = z.object({
   qualityOverrideReason: z.string().trim().min(10).max(500).optional(),
 });
@@ -390,15 +409,46 @@ router.get("/", async (req, res, next) => {
     const filter = listSchema.parse(req.query);
     const brandId = filter.brandId === "all" ? undefined : filter.brandId ?? req.header("x-brand-id") ?? undefined;
     const tenantPrisma = prisma as unknown as TenantPrismaClient;
-    const storedPosts = await tenantPrisma.post.findMany({
-      where: {
+    const dateWindow = filter.from && filter.to
+      ? {
+          OR: [
+            { scheduledAt: { gte: new Date(filter.from), lt: new Date(filter.to) } },
+            { scheduledAt: null, targets: { some: { publishedAt: { gte: new Date(filter.from), lt: new Date(filter.to) } } } },
+            { scheduledAt: null, targets: { none: { publishedAt: { not: null } } }, createdAt: { gte: new Date(filter.from), lt: new Date(filter.to) } },
+          ],
+        }
+      : {};
+    const where = {
         workspaceId: req.workspace!.id,
         ...(brandId ? { brandId } : {}),
         ...(filter.campaignId ? { campaignId: filter.campaignId } : {}),
         ...(filter.status ? { status: filter.status.toUpperCase() } : {}),
-      },
-      orderBy: [{ scheduledAt: "asc" }, { createdAt: "desc" }],
-      take: filter.limit,
+        ...dateWindow,
+      };
+    if (filter.calendar === "true") {
+      const posts = await tenantPrisma.post.findMany({
+        where,
+        orderBy: [{ scheduledAt: "asc" }, { createdAt: "desc" }, { id: "desc" }],
+        take: filter.limit + 1,
+        skip: filter.offset,
+        select: {
+          id: true,
+          title: true,
+          status: true,
+          scheduledAt: true,
+          timezone: true,
+          createdAt: true,
+          targets: { select: { platform: true, status: true, publishedAt: true } },
+        },
+      });
+      const page = posts.slice(0, filter.limit);
+      res.json({ posts: page, hasMore: posts.length > filter.limit, nextOffset: filter.offset + page.length });
+      return;
+    }
+    const queriedPosts = await tenantPrisma.post.findMany({
+      where,
+      orderBy: [{ scheduledAt: "asc" }, { createdAt: "desc" }, { id: "desc" }],
+      take: filter.limit + 1,
       skip: filter.offset,
       select: {
         id: true,
@@ -428,6 +478,7 @@ router.get("/", async (req, res, next) => {
         brand: { select: { name: true } },
       },
     });
+    const storedPosts = queriedPosts.slice(0, filter.limit);
     const accountIds = [...new Set(storedPosts.flatMap((post) =>
       post.targets.flatMap((target) => target.socialAccountId ? [target.socialAccountId] : []),
     ))];
@@ -444,35 +495,58 @@ router.get("/", async (req, res, next) => {
     const accountById = new Map(connectedAccounts.map((account) => [account.id, account]));
     const designIds = [...new Set(storedPosts.flatMap((post) => post.designId ? [post.designId] : []))];
     const designs = designIds.length > 0
-      ? await prisma.design.findMany({
-          where: { id: { in: designIds }, workspaceId: req.workspace!.id },
-          select: { id: true, previewUrl: true },
-        })
+      ? await prisma.$queryRaw<Array<{ id: string; previewUrl: string | null }>>(Prisma.sql`
+          SELECT id,
+            CASE WHEN CHAR_LENGTH(previewUrl) <= 1000000 THEN previewUrl ELSE NULL END AS previewUrl
+          FROM Design
+          WHERE workspaceId = ${req.workspace!.id} AND id IN (${Prisma.join(designIds)})
+        `)
       : [];
     const previewByDesignId = new Map(designs.map((design) => [design.id, design.previewUrl]));
-    const posts = storedPosts.map((post) => ({
+    const inlinePreviewCache = new Map<string, Promise<string | null>>();
+    const compactMediaPreview = (url: string | null) => {
+      if (!url?.startsWith("data:image/")) return Promise.resolve(url);
+      let pending = inlinePreviewCache.get(url);
+      if (!pending) {
+        pending = compactImagePreviewUrl(url, 16_000_000, "post media");
+        inlinePreviewCache.set(url, pending);
+      }
+      return pending;
+    };
+    const posts = await mapWithConcurrency(storedPosts, 4, async (post) => ({
       ...post,
       hashtags: Array.isArray(post.hashtags) ? post.hashtags.filter((tag): tag is string => typeof tag === "string") : [],
-      designPreviewUrl: post.designId ? previewByDesignId.get(post.designId) ?? null : null,
-      targets: post.targets.map((target) => {
+      designPreviewUrl: post.designId ? await compactMediaPreview(previewByDesignId.get(post.designId) ?? null) : null,
+      targets: await Promise.all(post.targets.map(async (target) => {
         const sourceMedia = Array.isArray(target.media) ? target.media : target.media === null ? [] : [target.media];
-        const media = sourceMedia.flatMap((item, index) => {
-          if (typeof item === "string") return [{ type: "image", url: item, index }];
-          if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+        const media = (await Promise.all(sourceMedia.map(async (item, index) => {
+          if (typeof item === "string") {
+            const url = await compactMediaPreview(item);
+            return url ? { type: "image", url, index } : null;
+          }
+          if (!item || typeof item !== "object" || Array.isArray(item)) return null;
           const mediaItem = item as Record<string, unknown>;
           const type = mediaItem.type === "video" ? "video" : "image";
           if (typeof mediaItem.mediaAssetId === "string") {
-            return [{ type, url: `/api/media/uploads/${encodeURIComponent(mediaItem.mediaAssetId)}/file`, index }];
+            const id = encodeURIComponent(mediaItem.mediaAssetId);
+            return {
+              type,
+              url: `/api/media/uploads/${id}/file`,
+              ...(type === "image" ? { thumbnailUrl: `/api/media/uploads/${id}/thumbnail` } : {}),
+              index,
+            };
           }
           if (typeof mediaItem.storageKey === "string") {
             try {
-              return [{ type, url: makeInstagramMediaUrl(target.id, req.workspace!.id, index, type), index }];
+              return { type, url: makeInstagramMediaUrl(target.id, req.workspace!.id, index, type), index };
             } catch {
-              return [];
+              return null;
             }
           }
-          return typeof mediaItem.url === "string" ? [{ type, url: mediaItem.url, index }] : [];
-        });
+          if (typeof mediaItem.url !== "string") return null;
+          const url = await compactMediaPreview(mediaItem.url);
+          return url ? { type, url, index } : null;
+        }))).filter((item): item is NonNullable<typeof item> => item !== null);
         const account = target.socialAccountId ? accountById.get(target.socialAccountId) : null;
         return {
           ...target,
@@ -481,11 +555,15 @@ router.get("/", async (req, res, next) => {
           publishingMode: ["Instagram", "Facebook"].includes(target.platform) && target.socialAccountId &&
             connectedAccountIds.has(target.socialAccountId) ? "live" : "demo",
         };
-      }),
+      })),
       demoMode: post.targets.some((target) => !["Instagram", "Facebook"].includes(target.platform) || !target.socialAccountId ||
         !connectedAccountIds.has(target.socialAccountId)),
     }));
-    res.json({ posts });
+    res.json({
+      posts,
+      hasMore: queriedPosts.length > filter.limit,
+      nextOffset: filter.offset + storedPosts.length,
+    });
   } catch (error) {
     next(error);
   }

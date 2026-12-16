@@ -211,6 +211,9 @@ const filterSchema = z.object({
   status: z.string().trim().min(1).optional(),
   brandId: z.string().trim().min(1).optional(),
   library: z.enum(["media", "gallery"]).optional(),
+  summary: z.enum(["true"]).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+  offset: z.coerce.number().int().min(0).max(100_000).default(0),
 });
 const editSchema = z.object({
   title: z.string().trim().min(2).optional(),
@@ -238,6 +241,17 @@ const regeneratePlatformSchema = z.object({
 
 function isJsonRecord(value: Prisma.JsonValue): value is Prisma.JsonObject {
   return value !== null && !Array.isArray(value) && typeof value === "object";
+}
+
+function stringArray(value: unknown): string[] {
+  if (Array.isArray(value)) return value.filter((item): item is string => typeof item === "string");
+  if (typeof value !== "string") return [];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
+  } catch {
+    return [];
+  }
 }
 
 router.use(requireAuth, requireWorkspace, requireCompleteBrandProfile);
@@ -873,6 +887,66 @@ router.get("/", async (req, res, next) => {
   try {
     const filter = filterSchema.parse(req.query);
     const brandId = filter.brandId === "all" ? undefined : filter.brandId ?? req.header("x-brand-id") ?? undefined;
+    if (filter.summary === "true") {
+      const limit = filter.limit ?? 20;
+      const conditions = [
+        Prisma.sql`c.workspaceId = ${req.workspace!.id}`,
+        Prisma.sql`c.provider <> 'platform-regeneration'`,
+      ];
+      if (filter.library) conditions.push(Prisma.sql`c.inGallery = ${filter.library === "gallery"}`);
+      if (brandId) conditions.push(Prisma.sql`c.brandId = ${brandId}`);
+      if (filter.status) conditions.push(Prisma.sql`c.status = ${filter.status.toUpperCase()}`);
+      if (filter.format) conditions.push(Prisma.sql`JSON_UNQUOTE(JSON_EXTRACT(c.contentJson, '$.format')) = ${filter.format}`);
+      if (filter.platform) conditions.push(Prisma.sql`JSON_CONTAINS(JSON_EXTRACT(c.contentJson, '$.platforms'), JSON_QUOTE(${filter.platform}))`);
+      const rows = await prisma.$queryRaw<Array<{
+        id: string;
+        brandId: string;
+        request: string | null;
+        format: string | null;
+        title: string | null;
+        caption: string | null;
+        hashtags: unknown;
+        provider: string;
+        status: string;
+        createdAt: Date;
+        brandName: string;
+      }>>(Prisma.sql`
+        SELECT c.id, c.brandId, LEFT(c.request, 320) AS request,
+          JSON_UNQUOTE(JSON_EXTRACT(c.contentJson, '$.format')) AS format,
+          JSON_UNQUOTE(JSON_EXTRACT(c.contentJson, '$.title')) AS title,
+          LEFT(JSON_UNQUOTE(JSON_EXTRACT(c.contentJson, '$.caption')), 2200) AS caption,
+          JSON_EXTRACT(c.contentJson, '$.hashtags') AS hashtags,
+          c.provider, c.status, c.createdAt, b.name AS brandName
+        FROM GeneratedContent c
+        INNER JOIN Brand b ON b.id = c.brandId
+        WHERE ${Prisma.join(conditions, " AND ")}
+        ORDER BY c.createdAt DESC, c.id DESC
+        LIMIT ${limit + 1} OFFSET ${filter.offset}
+      `);
+      const page = rows.slice(0, limit);
+      res.json({
+        items: page.map((row) => {
+          return {
+            id: row.id,
+            brandId: row.brandId,
+            request: row.request,
+            provider: row.provider,
+            status: row.status,
+            createdAt: row.createdAt,
+            brand: { name: row.brandName },
+            contentJson: {
+              ...(row.format ? { format: row.format } : {}),
+              ...(row.title ? { title: row.title } : {}),
+              ...(row.caption ? { caption: row.caption } : {}),
+              hashtags: stringArray(row.hashtags),
+            },
+          };
+        }),
+        hasMore: rows.length > limit,
+        nextOffset: filter.offset + page.length,
+      });
+      return;
+    }
     const rows = await prisma.generatedContent.findMany({
       where: {
         workspaceId: req.workspace!.id,

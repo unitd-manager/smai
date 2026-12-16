@@ -646,7 +646,7 @@ router.post("/render", requireWritableWorkspace, async (req, res, next) => {
         contentId: content.id,
         status: { in: ["QUEUED", "PROCESSING", "SUCCEEDED"] },
       },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       select: { id: true, status: true, progress: true, createdAt: true },
     });
     if (existingJob) {
@@ -719,13 +719,19 @@ router.post("/render", requireWritableWorkspace, async (req, res, next) => {
 router.get("/jobs", async (req, res, next) => {
   try {
     const library = z.enum(["media", "gallery"]).optional().parse(req.query.library);
+    const pagination = z.object({
+      limit: z.coerce.number().int().min(1).max(100).default(30),
+      offset: z.coerce.number().int().min(0).max(100_000).default(0),
+    }).parse(req.query);
     const jobs = await prisma.videoRenderJob.findMany({
       where: { workspaceId: req.workspace!.id, ...(library ? { inGallery: library === "gallery" } : {}) },
-      orderBy: { createdAt: "desc" },
-      take: 30,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: pagination.limit + 1,
+      skip: pagination.offset,
       select: { id: true, contentId: true, status: true, progress: true, outputKey: true, error: true, inputJson: true, createdAt: true, updatedAt: true },
     });
-    res.json({ jobs: jobs.map(({ outputKey, ...job }) => ({
+    const page = jobs.slice(0, pagination.limit);
+    res.json({ jobs: page.map(({ outputKey, ...job }) => ({
       ...job,
       stage: job.inputJson && typeof job.inputJson === "object" && !Array.isArray(job.inputJson) && job.inputJson.provider === "magic-hour" && typeof job.inputJson.magicHourStage === "string"
         ? job.inputJson.magicHourStage
@@ -735,7 +741,7 @@ router.get("/jobs", async (req, res, next) => {
         : null,
       videoUrl: outputKey && job.status === "SUCCEEDED" ? `/api/videos/jobs/${job.id}/file` : null,
       thumbnailUrl: outputKey && job.status === "SUCCEEDED" ? `/api/videos/jobs/${job.id}/thumbnail` : null,
-    })) });
+    })), hasMore: jobs.length > pagination.limit, nextOffset: pagination.offset + page.length });
   } catch (error) {
     next(error);
   }

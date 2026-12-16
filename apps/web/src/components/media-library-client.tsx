@@ -4,7 +4,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { Images, MoreHorizontal, Plus, Upload, X } from "lucide-react";
 import { createPortal } from "react-dom";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DesignDocument } from "@united-technologies/shared/design-document";
 import { apiBaseUrl, apiRequest } from "@/lib/api";
 import { CompactSelect } from "@/components/compact-select";
@@ -33,6 +33,7 @@ type RenderedVideoAsset = {
   id: string;
   status: string;
   videoUrl: string | null;
+  thumbnailUrl: string | null;
   createdAt: string;
   inputJson: { title?: string; brandName?: string };
 };
@@ -45,6 +46,7 @@ type UploadedFileAsset = {
   contentId: string | null;
   createdAt: string;
   url: string;
+  thumbnailUrl: string | null;
 };
 type LargeUploadResponse = {
   uploadUrl: string;
@@ -55,8 +57,8 @@ type LargeUploadResponse = {
 type MediaAsset =
   | { kind: "design"; id: string; title: string; description: string; brand: string; createdAt: string; previewUrl: string | null; document?: DesignDocument; status: string; generatedContentId?: string; caption: string; hashtags: string[] }
   | { kind: "content"; id: string; title: string; description: string; brand: string; createdAt: string; previewUrl: null; status: string; caption: string; hashtags: string[] }
-  | { kind: "video"; id: string; title: string; description: string; brand: string; createdAt: string; videoUrl: string; status: string }
-  | { kind: "upload"; id: string; title: string; description: string; brand: string; createdAt: string; fileUrl: string; mimeType: string; contentId: string | null; status: string };
+  | { kind: "video"; id: string; title: string; description: string; brand: string; createdAt: string; videoUrl: string; thumbnailUrl: string | null; status: string }
+  | { kind: "upload"; id: string; title: string; description: string; brand: string; createdAt: string; fileUrl: string; thumbnailUrl: string | null; mimeType: string; contentId: string | null; status: string };
 
 type GallerySort = "newest" | "oldest" | "name";
 
@@ -80,17 +82,42 @@ function AuthenticatedMediaImage({ src, alt, width, height, className }: {
   height: number;
   className?: string;
 }) {
+  const containerRef = useRef<HTMLSpanElement>(null);
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
   const [loadError, setLoadError] = useState(false);
+  const [isVisible, setIsVisible] = useState(false);
 
   useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    if (!("IntersectionObserver" in window)) {
+      const frame = requestAnimationFrame(() => setIsVisible(true));
+      return () => cancelAnimationFrame(frame);
+    }
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        setIsVisible(true);
+        observer.disconnect();
+      }
+    }, { rootMargin: "240px" });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!isVisible) return;
     let cancelled = false;
     let currentObjectUrl: string | null = null;
+    const controller = new AbortController();
     const headers = new Headers();
     const workspaceId = window.localStorage.getItem("united-technologies.workspaceId");
     if (workspaceId) headers.set("x-workspace-id", workspaceId);
+    const brandId = window.localStorage.getItem("united-technologies.brandId");
+    if (brandId) headers.set("x-brand-id", brandId);
+    const siteId = window.localStorage.getItem("united-technologies.siteId");
+    if (siteId) headers.set("x-site-id", siteId);
 
-    void fetch(src, { credentials: "include", headers })
+    void fetch(src, { credentials: "include", headers, signal: controller.signal })
       .then((response) => {
         if (!response.ok) throw new Error(`Image request failed (${response.status}).`);
         return response.blob();
@@ -110,10 +137,12 @@ function AuthenticatedMediaImage({ src, alt, width, height, className }: {
 
     return () => {
       cancelled = true;
+      controller.abort();
       if (currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
     };
-  }, [src]);
+  }, [isVisible, src]);
 
+  if (!isVisible) return <span ref={containerRef} className="media-image-preview-loading" aria-label={`${alt}: preview loads when visible`} />;
   if (loadError) {
     return <span className="media-image-preview-error" role="img" aria-label={`${alt}: preview unavailable`}>Image preview unavailable</span>;
   }
@@ -130,6 +159,8 @@ export function MediaLibraryClient({ importMode = false, galleryMode = false }: 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState("");
   const [canRetryLoad, setCanRetryLoad] = useState(false);
   const [notice, setNotice] = useState("");
@@ -137,17 +168,46 @@ export function MediaLibraryClient({ importMode = false, galleryMode = false }: 
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [detailAsset, setDetailAsset] = useState<MediaAsset | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const paginationRef = useRef({ designs: 0, content: 0, videos: 0, uploads: 0 });
+  const requestIdRef = useRef(0);
 
-  const loadAssets = useCallback(async () => {
-    setLoading(true);
+  const loadAssets = useCallback(async (append = false) => {
+    const requestId = ++requestIdRef.current;
+    if (append) setLoadingMore(true);
+    else {
+      setLoading(true);
+      paginationRef.current = { designs: 0, content: 0, videos: 0, uploads: 0 };
+    }
     setCanRetryLoad(false);
     try {
       const library = galleryMode ? "gallery" : "media";
-      const results = await Promise.allSettled([
-        apiRequest<{ designs: DesignAsset[] }>(`/api/designs?brandId=all&library=${library}&summary=true`),
-        apiRequest<{ items: ContentAsset[] }>(`/api/content?brandId=all&library=${library}`),
-        apiRequest<{ jobs: RenderedVideoAsset[] }>(`/api/videos/jobs?library=${library}`),
-        apiRequest<{ assets: UploadedFileAsset[] }>(`/api/media/uploads?library=${library}`),
+      const limit = 20;
+      const offsets = append ? paginationRef.current : { designs: 0, content: 0, videos: 0, uploads: 0 };
+      const includeDesigns = filter === "all" || filter === "design";
+      const includeContent = filter === "all" || filter === "design" || filter === "content" || filter === "video";
+      const includeVideos = filter === "all" || filter === "video";
+      const includeUploads = filter === "all" || filter === "upload";
+      const results = await Promise.all([
+        includeDesigns
+          ? apiRequest<{ designs: DesignAsset[]; hasMore: boolean; nextOffset: number }>(`/api/designs?brandId=all&library=${library}&summary=true&limit=${limit}&offset=${offsets.designs}`, {}, { timeoutMs: 10_000, maxReadRetries: 1 })
+              .then((value) => ({ status: "fulfilled" as const, value }))
+              .catch((reason: unknown) => ({ status: "rejected" as const, reason }))
+          : Promise.resolve({ status: "fulfilled" as const, value: { designs: [], hasMore: false, nextOffset: offsets.designs } }),
+        includeContent
+          ? apiRequest<{ items: ContentAsset[]; hasMore: boolean; nextOffset: number }>(`/api/content?brandId=all&library=${library}&summary=true&limit=${limit}&offset=${offsets.content}`, {}, { timeoutMs: 10_000, maxReadRetries: 1 })
+              .then((value) => ({ status: "fulfilled" as const, value }))
+              .catch((reason: unknown) => ({ status: "rejected" as const, reason }))
+          : Promise.resolve({ status: "fulfilled" as const, value: { items: [], hasMore: false, nextOffset: offsets.content } }),
+        includeVideos
+          ? apiRequest<{ jobs: RenderedVideoAsset[]; hasMore: boolean; nextOffset: number }>(`/api/videos/jobs?library=${library}&limit=${limit}&offset=${offsets.videos}`, {}, { timeoutMs: 10_000, maxReadRetries: 1 })
+              .then((value) => ({ status: "fulfilled" as const, value }))
+              .catch((reason: unknown) => ({ status: "rejected" as const, reason }))
+          : Promise.resolve({ status: "fulfilled" as const, value: { jobs: [], hasMore: false, nextOffset: offsets.videos } }),
+        includeUploads
+          ? apiRequest<{ assets: UploadedFileAsset[]; hasMore: boolean; nextOffset: number }>(`/api/media/uploads?library=${library}&limit=${limit}&offset=${offsets.uploads}`, {}, { timeoutMs: 10_000, maxReadRetries: 1 })
+              .then((value) => ({ status: "fulfilled" as const, value }))
+              .catch((reason: unknown) => ({ status: "rejected" as const, reason }))
+          : Promise.resolve({ status: "fulfilled" as const, value: { assets: [], hasMore: false, nextOffset: offsets.uploads } }),
       ]);
       const failureLabels = ["designs", "content", "videos", "uploads"];
       const failures = results.flatMap((result, index) => result.status === "rejected"
@@ -157,6 +217,14 @@ export function MediaLibraryClient({ importMode = false, galleryMode = false }: 
       const contentResponse = results[1].status === "fulfilled" ? results[1].value : { items: [] };
       const videoResponse = results[2].status === "fulfilled" ? results[2].value : { jobs: [] };
       const uploadResponse = results[3].status === "fulfilled" ? results[3].value : { assets: [] };
+      if (requestId !== requestIdRef.current) return;
+      paginationRef.current = {
+        designs: results[0].status === "fulfilled" ? results[0].value.nextOffset : offsets.designs,
+        content: results[1].status === "fulfilled" ? results[1].value.nextOffset : offsets.content,
+        videos: results[2].status === "fulfilled" ? results[2].value.nextOffset : offsets.videos,
+        uploads: results[3].status === "fulfilled" ? results[3].value.nextOffset : offsets.uploads,
+      };
+      setHasMore(results.some((result) => result.status === "fulfilled" && result.value.hasMore));
       const contentById = new Map(contentResponse.items.map((item) => [item.id, item]));
       const designAssets: MediaAsset[] = designResponse.designs.map((design) => {
         const generatedContentId = design.designJson?.generatedContentId;
@@ -196,6 +264,7 @@ export function MediaLibraryClient({ importMode = false, galleryMode = false }: 
           brand: job.inputJson.brandName ?? "Brand",
           createdAt: job.createdAt,
           videoUrl: job.videoUrl,
+          thumbnailUrl: job.thumbnailUrl,
           status: job.status,
         }] : []);
       const uploadedAssets: MediaAsset[] = uploadResponse.assets.map((asset) => ({
@@ -206,22 +275,32 @@ export function MediaLibraryClient({ importMode = false, galleryMode = false }: 
         brand: "Workspace",
         createdAt: asset.createdAt,
         fileUrl: asset.url,
+        thumbnailUrl: asset.thumbnailUrl,
         mimeType: asset.mimeType,
         contentId: asset.contentId,
         status: "IMPORTED",
       }));
-      setAssets([...uploadedAssets, ...videoAssets, ...designAssets, ...contentAssets].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
-      setSelectedIds([]);
+      const nextAssets = [...uploadedAssets, ...videoAssets, ...designAssets, ...contentAssets];
+      setAssets((current) => {
+        const merged = append ? [...current, ...nextAssets] : nextAssets;
+        return [...new Map(merged.map((asset) => [mediaAssetKey(asset), asset])).values()]
+          .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+      });
+      if (!append) setSelectedIds([]);
       setCanRetryLoad(failures.length > 0);
       setError(failures.length ? `Some Gallery items could not be loaded (${failures.join("; ")}). Refresh to try again.` : "");
     } catch (requestError) {
+      if (requestId !== requestIdRef.current) return;
       setCanRetryLoad(true);
       setError(requestError instanceof Error ? requestError.message : "Could not load your media library.");
     } finally {
-      setLoading(false);
+      if (requestId === requestIdRef.current) {
+        if (append) setLoadingMore(false);
+        else setLoading(false);
+      }
     }
 
-  }, [galleryMode]);
+  }, [filter, galleryMode]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void loadAssets(), 0);
@@ -531,6 +610,7 @@ export function MediaLibraryClient({ importMode = false, galleryMode = false }: 
           <h2>{assets.length ? "No assets match your search" : galleryMode ? "Your Gallery is ready" : "Your library is ready for its first assets"}</h2>
           <p>{assets.length ? "Try a different title, brief or asset type." : galleryMode ? "Add designs here or import files from your device." : "Create content to add saved drafts and designs to this workspace."}</p>
           <Link className="button button-gold" href="/dashboard/create">Create content</Link>
+          {hasMore && <button className="button button-outline" type="button" disabled={loadingMore} onClick={() => void loadAssets(true)}>{loadingMore ? "Loading assets…" : "Load more assets"}</button>}
         </article>
       ) : (
         <div className="media-asset-grid">
@@ -538,11 +618,13 @@ export function MediaLibraryClient({ importMode = false, galleryMode = false }: 
             <article className={`media-asset-card${galleryMode && selectedIds.includes(mediaAssetKey(asset)) ? " is-selected" : ""}`} key={mediaAssetKey(asset)}>
               <div className={`media-asset-preview${asset.kind === "video" || asset.kind === "upload" || asset.previewUrl ? "" : " media-asset-preview-copy"}`}>
                 {asset.kind === "video"
-                  ? <button type="button" className="media-asset-open-trigger" onClick={() => setDetailAsset(asset)} aria-label={`Open ${asset.title}`}><video src={`${apiBaseUrl}${asset.videoUrl}`} crossOrigin="use-credentials" muted preload="metadata" /></button>
+                  ? <button type="button" className="media-asset-open-trigger" onClick={() => setDetailAsset(asset)} aria-label={`Open ${asset.title}`}>{asset.thumbnailUrl
+                      ? <AuthenticatedMediaImage src={asset.thumbnailUrl} width={600} height={600} alt={`${asset.title} video thumbnail`} />
+                      : <span className="media-asset-copy-preview"><strong>Rendered video</strong><span>Open to play</span></span>}</button>
                   : asset.kind === "upload" && asset.mimeType.startsWith("video/")
-                    ? <button type="button" className="media-asset-open-trigger" onClick={() => setDetailAsset(asset)} aria-label={`Open ${asset.title}`}><video src={`${apiBaseUrl}${asset.fileUrl}`} crossOrigin="use-credentials" muted preload="metadata" /></button>
+                    ? <button type="button" className="media-asset-open-trigger" onClick={() => setDetailAsset(asset)} aria-label={`Open ${asset.title}`}><span className="media-asset-copy-preview"><strong>Imported video</strong><span>Open to play</span></span></button>
                   : asset.kind === "upload" && asset.mimeType.startsWith("image/")
-                    ? <button type="button" className="media-asset-open-trigger" onClick={() => setDetailAsset(asset)} aria-label={`Open ${asset.title}`}><AuthenticatedMediaImage src={asset.fileUrl} width={600} height={600} alt={asset.title} /></button>
+                    ? <button type="button" className="media-asset-open-trigger" onClick={() => setDetailAsset(asset)} aria-label={`Open ${asset.title}`}><AuthenticatedMediaImage src={asset.thumbnailUrl ?? asset.fileUrl} width={600} height={600} alt={asset.title} /></button>
                   : asset.kind === "upload"
                     ? <button type="button" className="media-asset-open-trigger media-asset-preview-copy" onClick={() => setDetailAsset(asset)} aria-label={`Open ${asset.title}`}><span className="media-asset-copy-preview"><strong>PDF document</strong><span>{asset.title}</span></span></button>
                   : asset.kind === "design" && asset.document
@@ -611,6 +693,7 @@ export function MediaLibraryClient({ importMode = false, galleryMode = false }: 
           ))}
         </div>
       )}
+      {!loading && visibleAssets.length > 0 && hasMore && <div className="media-library-pagination"><button className="button button-outline" type="button" disabled={loadingMore} onClick={() => void loadAssets(true)}>{loadingMore ? "Loading assets…" : "Load more assets"}</button></div>}
       <p className="demo-banner" role="note">Imported videos and images are stored in your workspace database and can be prepared for Instagram scheduling. PDFs are saved for reference only. Other platforms remain demo-only unless a live integration is configured.</p>
       {detailAsset && detailAsset.kind !== "design" && createPortal(
         <div className="design-lightbox-backdrop media-post-preview-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setDetailAsset(null); }}>

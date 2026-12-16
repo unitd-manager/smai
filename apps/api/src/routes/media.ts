@@ -4,6 +4,7 @@ import { pipeline } from "node:stream/promises";
 import { Router, raw } from "express";
 import rateLimit from "express-rate-limit";
 import jwt from "jsonwebtoken";
+import sharp from "sharp";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { env } from "../env.js";
@@ -18,6 +19,7 @@ import {
   isObjectStorageConfigured,
   putStoredObject,
   readObjectPrefix,
+  readStoredBytes,
   toObjectStorageKey,
 } from "../services/object-storage.js";
 import {
@@ -88,18 +90,24 @@ router.use(requireAuth, requireWorkspace);
 router.get("/uploads", async (req, res, next) => {
   try {
     const library = z.enum(["media", "gallery"]).optional().parse(req.query.library);
+    const pagination = z.object({
+      limit: z.coerce.number().int().min(1).max(100).default(100),
+      offset: z.coerce.number().int().min(0).max(100_000).default(0),
+    }).parse(req.query);
     const assets = await prisma.mediaAsset.findMany({
       where: {
         workspaceId: req.workspace!.id,
         OR: [{ storageKey: "database-upload" }, { storageKey: { startsWith: "s3://" } }, { storageKey: { startsWith: "local://" } }],
         ...(library ? { inGallery: library === "gallery" } : {}),
       },
-      orderBy: { createdAt: "desc" },
-      take: 500,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: pagination.limit + 1,
+      skip: pagination.offset,
       select: { id: true, fileName: true, mimeType: true, sizeBytes: true, brandId: true, metadata: true, storageKey: true, createdAt: true },
     });
+    const page = assets.slice(0, pagination.limit);
     res.json({
-      assets: assets.map((asset) => ({
+      assets: page.map((asset) => ({
         ...asset,
         sizeBytes: asset.sizeBytes.toString(),
         canUseMagicHour: asset.sizeBytes <= BigInt(50 * 1024 * 1024),
@@ -107,7 +115,12 @@ router.get("/uploads", async (req, res, next) => {
           !Array.isArray(asset.metadata) && "contentId" in asset.metadata &&
           typeof asset.metadata.contentId === "string" ? asset.metadata.contentId : null,
         url: `/api/media/uploads/${encodeURIComponent(asset.id)}/file`,
+        thumbnailUrl: asset.mimeType.startsWith("image/") && asset.sizeBytes <= BigInt(100 * megabyte)
+          ? `/api/media/uploads/${encodeURIComponent(asset.id)}/thumbnail`
+          : null,
       })),
+      hasMore: assets.length > pagination.limit,
+      nextOffset: pagination.offset + page.length,
     });
   } catch (error) {
     next(error);
@@ -398,6 +411,46 @@ router.post(
       res.status(410).json({ error: "This upload session is invalid or expired. Please start the upload again." });
       return;
     }
+    next(error);
+  }
+});
+
+router.get("/uploads/:id/thumbnail", async (req, res, next) => {
+  try {
+    const id = z.string().min(1).parse(req.params.id);
+    const asset = await prisma.mediaAsset.findFirst({
+      where: {
+        id,
+        workspaceId: req.workspace!.id,
+        OR: [{ storageKey: "database-upload" }, { storageKey: { startsWith: "s3://" } }, { storageKey: { startsWith: "local://" } }],
+      },
+      select: { mimeType: true, fileData: true, storageKey: true, sizeBytes: true },
+    });
+    if (!asset) {
+      res.status(404).json({ error: "This imported image is no longer available." });
+      return;
+    }
+    if (!asset.mimeType.startsWith("image/") || asset.sizeBytes > BigInt(100 * megabyte)) {
+      res.status(415).json({ error: "A thumbnail is not available for this file." });
+      return;
+    }
+    const original = await readStoredBytes(asset.storageKey, asset.fileData);
+    if (!original) {
+      res.status(404).json({ error: "This imported image is no longer available." });
+      return;
+    }
+    const thumbnail = await sharp(original, { limitInputPixels: 25_000_000 })
+      .rotate()
+      .resize({ width: 480, height: 480, fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 76 })
+      .toBuffer();
+    res.set({
+      "Cache-Control": "private, max-age=300",
+      "Content-Type": "image/webp",
+      "Cross-Origin-Resource-Policy": "cross-origin",
+      "X-Content-Type-Options": "nosniff",
+    }).send(thumbnail);
+  } catch (error) {
     next(error);
   }
 });

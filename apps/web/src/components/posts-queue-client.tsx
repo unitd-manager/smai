@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Image as ImageIcon, MoreHorizontal, Play, X } from "lucide-react";
 import { PlatformIcon } from "@/components/platform-icon";
 import { apiRequest, postsUpdatedEvent } from "@/lib/api";
@@ -29,11 +29,11 @@ type Post = {
     error: string | null;
     publishingMode: "live" | "demo";
     account: { displayName: string; provider: string } | null;
-    media: Array<{ type: "image" | "video"; url: string; index: number }>;
+    media: Array<{ type: "image" | "video"; url: string; thumbnailUrl?: string; index: number }>;
   }>;
 };
 
-type PostMedia = { type: "image" | "video"; url: string; index: number };
+type PostMedia = { type: "image" | "video"; url: string; thumbnailUrl?: string; index: number };
 
 function getPostMedia(post: Post): PostMedia[] {
   const seen = new Set<string>();
@@ -70,25 +70,38 @@ export function PostsQueueClient({ calendar = false }: { calendar?: boolean }) {
   const [toDate, setToDate] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
   const [busyId, setBusyId] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [detailPostId, setDetailPostId] = useState<string | null>(null);
   const [detailMenuOpen, setDetailMenuOpen] = useState(false);
+  const postOffsetRef = useRef(0);
 
 
-  const loadPosts = useCallback(async () => {
-    setLoading(true);
+  const loadPosts = useCallback(async (append = false) => {
+    if (append) setLoadingMore(true);
+    else {
+      setLoading(true);
+      postOffsetRef.current = 0;
+    }
     try {
-      const query = new URLSearchParams({ brandId: "all" });
-      const response = await apiRequest<{ posts: Post[] }>(`/api/posts?${query}`);
-      setPosts(response.posts);
-      setSelectedIds([]);
+      const offset = append ? postOffsetRef.current : 0;
+      const query = new URLSearchParams({ brandId: "all", limit: "30", offset: String(offset) });
+      const response = await apiRequest<{ posts: Post[]; hasMore: boolean; nextOffset: number }>(`/api/posts?${query}`, {}, { timeoutMs: 10_000, maxReadRetries: 1 });
+      setPosts((current) => append
+        ? [...new Map([...current, ...response.posts].map((post) => [post.id, post])).values()]
+        : response.posts);
+      postOffsetRef.current = response.nextOffset;
+      setHasMore(response.hasMore);
+      if (!append) setSelectedIds([]);
       setError("");
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not load posts.");
     } finally {
-      setLoading(false);
+      if (append) setLoadingMore(false);
+      else setLoading(false);
     }
   }, []);
 
@@ -223,7 +236,7 @@ export function PostsQueueClient({ calendar = false }: { calendar?: boolean }) {
         <label>From<input type="date" value={fromDate} max={toDate || undefined} onChange={(event) => { setFromDate(event.target.value); setSelectedIds([]); }} /></label>
         <label>To<input type="date" value={toDate} min={fromDate || undefined} onChange={(event) => { setToDate(event.target.value); setSelectedIds([]); }} /></label>
         <Link className="button button-gold" href="/dashboard/create">Create a post</Link>
-        <span>{visiblePosts.length} of {posts.length} posts</span>
+        <span>{visiblePosts.length} of {posts.length} loaded posts</span>
       </div>
       {error && <p className="form-error" role="alert">{error}</p>}
       {notice && <p className="form-success" role="status">{notice}</p>}
@@ -249,8 +262,8 @@ export function PostsQueueClient({ calendar = false }: { calendar?: boolean }) {
                     if (!media) return <span className="publishing-post-no-media"><ImageIcon size={22} aria-hidden="true" /><small>No media</small></span>;
                     return <>
                       {media.type === "video"
-                        ? <video src={media.url} muted playsInline preload="metadata" aria-label={`${post.title ?? "Post"} video preview`} />
-                        : <Image src={media.url} width={240} height={160} unoptimized alt={`${post.title ?? "Post"} preview`} />}
+                        ? <video src={media.url} muted playsInline preload="none" aria-label={`${post.title ?? "Post"} video preview`} />
+                        : <Image src={media.thumbnailUrl ?? media.url} width={240} height={160} loading="lazy" unoptimized alt={`${post.title ?? "Post"} preview`} />}
                       {media.type === "video" && <span className="publishing-video-play"><Play size={16} fill="currentColor" aria-hidden="true" /></span>}
                       {getPostMedia(post).length > 1 && <span className="publishing-media-count">+{getPostMedia(post).length - 1}</span>}
                     </>;
@@ -261,6 +274,7 @@ export function PostsQueueClient({ calendar = false }: { calendar?: boolean }) {
             </article>
           ))}
         </div>}
+        {hasMore && <div className="posts-pagination"><button className="button button-outline" type="button" disabled={loadingMore} onClick={() => void loadPosts(true)}>{loadingMore ? "Loading posts…" : "Load more posts"}</button></div>}
         </>
       )}
       {detailPost && <div className="design-lightbox-backdrop media-post-preview-backdrop publishing-detail-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDetailPostId(null); }}>

@@ -22,6 +22,7 @@ export class ApiError extends Error {
 
 type ApiRequestOptions = {
   timeoutMs?: number;
+  maxReadRetries?: number;
 };
 
 type SessionRefreshResult = { status: number; error?: string };
@@ -98,8 +99,9 @@ export async function apiRequest<T>(
   let timedOut = false;
   let networkError: unknown;
   const timeoutMs = isBlobBody ? 5 * 60_000 : options.timeoutMs ?? requestTimeoutMs;
+  const readRetries = options.maxReadRetries ?? maxReadRetries;
 
-  for (let attempt = 0; attempt <= (canRetry ? maxReadRetries : 0); attempt += 1) {
+  for (let attempt = 0; attempt <= (canRetry ? readRetries : 0); attempt += 1) {
     const controller = new AbortController();
     const timeout = window.setTimeout(() => {
       timedOut = true;
@@ -139,7 +141,7 @@ export async function apiRequest<T>(
           break;
         }
       }
-      if (canRetry && [408, 429, 502, 503, 504].includes(response.status) && attempt < maxReadRetries) {
+      if (canRetry && [408, 429, 502, 503, 504].includes(response.status) && attempt < readRetries) {
         const delay = retryDelay(response, attempt);
         window.clearTimeout(timeout);
         await wait(delay);
@@ -150,7 +152,7 @@ export async function apiRequest<T>(
     } catch (error) {
       networkError = error;
       if (init.signal?.aborted) throw error;
-      if (!canRetry || attempt >= maxReadRetries || navigator.onLine === false) {
+      if (!canRetry || attempt >= readRetries || navigator.onLine === false) {
         reportConnection(false);
         throw new Error(timedOut
           ? `The ${brand.productName} service took too long to respond. Try again.`

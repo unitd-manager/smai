@@ -341,11 +341,16 @@ export function DesignsClient() {
   const [selectedVariants, setSelectedVariants] = useState<Record<string, string>>({});
   const [previewDocumentId, setPreviewDocumentId] = useState("");
   const [loading, setLoading] = useState(true);
-  const [contentLoading, setContentLoading] = useState(true);
+  const [loadingMoreDesigns, setLoadingMoreDesigns] = useState(false);
+  const [hasMoreDesigns, setHasMoreDesigns] = useState(false);
+  const [contentLoadingId, setContentLoadingId] = useState("");
   const [busyId, setBusyId] = useState("");
   const [error, setError] = useState("");
   const [contentLoadError, setContentLoadError] = useState("");
+  const [contentLoadErrorId, setContentLoadErrorId] = useState("");
   const [notice, setNotice] = useState("");
+  const designOffsetRef = useRef(0);
+  const contentLoadRequestsRef = useRef(new Map<string, Promise<GeneratedContent | null>>());
   const [historyDesignId, setHistoryDesignId] = useState("");
   const [designVersions, setDesignVersions] = useState<DesignVersion[]>([]);
   const [editingDesignId, setEditingDesignId] = useState("");
@@ -382,27 +387,57 @@ export function DesignsClient() {
     return () => window.clearTimeout(timer);
   }, []);
 
-  const loadDesigns = useCallback(async () => {
-    setLoading(true);
+  const loadDesigns = useCallback(async ({ append = false }: { append?: boolean } = {}) => {
+    if (append) setLoadingMoreDesigns(true);
+    else {
+      setLoading(true);
+      designOffsetRef.current = 0;
+    }
     try {
-      const params = new URLSearchParams({ summary: "true" });
+      const offset = append ? designOffsetRef.current : 0;
+      const params = new URLSearchParams({ summary: "true", limit: "30", offset: String(offset) });
       const filter = `?${params}`;
-      setContentLoadError("");
-      setContentLoading(true);
-      const contentRequest = apiRequest<{ items: GeneratedContent[] }>(`/api/content${filter}`)
-        .then((response) => setContentById(Object.fromEntries(response.items.map((item) => [item.id, item]))))
-        .catch((requestError: unknown) => setContentLoadError(requestError instanceof Error ? requestError.message : "Could not load related post details."))
-        .finally(() => setContentLoading(false));
-      const response = await apiRequest<{ designs: Design[] }>(`/api/designs${filter}`);
-      setDesigns(response.designs);
-      void contentRequest;
+      const response = await apiRequest<{ designs: Design[]; hasMore: boolean; nextOffset: number }>(`/api/designs${filter}`, {}, { timeoutMs: 10_000, maxReadRetries: 1 });
+      setDesigns((current) => append
+        ? [...new Map([...current, ...response.designs].map((design) => [design.id, design])).values()]
+        : response.designs);
+      designOffsetRef.current = response.nextOffset;
+      setHasMoreDesigns(response.hasMore);
       setError("");
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not load designs.");
     } finally {
-      setLoading(false);
+      if (append) setLoadingMoreDesigns(false);
+      else setLoading(false);
     }
   }, []);
+
+  const loadContentForDesign = useCallback((contentId: string) => {
+    const cached = contentById[contentId];
+    if (cached) return Promise.resolve(cached);
+    const pending = contentLoadRequestsRef.current.get(contentId);
+    if (pending) return pending;
+
+    setContentLoadingId(contentId);
+    const request = apiRequest<{ item: GeneratedContent }>(`/api/content/${encodeURIComponent(contentId)}`, {}, { timeoutMs: 10_000, maxReadRetries: 1 })
+      .then(({ item }) => {
+        setContentById((current) => ({ ...current, [item.id]: item }));
+        setContentLoadError("");
+        setContentLoadErrorId("");
+        return item;
+      })
+      .catch((requestError: unknown) => {
+        setContentLoadError(requestError instanceof Error ? requestError.message : "Could not load related post details.");
+        setContentLoadErrorId(contentId);
+        return null;
+      })
+      .finally(() => {
+        contentLoadRequestsRef.current.delete(contentId);
+        setContentLoadingId((current) => current === contentId ? "" : current);
+      });
+    contentLoadRequestsRef.current.set(contentId, request);
+    return request;
+  }, [contentById]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void loadDesigns(), 0);
@@ -804,7 +839,6 @@ export function DesignsClient() {
       </div>
       <div className="design-library-summary"><span><strong>{visibleSets.length}</strong> design sets <span className="design-summary-divider" aria-hidden="true">·</span> {designs.length} saved designs</span>{(query || format !== "all" || platform !== "all") && <button type="button" onClick={() => { setQuery(""); setFormat("all"); setPlatform("all"); }}>Clear filters</button>}</div>
       {error && <p className="form-error" role="alert">{error}</p>}
-      {contentLoadError && <p className="form-error" role="alert">Related post details could not be loaded: {contentLoadError}</p>}
       {notice && <p className="form-success" role="status">{notice}</p>}
       {loading ? <p role="status">Loading designs…</p> : designs.length === 0 ? (
         <article className="section-empty-state"><h2>No designs saved yet</h2><p>Create a post or campaign asset to save its design variations here.</p><Link className="button button-gold" href="/dashboard/create">Create content</Link></article>
@@ -818,6 +852,7 @@ export function DesignsClient() {
             const busy = busyId === set.id || busyId === selectedDesign.id;
             const generatedContentId = selectedDesign.designJson.generatedContentId;
             const content = generatedContentId ? contentById[generatedContentId] : undefined;
+            const contentLoading = Boolean(generatedContentId && contentLoadingId === generatedContentId);
             const selectedDocument = selectedDesign.designJson.document;
             const editableText = selectedDocument ? textLayers(selectedDocument) : [];
             const postNowFeedback = postNowResult?.designId === selectedDesign.id
@@ -831,12 +866,13 @@ export function DesignsClient() {
                 ? <p className="design-action-availability" role="status">Loading source post details…</p>
                 : !content
                   ? <div className="design-action-availability" role="alert">
-                      <p>{contentLoadError || "Source post details are unavailable. Retry before publishing or scheduling."}</p>
-                      <button type="button" onClick={() => void loadDesigns()}>Retry loading</button>
+                      <p>{contentLoadErrorId === generatedContentId ? contentLoadError : "Source post details load when you choose an action."}</p>
+                      {contentLoadErrorId === generatedContentId && <button type="button" onClick={() => void loadContentForDesign(generatedContentId)}>Retry loading</button>}
                     </div>
                   : null;
-            const toggleScheduleForm = () => {
+            const toggleScheduleForm = async () => {
               const opening = schedulingDesignId !== selectedDesign.id;
+              if (opening && generatedContentId && !content && !await loadContentForDesign(generatedContentId)) return;
               const timezone = selectedDesign.brand.timezone || "UTC";
               const initialDateTime = opening ? nextScheduleSlot(timezone) : "";
               setSchedulingDesignId(opening ? selectedDesign.id : "");
@@ -847,6 +883,15 @@ export function DesignsClient() {
               setScheduleConfirmation("");
               setError("");
               setNotice("");
+            };
+            const postNow = async () => {
+              if (!generatedContentId) return;
+              const source = content ?? await loadContentForDesign(generatedContentId);
+              if (source) await publishSavedDesignNow(selectedDesign, source);
+            };
+            const regenerateSelectedDesign = async () => {
+              const source = content ?? (generatedContentId ? await loadContentForDesign(generatedContentId) : null);
+              await regenerateDesign(selectedDesign, source ?? undefined);
             };
             const scheduleForm = schedulingDesignId === selectedDesign.id ? scheduleConfirmation ? (
               <div className="design-schedule-form">
@@ -951,8 +996,8 @@ export function DesignsClient() {
               <p className="design-schedule-feedback" role="status">Loading the source post details…</p>
             ) : generatedContentId ? (
               <div className="design-schedule-feedback" role="alert">
-                <p>The source post details are unavailable, so this design cannot be scheduled yet.</p>
-                <button type="button" onClick={() => void loadDesigns()}>Retry loading</button>
+                <p>{contentLoadErrorId === generatedContentId ? contentLoadError : "Load the source post details to schedule this design."}</p>
+                {contentLoadErrorId === generatedContentId && <button type="button" onClick={() => void loadContentForDesign(generatedContentId)}>Retry loading</button>}
               </div>
             ) : (
               <div className="design-schedule-feedback">
@@ -1057,9 +1102,9 @@ export function DesignsClient() {
                         {error && <p className="form-error" role="alert">{error}</p>}
                       </>}
                       modalActions={<>
-                        <button type="button" role="menuitem" disabled={busy || contentLoading || !generatedContentId || !content} onClick={() => { if (content) void publishSavedDesignNow(selectedDesign, content); }}>Post now</button>
-                        <button type="button" role="menuitem" disabled={busy || contentLoading || !generatedContentId || !content} onClick={toggleScheduleForm}>Schedule post</button>
-                        {selectedDesign.designJson.format !== "video" && (content?.request || selectedDesign.designJson.document?.metadata?.prompt) && <button type="button" role="menuitem" disabled={busy} onClick={() => void regenerateDesign(selectedDesign, content)}>Generate new visual</button>}
+                        <button type="button" role="menuitem" disabled={busy || contentLoading || !generatedContentId} onClick={() => void postNow()}>Post now</button>
+                        <button type="button" role="menuitem" disabled={busy || contentLoading || !generatedContentId} onClick={() => void toggleScheduleForm()}>Schedule post</button>
+                        {selectedDesign.designJson.format !== "video" && (generatedContentId || selectedDesign.designJson.document?.metadata?.prompt) && <button type="button" role="menuitem" disabled={busy || contentLoading} onClick={() => void regenerateSelectedDesign()}>Generate new visual</button>}
                         {generatedContentId && <Link href={`/dashboard/content?edit=${encodeURIComponent(generatedContentId)}`} role="menuitem">Edit content</Link>}
                         <button type="button" role="menuitem" disabled={busy} onClick={() => void duplicate(selectedDesign)}>Duplicate design</button>
                         <button type="button" role="menuitem" onClick={() => toggleFavorite(set.id)}>{favorites.includes(set.id) ? "Remove favorite" : "Add favorite"}</button>
@@ -1076,8 +1121,8 @@ export function DesignsClient() {
                         {content?.request && <details className="design-source-brief"><summary>Original creation brief</summary><p>{content.request}</p></details>}
                         {postNowFeedback}
                       </>} modalActions={<>
-                        <button type="button" role="menuitem" disabled={busy || contentLoading || !generatedContentId || !content} onClick={() => { if (content) void publishSavedDesignNow(selectedDesign, content); }}>Post now</button>
-                        <button type="button" role="menuitem" disabled={busy || contentLoading || !generatedContentId || !content} onClick={toggleScheduleForm}>Schedule post</button>
+                        <button type="button" role="menuitem" disabled={busy || contentLoading || !generatedContentId} onClick={() => void postNow()}>Post now</button>
+                        <button type="button" role="menuitem" disabled={busy || contentLoading || !generatedContentId} onClick={() => void toggleScheduleForm()}>Schedule post</button>
                           <button type="button" role="menuitem" disabled={busy} onClick={() => void loadDesignDocument(selectedDesign)}>Load artwork for editing</button>
                         {generatedContentId && <Link href={`/dashboard/content?edit=${encodeURIComponent(generatedContentId)}`} role="menuitem">Edit content</Link>}
                         <button type="button" role="menuitem" disabled={busy} onClick={() => void duplicate(selectedDesign)}>Duplicate design</button>
@@ -1098,6 +1143,7 @@ export function DesignsClient() {
           })}
         </div>
       )}
+      {!loading && hasMoreDesigns && <div className="design-pagination"><button className="button button-outline" type="button" disabled={loadingMoreDesigns} onClick={() => void loadDesigns({ append: true })}>{loadingMoreDesigns ? "Loading designs…" : "Load more designs"}</button></div>}
       {designs.length > 0 && designs.some((design) => design.designJson.demo) && <p className="demo-banner" role="note">Generated layouts and preview images are currently rendered by the built-in demo design provider.</p>}
     </section>
   );

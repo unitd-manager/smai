@@ -75,21 +75,21 @@ export function CalendarClient() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const loadPosts = useCallback(async () => {
+  const loadPosts = useCallback(async (from: string, to: string) => {
     setLoading(true);
     try {
-      const allPosts: CalendarPost[] = [];
-      let offset = 0;
+      const query = new URLSearchParams({
+        brandId: "all",
+        limit: "500",
+        calendar: "true",
+        from,
+        to,
+      });
       const campaignId = new URLSearchParams(window.location.search).get("campaignId")?.trim();
-      const campaignQuery = campaignId ? `&campaignId=${encodeURIComponent(campaignId)}` : "";
-      while (true) {
-        const response = await apiRequest<{ posts: CalendarPost[] }>(`/api/posts?brandId=all&limit=500&offset=${offset}${campaignQuery}`);
-        allPosts.push(...response.posts);
-        if (response.posts.length < 500) break;
-        offset += response.posts.length;
-      }
-      setPosts(allPosts);
-      setError("");
+      if (campaignId) query.set("campaignId", campaignId);
+      const response = await apiRequest<{ posts: CalendarPost[]; hasMore: boolean }>(`/api/posts?${query}`, {}, { timeoutMs: 10_000, maxReadRetries: 1 });
+      setPosts(response.posts);
+      setError(response.hasMore ? "This date range contains more than 500 posts. Switch to week or day view to narrow the results." : "");
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not load calendar posts.");
     } finally {
@@ -103,38 +103,12 @@ export function CalendarClient() {
       setToday(now);
       setMonth(new Date(now.getFullYear(), now.getMonth(), 1));
       setFocusDate(dayKey(now));
-      void loadPosts();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [loadPosts]);
-
-  useEffect(() => {
-    const refreshPosts = () => void loadPosts();
-    window.addEventListener(postsUpdatedEvent, refreshPosts);
-    return () => window.removeEventListener(postsUpdatedEvent, refreshPosts);
-  }, [loadPosts]);
+  }, []);
 
   const platformOptions = useMemo(() => [...new Set(posts.flatMap((post) => post.targets.map((target) => target.platform)))].sort(), [posts]);
   const statusOptions = useMemo(() => [...new Set(posts.map((post) => post.status))].sort(), [posts]);
-  const filteredPosts = useMemo(() => posts
-    .filter((post) => statusFilter === "all" || post.status === statusFilter)
-    .map((post) => platformFilter === "all"
-      ? post
-      : { ...post, targets: post.targets.filter((target) => target.platform === platformFilter) })
-    .filter((post) => platformFilter === "all" || post.targets.length > 0),
-  [platformFilter, posts, statusFilter]);
-
-  const postsByDay = useMemo(() => {
-    const grouped = new Map<string, CalendarPost[]>();
-    for (const post of filteredPosts) {
-      const key = postDayKey(post);
-      const list = grouped.get(key) ?? [];
-      list.push(post);
-      grouped.set(key, list);
-    }
-    return grouped;
-  }, [filteredPosts]);
-
   const days = useMemo(() => {
     const first = new Date(month.getFullYear(), month.getMonth(), 1);
     const start = new Date(first);
@@ -158,6 +132,52 @@ export function CalendarClient() {
       return date;
     });
   }, [calendarView, days, focusDate]);
+
+  const filteredPosts = useMemo(() => posts
+    .filter((post) => {
+      const key = postDayKey(post);
+      return key >= dayKey(visibleDays[0]!) && key <= dayKey(visibleDays[visibleDays.length - 1]!);
+    })
+    .filter((post) => statusFilter === "all" || post.status === statusFilter)
+    .map((post) => platformFilter === "all"
+      ? post
+      : { ...post, targets: post.targets.filter((target) => target.platform === platformFilter) })
+    .filter((post) => platformFilter === "all" || post.targets.length > 0),
+  [platformFilter, posts, statusFilter, visibleDays]);
+
+  const postsByDay = useMemo(() => {
+    const grouped = new Map<string, CalendarPost[]>();
+    for (const post of filteredPosts) {
+      const key = postDayKey(post);
+      const list = grouped.get(key) ?? [];
+      list.push(post);
+      grouped.set(key, list);
+    }
+    return grouped;
+  }, [filteredPosts]);
+
+  const calendarRange = useMemo(() => {
+    if (!visibleDays.length) return null;
+    const from = new Date(`${dayKey(visibleDays[0]!)}T00:00:00.000Z`);
+    from.setUTCDate(from.getUTCDate() - 1);
+    const to = new Date(`${dayKey(visibleDays[visibleDays.length - 1]!)}T00:00:00.000Z`);
+    to.setUTCDate(to.getUTCDate() + 2);
+    return { from: from.toISOString(), to: to.toISOString() };
+  }, [visibleDays]);
+
+  useEffect(() => {
+    if (!today || !calendarRange) return;
+    const timer = window.setTimeout(() => void loadPosts(calendarRange.from, calendarRange.to), 0);
+    return () => window.clearTimeout(timer);
+  }, [calendarRange, loadPosts, today]);
+
+  useEffect(() => {
+    const refreshPosts = () => {
+      if (calendarRange) void loadPosts(calendarRange.from, calendarRange.to);
+    };
+    window.addEventListener(postsUpdatedEvent, refreshPosts);
+    return () => window.removeEventListener(postsUpdatedEvent, refreshPosts);
+  }, [calendarRange, loadPosts]);
 
   const monthLabel = calendarView === "month"
     ? new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(month.getFullYear(), month.getMonth(), 1, 12)))
@@ -200,7 +220,7 @@ export function CalendarClient() {
         body: JSON.stringify({ scheduledAt, timezone: post.timezone }),
       });
       setError("");
-      await loadPosts();
+      if (calendarRange) await loadPosts(calendarRange.from, calendarRange.to);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not reschedule this post.");
     }

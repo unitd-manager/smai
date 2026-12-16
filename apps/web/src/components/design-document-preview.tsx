@@ -53,7 +53,7 @@ export function DesignImagePreview({
   return (
     <>
       <button type="button" className="design-image-preview-trigger" onClick={() => setViewerOpen(true)} aria-label={`Open ${title} preview`}>
-        <img src={previewUrl} alt={title} />
+        <img src={previewUrl} alt={title} loading="lazy" decoding="async" />
       </button>
       {viewerOpen && createPortal(
         <div className="design-lightbox-backdrop media-post-preview-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setViewerOpen(false); }}>
@@ -175,6 +175,8 @@ export function DesignDocumentPreview({
           <img
             src={renderDesignPageSvg(document, pageIndex)}
             alt={`${title}, page ${pageIndex + 1} of ${document.pages.length}`}
+            loading="lazy"
+            decoding="async"
           />
           {document.pages.length > 1 && <span className="design-document-page-count">{pageIndex + 1}/{document.pages.length}</span>}
         </span>

@@ -13,6 +13,7 @@ import { createAiDesignDocument, generateCloudflareArtworkImage, generateCloudfl
 import { recordGeneratedContentVersion } from "../services/content-version-history.js";
 import { getAiGenerationLimit } from "../services/plan-limits.js";
 import { readStoredBytes } from "../services/object-storage.js";
+import { compactImagePreviewUrl } from "../services/image-preview.js";
 
 const router = Router();
 const filterSchema = z.object({
@@ -20,6 +21,8 @@ const filterSchema = z.object({
   brandId: z.string().trim().min(1).optional(),
   library: z.enum(["media", "gallery"]).optional(),
   summary: z.enum(["true"]).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+  offset: z.coerce.number().int().min(0).max(100_000).default(0),
 });
 const editSchema = z.object({
   title: z.string().trim().min(2).max(160).optional(),
@@ -69,28 +72,7 @@ function getProviderErrorDetails(error: unknown) {
 }
 
 async function compactPreviewUrl(designId: string, previewUrl: string | null, maxSourceLength = 1_000_000): Promise<string | null> {
-  if (!previewUrl || previewUrl.length > maxSourceLength) return null;
-  if (previewUrl.length <= 100_000) return previewUrl;
-  const commaIndex = previewUrl.indexOf(",");
-  if (!previewUrl.startsWith("data:image/") || commaIndex < 0) return null;
-  try {
-    const header = previewUrl.slice(0, commaIndex);
-    const payload = previewUrl.slice(commaIndex + 1);
-    const image = header.endsWith(";base64")
-      ? Buffer.from(payload, "base64")
-      : Buffer.from(decodeURIComponent(payload), "utf8");
-    const thumbnail = await sharp(image, { limitInputPixels: 25_000_000 })
-      .resize({ width: 480, height: 480, fit: "inside", withoutEnlargement: true })
-      .webp({ quality: 76 })
-      .toBuffer();
-    return `data:image/webp;base64,${thumbnail.toString("base64")}`;
-  } catch (error) {
-    console.warn("Could not create a compact saved design preview", {
-      designId,
-      detail: error instanceof Error ? error.message : "Unknown image error",
-    });
-    return null;
-  }
+  return compactImagePreviewUrl(previewUrl, maxSourceLength, designId);
 }
 
 async function previewFromSavedDesign(designId: string, workspaceId: string, title: string, format: string): Promise<string | null> {
@@ -490,6 +472,7 @@ router.get("/", async (req, res, next) => {
   try {
     const filter = filterSchema.parse(req.query);
     const brandId = filter.brandId === "all" ? undefined : filter.brandId ?? req.header("x-brand-id") ?? undefined;
+    const limit = filter.limit ?? (filter.summary === "true" ? 30 : 100);
     if (filter.summary === "true") {
       const conditions = [Prisma.sql`d.workspaceId = ${req.workspace!.id}`];
       if (filter.library) conditions.push(Prisma.sql`d.inGallery = ${filter.library === "gallery"}`);
@@ -523,11 +506,10 @@ router.get("/", async (req, res, next) => {
         INNER JOIN Brand b ON b.id = d.brandId
         WHERE ${Prisma.join(conditions, " AND ")}
         ORDER BY d.createdAt DESC, d.id DESC
-        LIMIT 100
+        LIMIT ${limit + 1} OFFSET ${filter.offset}
       `);
-      const designs = [];
-      for (const design of rows) {
-        designs.push({
+      const page = rows.slice(0, limit);
+      const designs = await mapWithConcurrency(page, 4, async (design) => ({
           id: design.id,
           brandId: design.brandId,
           templateId: design.templateId,
@@ -544,10 +526,11 @@ router.get("/", async (req, res, next) => {
             platforms: stringArray(design.platforms),
             ...(design.demo === true || design.demo === 1 || design.demo === "true" ? { demo: true } : {}),
           },
-        });
-      }
+        }));
       res.json({
         designs,
+        hasMore: rows.length > limit,
+        nextOffset: filter.offset + page.length,
       });
       return;
     }
@@ -558,8 +541,9 @@ router.get("/", async (req, res, next) => {
         ...(brandId ? { brandId } : {}),
         ...(filter.status ? { status: filter.status.toUpperCase() } : {}),
       },
-      orderBy: { createdAt: "desc" },
-      take: 100,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: limit + 1,
+      skip: filter.offset,
       select: {
         id: true,
         brandId: true,
@@ -572,7 +556,8 @@ router.get("/", async (req, res, next) => {
         brand: { select: { name: true, timezone: true, kit: { select: { colors: true } } } },
       },
     });
-    const compatibleDesigns = designs.map((design) => {
+    const page = designs.slice(0, limit);
+    const compatibleDesigns = page.map((design) => {
       const colors = Array.isArray(design.brand.kit?.colors)
         ? design.brand.kit.colors.filter((color): color is string => typeof color === "string")
         : [];
@@ -582,7 +567,11 @@ router.get("/", async (req, res, next) => {
       if (!document) throw new Error(`Saved design "${design.id}" has no compatible design document.`);
       return { ...design, designJson: { ...designJson, document } };
     });
-    res.json({ designs: compatibleDesigns });
+    res.json({
+      designs: compatibleDesigns,
+      hasMore: designs.length > limit,
+      nextOffset: filter.offset + page.length,
+    });
   } catch (error) {
     next(error);
   }
