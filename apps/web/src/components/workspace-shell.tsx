@@ -102,6 +102,8 @@ export function WorkspaceShell({
   const redirectingAfterSessionExpiry = useRef(false);
   const navigationRef = useRef<HTMLElement>(null);
   const navigationThumbRef = useRef<HTMLDivElement>(null);
+  const notificationPopoverRef = useRef<HTMLDivElement>(null);
+  const userPopoverRef = useRef<HTMLDivElement>(null);
   const navigationDragStart = useRef<{ pointerY: number; scrollTop: number } | null>(null);
   const [navigationMetrics, setNavigationMetrics] = useState({ scrollTop: 0, scrollHeight: 0, clientHeight: 0 });
 
@@ -114,11 +116,36 @@ export function WorkspaceShell({
       setUser(null);
       setWorkspaces([]);
       setActiveWorkspaceId("");
+      setNotifications([]);
+      setUnreadNotifications(0);
+      setNotificationsOpen(false);
+      setUserMenuOpen(false);
       router.replace("/login");
     };
     window.addEventListener(authSessionExpiredEvent, handleSessionExpired);
     return () => window.removeEventListener(authSessionExpiredEvent, handleSessionExpired);
   }, [router]);
+
+  useEffect(() => {
+    if (!notificationsOpen && !userMenuOpen) return;
+    function dismissOutside(event: PointerEvent) {
+      if (!(event.target instanceof Node)) return;
+      if (!notificationPopoverRef.current?.contains(event.target)) setNotificationsOpen(false);
+      if (!userPopoverRef.current?.contains(event.target)) setUserMenuOpen(false);
+    }
+    function dismissOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setNotificationsOpen(false);
+        setUserMenuOpen(false);
+      }
+    }
+    document.addEventListener("pointerdown", dismissOutside);
+    document.addEventListener("keydown", dismissOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", dismissOutside);
+      document.removeEventListener("keydown", dismissOnEscape);
+    };
+  }, [notificationsOpen, userMenuOpen]);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -282,8 +309,7 @@ export function WorkspaceShell({
     if (item.readAt) return;
     try {
       await apiRequest(`/api/notifications/${encodeURIComponent(item.id)}/read`, { method: "PATCH" });
-      const readAt = new Date().toISOString();
-      setNotifications((current) => current.map((entry) => entry.id === item.id ? { ...entry, readAt } : entry));
+      setNotifications((current) => current.filter((entry) => entry.id !== item.id));
       setUnreadNotifications((count) => Math.max(0, count - 1));
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not mark this notification as read.");
@@ -484,12 +510,16 @@ export function WorkspaceShell({
   }
 
   async function logout() {
+    setNotificationsOpen(false);
+    setUserMenuOpen(false);
     setSigningOut(true);
     setError("");
     try {
       await apiRequest<void>("/api/auth/logout", { method: "POST" });
       window.localStorage.removeItem("united-technologies.workspaceId");
       window.localStorage.removeItem("united-technologies.brandId");
+      setNotifications([]);
+      setUnreadNotifications(0);
       router.replace("/login");
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not sign out.");
@@ -653,7 +683,7 @@ export function WorkspaceShell({
                 {workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
               </select>
             </label>}
-            <div className="topbar-popover-wrap">
+            <div className="topbar-popover-wrap" ref={notificationPopoverRef}>
               <button type="button" className="icon-button notification-button" title="Publishing and workspace notifications" aria-label={`Notifications${unreadNotifications ? `, ${unreadNotifications} unread` : ""}`} aria-expanded={notificationsOpen} onClick={() => setNotificationsOpen((open) => !open)}>
                 <Bell size={19} strokeWidth={2} aria-hidden="true" />
                 {unreadNotifications > 0 && <span className="notification-count">{unreadNotifications > 9 ? "9+" : unreadNotifications}</span>}
@@ -664,10 +694,10 @@ export function WorkspaceShell({
                   <button type="button" key={item.id} className={`notification-item${item.readAt ? "" : " notification-unread"}`} onClick={() => void markNotificationRead(item)}>
                     <strong>{item.title}</strong><span>{item.body}</span><time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString()}</time>
                   </button>
-                ))}</div> : <p className="notification-empty">Publishing and workspace updates will appear here.</p>}
+                ))}</div> : <p className="notification-empty">You’re all caught up.</p>}
               </section>}
             </div>
-            <div className="topbar-popover-wrap">
+            <div className="topbar-popover-wrap" ref={userPopoverRef}>
               <button type="button" className="user-menu-button" aria-expanded={userMenuOpen} onClick={() => {
                 setUserMenuOpen((current) => !current);
                 setToolSearch("");

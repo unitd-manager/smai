@@ -8,13 +8,17 @@ notificationsRouter.use(requireAuth, requireWorkspace);
 
 notificationsRouter.get("/", async (req, res, next) => {
   try {
-    const notifications = await prisma.notification.findMany({
-      where: { workspaceId: req.workspace!.id, userId: req.auth!.userId },
-      orderBy: { createdAt: "desc" },
-      take: 30,
-      select: { id: true, kind: true, title: true, body: true, readAt: true, createdAt: true },
-    });
-    res.json({ notifications, unreadCount: notifications.filter((item) => !item.readAt).length });
+    const where = { workspaceId: req.workspace!.id, userId: req.auth!.userId, readAt: null };
+    const [notifications, unreadCount] = await Promise.all([
+      prisma.notification.findMany({
+        where,
+        orderBy: { createdAt: "desc" },
+        take: 30,
+        select: { id: true, kind: true, title: true, body: true, readAt: true, createdAt: true },
+      }),
+      prisma.notification.count({ where }),
+    ]);
+    res.json({ notifications, unreadCount });
   } catch (error) {
     next(error);
   }

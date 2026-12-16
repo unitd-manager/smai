@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiRequest } from "@/lib/api";
+import { CompactSelect } from "./compact-select";
 import { InboxAutomationPanel } from "./inbox-automation-panel";
 
 type Message = {
@@ -124,9 +125,22 @@ export function InboxClient() {
       ) : (
         <>
           <div className="inbox-account-bar">
-            <label>Connected account<select value={selectedAccountId} onChange={(event) => { setSelectedAccountId(event.target.value); setSelectedConversationId(""); setError(""); }}>
-              {accounts.map((account) => <option key={account.id} value={account.id}>{account.provider === "instagram" ? "Instagram" : "Facebook Page"} · {account.displayName}</option>)}
-            </select></label>
+            <div className="inbox-account-select">
+              <span>Connected account</span>
+              <CompactSelect
+                aria-label="Connected account"
+                value={selectedAccountId}
+                options={accounts.map((account) => ({
+                  value: account.id,
+                  label: `${account.provider === "instagram" ? "Instagram" : "Facebook Page"} · ${account.displayName}`,
+                }))}
+                onValueChange={(accountId) => {
+                  setSelectedAccountId(accountId);
+                  setSelectedConversationId("");
+                  setError("");
+                }}
+              />
+            </div>
             {activeTab === "messages" && <small>{fetchedAt ? `Updated ${formatTime(fetchedAt)} · refreshes every 2 minutes while open` : ""}</small>}
           </div>
           <div className="inbox-tabs" aria-label="Inbox views">
