@@ -31,7 +31,7 @@ export type ThemeSettings = {
 
 export const defaultThemeSettings: ThemeSettings = {
   preset: "midnight-blue-purple",
-  mode: "dark",
+  mode: "light",
   sidebarStyle: "colored",
   density: "comfortable",
   corners: "rounded",
