@@ -451,15 +451,16 @@ html[data-theme-preset] body .app-shell .dashboard-content p:not(.eyebrow) {
   line-height: 1.5;
 }
 
-/* Dashboard container cleanup:
-   - Remove the grouped border and internal dividers from the four summary cards.
-   - Keep outer dashboard containers white and shadowed.
-   - Remove nested row/header borders so cards do not look boxed inside cards.
-   - Preserve active-state accent and primary button behavior. */
+/* Dashboard correction:
+   1. Summary cards are separate white cards with no grouped border or internal dividers.
+   2. Competitor names and evidence occupy separate columns without URL overlap.
+   3. Outer dashboard containers remain white and shadowed. */
 html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-redesign-stats {
   border: 0 !important;
   border-top: 0 !important;
+  border-right: 0 !important;
   border-bottom: 0 !important;
+  border-left: 0 !important;
   background: transparent !important;
   background-image: none !important;
   box-shadow: none !important;
@@ -476,59 +477,32 @@ html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-stat-car
   box-shadow:
     0 10px 26px rgb(38 45 58 / 7%),
     0 2px 7px rgb(38 45 58 / 4%) !important;
-  transition: box-shadow .16s ease, transform .16s ease;
 }
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-stat-card:hover {
-  box-shadow:
-    0 16px 34px rgb(38 45 58 / 10%),
-    0 4px 10px rgb(38 45 58 / 6%) !important;
-  transform: translateY(-2px);
-}
-html[data-theme-mode="light"] body .app-shell-dashboard-home
-  :is(
-    .dashboard-panel,
-    .dashboard-mini-calendar,
-    .dashboard-recent-panel,
-    .dashboard-campaign-panel,
-    .dashboard-insight-card,
-    .dashboard-shortcut-card,
-    .dashboard-creative-card,
-    .dashboard-feature-card,
-    .dashboard-hero-next,
-    .dashboard-more-tools
-  ) {
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-competitor-card .dashboard-competitor-row {
+  min-width: 0;
+  grid-template-columns: minmax(150px, 0.65fr) minmax(0, 1.35fr);
+  align-items: start;
+  gap: 14px;
+  overflow: hidden;
   border: 0 !important;
   background: #ffffff !important;
-  background-image: none !important;
-  box-shadow:
-    0 12px 30px rgb(38 45 58 / 7%),
-    0 2px 7px rgb(38 45 58 / 4%) !important;
-}
-html[data-theme-mode="light"] body .app-shell-dashboard-home
-  :is(
-    .dashboard-panel-heading,
-    .dashboard-insight-card > header,
-    .dashboard-campaign-item,
-    .dashboard-recent-item,
-    .dashboard-upcoming-item,
-    .dashboard-competitor-row,
-    .dashboard-channel-list li,
-    .dashboard-mini-calendar-selection,
-    .dashboard-mini-calendar-posts,
-    .dashboard-status-legend,
-    .dashboard-pipeline-step,
-    .dashboard-recommendation-title,
-    .dashboard-brain-market-signal,
-    .dashboard-autopilot-state
-  ) {
-  border: 0 !important;
-  border-top: 0 !important;
-  border-right: 0 !important;
-  border-bottom: 0 !important;
-  border-left: 0 !important;
-  background: #ffffff !important;
-  background-image: none !important;
   box-shadow: none !important;
+}
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-competitor-card .dashboard-competitor-row > strong,
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-competitor-card .dashboard-competitor-row > span {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  white-space: normal;
+  line-height: 1.5;
+}
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-competitor-card .dashboard-competitor-row > strong {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  text-overflow: ellipsis;
 }
 
 html[data-theme-preset] body .app-shell .dashboard-redesign .dashboard-hero-copy h1 {
@@ -18223,30 +18197,6 @@ html[data-theme-preset] body .app-shell-dashboard-home .dashboard-weekly-card > 
     grid-template-columns: minmax(0, 1fr);
     gap: 5px;
   }
-}
-
-/* Competitor market-signal rows */
-html[data-theme-preset] body .app-shell-dashboard-home .dashboard-competitor-card .dashboard-competitor-row {
-  min-width: 0;
-  align-items: start;
-  gap: 12px;
-  overflow: hidden;
-}
-html[data-theme-preset] body .app-shell-dashboard-home .dashboard-competitor-card .dashboard-competitor-row > strong,
-html[data-theme-preset] body .app-shell-dashboard-home .dashboard-competitor-card .dashboard-competitor-row > span {
-  min-width: 0;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  word-break: normal;
-  white-space: normal;
-  line-height: 1.5;
-}
-html[data-theme-preset] body .app-shell-dashboard-home .dashboard-competitor-card .dashboard-competitor-row > strong {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  text-overflow: ellipsis;
 }
 
 html[data-theme-preset] body .app-shell-dashboard-home .dashboard-campaign-side-panel {
