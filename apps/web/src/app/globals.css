@@ -12295,6 +12295,23 @@ html[data-theme-preset] body .app-shell-dashboard-home .dashboard-recent-item ti
   justify-self: end;
   white-space: nowrap;
 }
+
+/* Recent publishing rows have no individual card/white surface. */
+html[data-theme-preset] body .app-shell-dashboard-home .dashboard-recent-item {
+  border: 0 !important;
+  border-top: 0 !important;
+  border-right: 0 !important;
+  border-bottom: 0 !important;
+  border-left: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+html[data-theme-preset] body .app-shell-dashboard-home .dashboard-recent-mark {
+  background: transparent !important;
+  box-shadow: none !important;
+}
 .dashboard-recent-mark { display: grid; width: 28px; height: 28px; place-items: center; border-radius: 9px; background: var(--studio-blue-bg); color: var(--studio-icon-blue); }
 .dashboard-recent-mark.is-failed { background: color-mix(in srgb, var(--danger, #df6b75) 15%, var(--studio-panel)); color: var(--danger, #df6b75); }
 .dashboard-recent-panel .dashboard-recent-list { margin-top: 8px; }
