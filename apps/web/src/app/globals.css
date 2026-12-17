@@ -19421,3 +19421,31 @@ html[data-theme-mode="light"] body .app-shell-dashboard-home .notification-item:
   background: #fafbfc !important;
   box-shadow: inset 0 0 0 1px #eef1f4;
 }
+
+/* Final summary-card separator correction. These are independent cards:
+   no outer grouped border, no vertical divider, no nested line. */
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-redesign-stats {
+  border: 0 !important;
+  border-top: 0 !important;
+  border-right: 0 !important;
+  border-bottom: 0 !important;
+  border-left: 0 !important;
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  gap: 12px !important;
+}
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-stat-card,
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-stat-card:last-child {
+  border: 0 !important;
+  border-top: 0 !important;
+  border-right: 0 !important;
+  border-bottom: 0 !important;
+  border-left: 0 !important;
+  border-radius: 14px !important;
+  background: #ffffff !important;
+  background-image: none !important;
+  box-shadow:
+    0 10px 26px rgb(38 45 58 / 7%),
+    0 2px 7px rgb(38 45 58 / 4%) !important;
+}
