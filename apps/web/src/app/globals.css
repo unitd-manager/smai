@@ -19367,3 +19367,44 @@ html[data-theme-mode="light"] body .app-shell-dashboard-home .notification-item:
   background: #fafbfc !important;
   box-shadow: inset 0 0 0 1px #eef1f4;
 }
+
+/* Very-light purple accents inside light dashboard cards. */
+html[data-theme-mode="light"] body .app-shell-dashboard-home {
+  --dashboard-card-purple: #faf8ff;
+  --dashboard-card-purple-line: #eeeaf8;
+  --dashboard-card-purple-text: #7863bd;
+  --dashboard-card-purple-icon: #f3effd;
+}
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-stat-card:nth-child(3),
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-insight-card,
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-creative-card,
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-shortcut-card,
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-pipeline-step,
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-feature-card {
+  border-color: var(--dashboard-card-purple-line) !important;
+  background: #ffffff !important;
+  background-image: none !important;
+}
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-stat-card:nth-child(3) .dashboard-stat-icon,
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-insight-card > header > svg,
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-shortcut-icon,
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-feature-icon,
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-pipeline-icon,
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-ai-icon {
+  border: 1px solid #ebe6f7 !important;
+  background: var(--dashboard-card-purple-icon) !important;
+  color: var(--dashboard-card-purple-text) !important;
+  box-shadow: none !important;
+}
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-recommendation-title,
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-brain-market-signal,
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-competitor-row,
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-autopilot-state,
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-post-chip,
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-campaign-item {
+  border-color: var(--dashboard-card-purple-line) !important;
+  background: var(--dashboard-card-purple) !important;
+  background-image: none !important;
+  color: #554c68 !important;
+  box-shadow: none !important;
+}
