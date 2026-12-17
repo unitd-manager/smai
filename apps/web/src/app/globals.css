@@ -451,60 +451,6 @@ html[data-theme-preset] body .app-shell .dashboard-content p:not(.eyebrow) {
   line-height: 1.5;
 }
 
-/* Dashboard correction:
-   1. Summary cards are separate white cards with no grouped border or internal dividers.
-   2. Competitor names and evidence occupy separate columns without URL overlap.
-   3. Outer dashboard containers remain white and shadowed. */
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-redesign-stats {
-  border: 0 !important;
-  border-top: 0 !important;
-  border-right: 0 !important;
-  border-bottom: 0 !important;
-  border-left: 0 !important;
-  background: transparent !important;
-  background-image: none !important;
-  box-shadow: none !important;
-}
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-stat-card {
-  border: 0 !important;
-  border-top: 0 !important;
-  border-right: 0 !important;
-  border-bottom: 0 !important;
-  border-left: 0 !important;
-  border-radius: 14px !important;
-  background: #ffffff !important;
-  background-image: none !important;
-  box-shadow:
-    0 10px 26px rgb(38 45 58 / 7%),
-    0 2px 7px rgb(38 45 58 / 4%) !important;
-}
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-competitor-card .dashboard-competitor-row {
-  min-width: 0;
-  grid-template-columns: minmax(150px, 0.65fr) minmax(0, 1.35fr);
-  align-items: start;
-  gap: 14px;
-  overflow: hidden;
-  border: 0 !important;
-  background: #ffffff !important;
-  box-shadow: none !important;
-}
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-competitor-card .dashboard-competitor-row > strong,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-competitor-card .dashboard-competitor-row > span {
-  min-width: 0;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  word-break: normal;
-  white-space: normal;
-  line-height: 1.5;
-}
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-competitor-card .dashboard-competitor-row > strong {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  text-overflow: ellipsis;
-}
-
 html[data-theme-preset] body .app-shell .dashboard-redesign .dashboard-hero-copy h1 {
   font-size: clamp(32px, 4vw, 48px);
 }
@@ -12310,6 +12256,45 @@ html[data-theme-preset] body .app-shell .dashboard-redesign .dashboard-mini-cale
 html[data-theme-preset] body .app-shell .dashboard-redesign .dashboard-mini-calendar-more { font-size: 11px; }
 html[data-theme-preset] body .app-shell .dashboard-redesign .dashboard-mini-calendar-posts > a.dashboard-mini-calendar-campaign small { font-size: 11px; }
 .dashboard-recent-item { grid-template-columns: 30px minmax(0, 1fr) auto; }
+
+/* Recent publishing rows: clean text alignment, no separator lines. */
+html[data-theme-preset] body .app-shell-dashboard-home .dashboard-recent-list {
+  gap: 0;
+  margin-top: 8px;
+}
+html[data-theme-preset] body .app-shell-dashboard-home .dashboard-recent-item {
+  min-width: 0;
+  min-height: 64px;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  border-top: 0;
+  border-bottom: 0;
+  padding: 10px 0;
+  background: transparent;
+  box-shadow: none;
+}
+html[data-theme-preset] body .app-shell-dashboard-home .dashboard-recent-mark {
+  align-self: center;
+}
+html[data-theme-preset] body .app-shell-dashboard-home .dashboard-recent-copy {
+  align-self: center;
+  min-width: 0;
+  gap: 3px;
+}
+html[data-theme-preset] body .app-shell-dashboard-home .dashboard-recent-copy strong,
+html[data-theme-preset] body .app-shell-dashboard-home .dashboard-recent-copy small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html[data-theme-preset] body .app-shell-dashboard-home .dashboard-recent-item time {
+  align-self: center;
+  justify-self: end;
+  white-space: nowrap;
+}
 .dashboard-recent-mark { display: grid; width: 28px; height: 28px; place-items: center; border-radius: 9px; background: var(--studio-blue-bg); color: var(--studio-icon-blue); }
 .dashboard-recent-mark.is-failed { background: color-mix(in srgb, var(--danger, #df6b75) 15%, var(--studio-panel)); color: var(--danger, #df6b75); }
 .dashboard-recent-panel .dashboard-recent-list { margin-top: 8px; }
@@ -19420,87 +19405,4 @@ html[data-theme-mode="light"] body .app-shell-dashboard-home .notification-item.
 html[data-theme-mode="light"] body .app-shell-dashboard-home .notification-item:hover {
   background: #fafbfc !important;
   box-shadow: inset 0 0 0 1px #eef1f4;
-}
-
-/* Final summary-card separator correction. These are independent cards:
-   no outer grouped border, no vertical divider, no nested line. */
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-redesign-stats {
-  border: 0 !important;
-  border-top: 0 !important;
-  border-right: 0 !important;
-  border-bottom: 0 !important;
-  border-left: 0 !important;
-  background: transparent !important;
-  background-image: none !important;
-  box-shadow: none !important;
-  gap: 12px !important;
-}
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-stat-card,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-stat-card:last-child {
-  border: 0 !important;
-  border-top: 0 !important;
-  border-right: 0 !important;
-  border-bottom: 0 !important;
-  border-left: 0 !important;
-  border-radius: 14px !important;
-  background: #ffffff !important;
-  background-image: none !important;
-  box-shadow:
-    0 10px 26px rgb(38 45 58 / 7%),
-    0 2px 7px rgb(38 45 58 / 4%) !important;
-}
-
-/* Dashboard lower row alignment:
-   Calendar and Recent publishing share one equal-height row.
-   Their own data rows remain completely open, with no internal lines. */
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-schedule-grid {
-  align-items: stretch;
-  gap: 16px;
-}
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-mini-calendar,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-recent-panel {
-  min-height: 470px;
-  height: 470px;
-  border: 1px solid #e8eaf0 !important;
-  border-radius: 14px !important;
-  background: #ffffff !important;
-  background-image: none !important;
-  box-shadow:
-    0 12px 30px rgb(38 45 58 / 7%),
-    0 2px 7px rgb(38 45 58 / 4%) !important;
-}
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-mini-calendar-header,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-mini-calendar-selection,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-recent-list,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-recent-item,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-mini-calendar-posts,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-mini-calendar-campaign {
-  border: 0 !important;
-  border-top: 0 !important;
-  border-right: 0 !important;
-  border-bottom: 0 !important;
-  border-left: 0 !important;
-  background: #ffffff !important;
-  background-image: none !important;
-  box-shadow: none !important;
-}
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-recent-panel {
-  display: flex;
-  flex-direction: column;
-}
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-recent-list {
-  display: grid;
-  flex: 1;
-  align-content: start;
-  gap: 0;
-  margin-top: 8px;
-}
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-recent-item {
-  min-height: 64px;
-  align-items: center;
-  padding-block: 10px;
-}
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-mini-calendar-selection {
-  margin-top: 10px;
-  padding-top: 10px;
 }
