@@ -42,6 +42,8 @@ model Workspace {
   brands                   Brand[]
   socialAccounts           SocialAccount[]
   mediaAssets              MediaAsset[]
+  mediaObjects             MediaObject[]
+  mediaObjectReferences    MediaObjectReference[]
   templates                Template[]
   designs                  Design[]
   generatedContents        GeneratedContent[]
@@ -99,6 +101,8 @@ model Brand {
   strategyValidationRuns   StrategyValidationRun[]
   posts                    Post[]
   videoRenderJobs          VideoRenderJob[]
+  mediaObjects             MediaObject[]
+  mediaObjectReferences    MediaObjectReference[]
 
   @@index([workspaceId, resellerId])
 
@@ -117,6 +121,8 @@ model Site {
   workspace        Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   companyProfiles  CompanyProfile[]
   mediaAssets      MediaAsset[]
+  mediaObjects     MediaObject[]
+  mediaObjectReferences MediaObjectReference[]
   videoRenderJobs  VideoRenderJob[]
   designs          Design[]
   generatedContents GeneratedContent[]
@@ -298,26 +304,82 @@ model SocialAccount {
 }
 
 model MediaAsset {
-  id          String       @id @default(cuid())
-  workspaceId String
-  siteId      String?      @db.VarChar(64)
-  resellerId  String?
-  brandId     String?
-  ownerId     String?
-  inGallery   Boolean      @default(false)
-  fileName    String
-  storageKey  String
-  mimeType    String
-  sizeBytes   BigInt
-  fileData    Bytes?       @db.LongBlob
-  metadata    Json?
-  createdAt   DateTime     @default(now())
-  workspace   Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  site        Site?        @relation(fields: [workspaceId, siteId], references: [workspaceId, siteId], onDelete: Restrict)
-  postTargets PostTarget[]
+  id                    String       @id @default(cuid())
+  workspaceId           String
+  siteId                String?      @db.VarChar(64)
+  resellerId            String?
+  brandId               String?
+  ownerId               String?
+  mediaObjectId         String?      @db.VarChar(64)
+  mediaObjectScopeKey   String?      @db.Char(64)
+  inGallery             Boolean      @default(false)
+  fileName              String
+  storageKey            String
+  mimeType              String
+  sizeBytes             BigInt
+  fileData              Bytes?       @db.LongBlob
+  metadata              Json?
+  createdAt             DateTime     @default(now())
+  workspace             Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  site                  Site?        @relation(fields: [workspaceId, siteId], references: [workspaceId, siteId], onDelete: Restrict)
+  mediaObject           MediaObject? @relation(fields: [mediaObjectScopeKey, mediaObjectId], references: [scopeKey, id], onDelete: Restrict)
+  postTargets           PostTarget[]
 
   @@index([workspaceId, resellerId, createdAt])
   @@index([workspaceId, siteId, createdAt])
+  @@index([mediaObjectScopeKey, mediaObjectId])
+
+}
+
+model MediaObject {
+  id          String    @id @default(cuid()) @db.VarChar(64)
+  workspaceId String
+  siteId      String?   @db.VarChar(64)
+  brandId     String?
+  scopeKey    String    @db.Char(64)
+  sha256      String    @db.Char(64)
+  mimeType    String    @db.VarChar(127)
+  sizeBytes   BigInt
+  storageKey  String    @db.VarChar(1024)
+  status      String    @default("PENDING") @db.VarChar(24)
+  verifiedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  site        Site?     @relation(fields: [siteId], references: [siteId], onDelete: Restrict)
+  brand       Brand?    @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  mediaAssets MediaAsset[]
+  references  MediaObjectReference[]
+
+  @@unique([scopeKey, id])
+  @@unique([scopeKey, sha256])
+  @@index([scopeKey, status])
+  @@index([status, createdAt])
+
+}
+
+model MediaObjectReference {
+  id            String      @id @default(cuid())
+  workspaceId   String
+  siteId        String?     @db.VarChar(64)
+  brandId       String?
+  scopeKey      String      @db.Char(64)
+  mediaObjectId String      @db.VarChar(64)
+  referenceType String      @db.VarChar(32)
+  referenceId   String      @db.VarChar(191)
+  referencePath String      @db.VarChar(191)
+  referenceKey  String      @db.Char(64)
+  ownerKey      String      @db.Char(64)
+  createdAt     DateTime    @default(now())
+  workspace     Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  site          Site?       @relation(fields: [siteId], references: [siteId], onDelete: Restrict)
+  brand         Brand?      @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  mediaObject   MediaObject @relation(fields: [scopeKey, mediaObjectId], references: [scopeKey, id], onDelete: Restrict)
+
+  @@unique([referenceKey])
+  @@index([ownerKey])
+  @@index([scopeKey, mediaObjectId])
 
 }
 

@@ -9,6 +9,7 @@ import { assertInstagramMediaHostingAvailable, listInstagramMediaIds, makeInstag
 import { publishDueJobs } from "../services/publishing.js";
 import { checkPostQuality } from "../services/post-quality.js";
 import { compactImagePreviewUrl } from "../services/image-preview.js";
+import { externalizeEmbeddedMedia, resolveMediaObjectUris, syncMediaObjectReferences } from "../services/media-object-storage.js";
 import type { PrismaClient as TenantPrismaClient } from "../generated/tenant/index.js";
 
 const router = Router();
@@ -233,6 +234,16 @@ router.post("/:id/submit-for-approval", requireWritableWorkspace, async (req, re
           status: "PENDING",
         },
         select: { id: true, status: true, createdAt: true },
+      });
+      const approvalMedia = await tx.postTarget.findMany({
+        where: { workspaceId: req.workspace!.id, postId },
+        select: { media: true },
+      });
+      await syncMediaObjectReferences(tx, {
+        workspaceId: req.workspace!.id,
+        referenceType: "Approval",
+        referenceId: created.id,
+        value: approvalMedia.map(({ media }) => media),
       });
       if (!quality.passed && input.qualityOverrideReason) {
         await tx.auditLog.create({
@@ -495,14 +506,20 @@ router.get("/", async (req, res, next) => {
     const accountById = new Map(connectedAccounts.map((account) => [account.id, account]));
     const designIds = [...new Set(storedPosts.flatMap((post) => post.designId ? [post.designId] : []))];
     const designs = designIds.length > 0
-      ? await prisma.$queryRaw<Array<{ id: string; previewUrl: string | null }>>(Prisma.sql`
-          SELECT id,
+      ? await prisma.$queryRaw<Array<{ id: string; brandId: string; siteId: string | null; previewUrl: string | null }>>(Prisma.sql`
+          SELECT id, brandId, siteId,
             CASE WHEN CHAR_LENGTH(previewUrl) <= 1000000 THEN previewUrl ELSE NULL END AS previewUrl
           FROM Design
           WHERE workspaceId = ${req.workspace!.id} AND id IN (${Prisma.join(designIds)})
         `)
       : [];
-    const previewByDesignId = new Map(designs.map((design) => [design.id, design.previewUrl]));
+    const previewByDesignId = new Map(await Promise.all(designs.map(async (design) => [
+      design.id,
+      await resolveMediaObjectUris(design.previewUrl, req.workspace!.id, "url", {
+        siteId: design.siteId,
+        brandId: design.brandId,
+      }) as string | null,
+    ] as const)));
     const inlinePreviewCache = new Map<string, Promise<string | null>>();
     const compactMediaPreview = (url: string | null) => {
       if (!url?.startsWith("data:image/")) return Promise.resolve(url);
@@ -521,6 +538,10 @@ router.get("/", async (req, res, next) => {
         const sourceMedia = Array.isArray(target.media) ? target.media : target.media === null ? [] : [target.media];
         const media = (await Promise.all(sourceMedia.map(async (item, index) => {
           if (typeof item === "string") {
+            const objectId = /^media-object:\/\/([A-Za-z0-9_-]+)$/.exec(item)?.[1];
+            if (objectId) {
+              return { type: "image", url: `/api/media/objects/${encodeURIComponent(objectId)}/file`, index };
+            }
             const url = await compactMediaPreview(item);
             return url ? { type: "image", url, index } : null;
           }
@@ -544,6 +565,10 @@ router.get("/", async (req, res, next) => {
             }
           }
           if (typeof mediaItem.url !== "string") return null;
+          const objectId = /^media-object:\/\/([A-Za-z0-9_-]+)$/.exec(mediaItem.url)?.[1];
+          if (objectId) {
+            return { type, url: `/api/media/objects/${encodeURIComponent(objectId)}/file`, index };
+          }
           const url = await compactMediaPreview(mediaItem.url);
           return url ? { type, url, index } : null;
         }))).filter((item): item is NonNullable<typeof item> => item !== null);
@@ -688,7 +713,7 @@ router.post("/", requireWritableWorkspace, async (req, res, next) => {
             brandId: content.brandId,
             designJson: { path: "$.generatedContentId", equals: content.id },
           },
-          select: { id: true, title: true, previewUrl: true, designJson: true, brand: { select: { kit: { select: { colors: true } } } } },
+          select: { id: true, siteId: true, brandId: true, title: true, previewUrl: true, designJson: true, brand: { select: { kit: { select: { colors: true } } } } },
         })
       : null;
     if (input.designId && !storedDesign) {
@@ -698,8 +723,14 @@ router.post("/", requireWritableWorkspace, async (req, res, next) => {
     const storedColors = Array.isArray(storedDesign?.brand.kit?.colors)
       ? storedDesign.brand.kit.colors.filter((color): color is string => typeof color === "string")
       : [];
+    const storedDesignJson = storedDesign
+      ? await resolveMediaObjectUris(storedDesign.designJson, req.workspace!.id, "data", {
+          siteId: storedDesign.siteId,
+          brandId: storedDesign.brandId,
+        }) as Prisma.JsonValue
+      : null;
     const document = storedDesign
-      ? getLegacyDesignDocument(storedDesign.designJson, storedDesign.title, storedColors, "post")
+      ? getLegacyDesignDocument(storedDesignJson, storedDesign.title, storedColors, "post")
       : null;
     let design: { id: string; previewUrl: string } | null = null;
     if (storedDesign) {
@@ -817,8 +848,22 @@ router.post("/", requireWritableWorkspace, async (req, res, next) => {
         },
         select: { id: true },
       });
-      await tx.postTarget.createMany({
-        data: input.platforms.map((platform) => ({
+      const targetData = await Promise.all(input.platforms.map(async (platform) => {
+        const media = mediaAsset
+          ? [{ type: importedVideo ? "video" : "image", mediaAssetId: mediaAsset.id }]
+          : videoJob?.outputKey
+            ? [{ type: "video", storageKey: videoJob.outputKey }]
+            : (platform === "Instagram" || platform === "Facebook") && carouselMedia
+              ? carouselMedia
+              : design?.previewUrl ? [design.previewUrl] : Prisma.JsonNull;
+        const persistedMedia = media === Prisma.JsonNull
+          ? Prisma.JsonNull
+          : await externalizeEmbeddedMedia(media, {
+              workspaceId: req.workspace!.id,
+              siteId: req.workspace!.siteId,
+              brandId: content.brandId,
+            }, tx);
+        return {
           workspaceId: req.workspace!.id,
           resellerId: req.workspace!.resellerId,
           postId: created.id,
@@ -828,15 +873,22 @@ router.post("/", requireWritableWorkspace, async (req, res, next) => {
             ? getInstagramCaption(contentData)
             : getPlatformCaption(contentData, platform) ?? contentCaption),
           mediaAssetId: mediaAsset?.id,
-          media: mediaAsset
-            ? [{ type: importedVideo ? "video" : "image", mediaAssetId: mediaAsset.id }]
-            : videoJob?.outputKey
-            ? [{ type: "video", storageKey: videoJob.outputKey }]
-            : (platform === "Instagram" || platform === "Facebook") && carouselMedia
-              ? carouselMedia
-              : design?.previewUrl ? [design.previewUrl] : Prisma.JsonNull,
-        })),
+          media: persistedMedia as Prisma.InputJsonValue | typeof Prisma.JsonNull,
+        };
+      }));
+      await tx.postTarget.createMany({ data: targetData });
+      const targetReferences = await tx.postTarget.findMany({
+        where: { postId: created.id, workspaceId: req.workspace!.id },
+        select: { id: true, media: true },
       });
+      for (const target of targetReferences) {
+        await syncMediaObjectReferences(tx, {
+          workspaceId: req.workspace!.id,
+          referenceType: "PostTarget",
+          referenceId: target.id,
+          value: target.media,
+        });
+      }
       if (!quality.passed && input.qualityOverrideReason) {
         await tx.auditLog.create({
           data: {

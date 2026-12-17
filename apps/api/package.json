@@ -24,7 +24,9 @@
     "tenant:rebuild-existing-test-workspaces": "tsx prisma/rebuild-existing-test-tenants.ts",
     "prisma:seed": "tsx prisma/seed.ts",
     "pretest": "npm run prisma:generate:tenants",
-    "media:backfill:s3": "tsx src/scripts/migrate-media-to-s3.ts"
+    "media:backfill:s3": "tsx src/scripts/migrate-media-to-s3.ts",
+    "media:objects:backfill": "tsx src/scripts/backfill-media-object-references.ts",
+    "media:objects:rollback-compat": "tsx src/scripts/restore-media-object-references.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1169.0",

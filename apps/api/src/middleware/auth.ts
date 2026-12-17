@@ -4,7 +4,11 @@ import jwt, { type JwtPayload } from "jsonwebtoken";
 import { env } from "../env.js";
 import { centralPrisma, prisma } from "../db.js";
 import { attachTenantContext } from "../services/tenant-db.js";
-import { canWriteWorkspace, isCreatorWorkspaceExempt } from "../services/workspace-access.js";
+import {
+  canWriteWorkspace,
+  isBrandAuthorizedForWorkspace,
+  isCreatorWorkspaceExempt,
+} from "../services/workspace-access.js";
 
 export const hashToken = (token: string): string =>
   createHash("sha256").update(token).digest("hex");
@@ -37,6 +41,7 @@ export async function requireWorkspace(req: Request, res: Response, next: NextFu
 
   const requestedId = req.header("x-workspace-id");
   const requestedSiteId = req.header("x-site-id")?.trim() || null;
+  const requestedBrandId = req.header("x-brand-id")?.trim() || null;
   const membership = await centralPrisma.membership.findFirst({
     where: {
       userId: req.auth.userId,
@@ -114,21 +119,31 @@ export async function requireWorkspace(req: Request, res: Response, next: NextFu
       next(error as Parameters<NextFunction>[0]);
       return;
     }
-    if (!requestedSiteId) {
-      next();
-      return;
-    }
-    void prisma.site.findFirst({
-      where: { siteId: requestedSiteId, workspaceId: req.workspace!.id, isActive: true },
-      select: { siteId: true },
-    }).then((site) => {
-      if (!site) {
+    const sitePromise = requestedSiteId
+      ? prisma.site.findFirst({
+          where: { siteId: requestedSiteId, workspaceId: req.workspace!.id, isActive: true },
+          select: { siteId: true },
+        })
+      : Promise.resolve(null);
+    const brandPromise = requestedBrandId
+      ? prisma.brand.findFirst({
+          where: { id: requestedBrandId, workspaceId: req.workspace!.id },
+          select: { id: true, workspaceId: true },
+        })
+      : Promise.resolve(null);
+    void Promise.all([sitePromise, brandPromise]).then(([site, brand]) => {
+      if (requestedSiteId && !site) {
         res.status(404).json({ error: "Site not found in this workspace." });
+        return;
+      }
+      if (requestedBrandId &&
+        !isBrandAuthorizedForWorkspace(req.workspace!.id, requestedBrandId, brand)) {
+        res.status(404).json({ error: "Brand not found in this workspace." });
         return;
       }
       next();
     }).catch(next);
-  }, requestedSiteId);
+  }, requestedSiteId, requestedBrandId);
 }
 
 export async function requireCompleteBrandProfile(req: Request, res: Response, next: NextFunction) {

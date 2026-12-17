@@ -1,4 +1,5 @@
 ﻿import { env } from "../env.js";
+import { prisma } from "../db.js";
 import { decryptSocialToken, encryptSocialToken } from "./social-token-crypto.js";
 import { assertInstagramMediaHostingAvailable, makeInstagramMediaUrl } from "./instagram.js";
 
@@ -16,6 +17,22 @@ type FacebookUser = {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function findMediaObjectId(value: unknown): string | null {
+  if (typeof value === "string") return /^media-object:\/\/([A-Za-z0-9_-]+)$/.exec(value)?.[1] ?? null;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const id = findMediaObjectId(item);
+      if (id) return id;
+    }
+  } else if (isRecord(value)) {
+    for (const item of Object.values(value)) {
+      const id = findMediaObjectId(item);
+      if (id) return id;
+    }
+  }
+  return null;
 }
 
 function getFacebookConfig(redirectUri = env.FACEBOOK_REDIRECT_URI) {
@@ -162,6 +179,8 @@ export async function exchangeFacebookCode(code: string, redirectUri?: string): 
 
 export async function publishFacebookPagePost(input: {
   workspaceId: string;
+  siteId: string | null;
+  brandId: string;
   pageId: string;
   encryptedPageToken: string;
   caption: string;
@@ -173,9 +192,37 @@ export async function publishFacebookPagePost(input: {
   if (media.some((item) => isRecord(item) && item.type === "video")) {
     throw new Error("Facebook Page video publishing is not implemented yet. Save this post as a draft or choose another supported format.");
   }
+  const mediaObjectIds = [...new Set(media.flatMap((item) => {
+    const id = findMediaObjectId(item);
+    return id ? [id] : [];
+  }))];
+  const mediaObjects = mediaObjectIds.length
+    ? await prisma.mediaObject.findMany({
+        where: {
+          workspaceId: input.workspaceId,
+          ...(input.siteId ? { OR: [{ siteId: input.siteId }, { siteId: null }] } : { siteId: null }),
+          id: { in: mediaObjectIds },
+          brandId: input.brandId,
+          status: "READY",
+          deletedAt: null,
+        },
+        select: { id: true, mimeType: true },
+      })
+    : [];
+  if (mediaObjects.length !== mediaObjectIds.length ||
+    mediaObjects.some(({ mimeType }) => !mimeType.startsWith("image/"))) {
+    throw new Error("The referenced media object is unavailable or is not a supported Facebook image.");
+  }
   const mediaCount = media.length > 0 && media.every((item) =>
-    (typeof item === "string" && item.startsWith("data:image/svg+xml;charset=utf-8,")) ||
-    (isRecord(item) && item.type === "image" && typeof item.mediaAssetId === "string"),
+    (typeof item === "string" && (
+      item.startsWith("data:image/svg+xml;charset=utf-8,") ||
+      /^media-object:\/\/[A-Za-z0-9_-]+$/.test(item)
+    )) ||
+    (isRecord(item) && item.type === "image" && (
+      typeof item.mediaAssetId === "string" ||
+      typeof item.mediaObjectId === "string" ||
+      typeof item.src === "string" && /^media-object:\/\/[A-Za-z0-9_-]+$/.test(item.src)
+    )),
   ) ? media.length : 0;
   if (media.length > 0 && (mediaCount === 0 || mediaCount > 10)) {
     throw new Error("Facebook Page posts support text or up to 10 generated or imported images. This media cannot be published through the current adapter.");

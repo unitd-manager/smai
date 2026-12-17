@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { Router, raw } from "express";
@@ -15,10 +15,9 @@ import {
   deleteStoredObject,
   fromObjectStorageKey,
   getStoredObject,
+  hashStoredObject,
   inspectStoredObject,
   isObjectStorageConfigured,
-  putStoredObject,
-  readObjectPrefix,
   readStoredBytes,
   toObjectStorageKey,
 } from "../services/object-storage.js";
@@ -26,9 +25,11 @@ import {
   deleteLocalStoredObject,
   fromLocalStorageKey,
   openLocalStoredObject,
-  putLocalStoredObject,
-  toLocalStorageKey,
 } from "../services/local-media-storage.js";
+import { hasKnownMediaAssetReferences, shouldDeleteStoredMedia } from "../services/media-deletion-safety.js";
+import { registerMediaObject } from "../services/media-object-storage.js";
+import { mediaObjectMatchesAccessScope } from "../services/media-object-scope.js";
+import { runWithTenantContext } from "../services/tenant-db.js";
 
 const router = Router();
 const megabyte = 1024 * 1024;
@@ -39,6 +40,8 @@ const largeUploadIssuer = "united-technologies-large-media-upload";
 const largeUploadClaimsSchema = z.object({
   purpose: z.literal("large-media-upload"),
   workspaceId: z.string().min(1),
+  siteId: z.string().nullable(),
+  brandId: z.string().min(1),
   ownerId: z.string().min(1),
   key: z.string().min(1),
   fileName: z.string().min(1).max(180),
@@ -97,6 +100,7 @@ router.get("/uploads", async (req, res, next) => {
     const assets = await prisma.mediaAsset.findMany({
       where: {
         workspaceId: req.workspace!.id,
+        ...(req.header("x-brand-id") ? { brandId: req.header("x-brand-id")! } : {}),
         OR: [{ storageKey: "database-upload" }, { storageKey: { startsWith: "s3://" } }, { storageKey: { startsWith: "local://" } }],
         ...(library ? { inGallery: library === "gallery" } : {}),
       },
@@ -164,26 +168,28 @@ router.post(
       }
 
       const contentFormat = mimeType.startsWith("image/") ? "post" : mimeType === "video/mp4" ? "video" : null;
-      const localKey = `workspaces/${req.workspace!.id}/media/${randomUUID()}`;
-      const objectKey = isObjectStorageConfigured() ? localKey : null;
-      const storageKey = objectKey ? toObjectStorageKey(objectKey) : toLocalStorageKey(localKey);
-      if (objectKey) {
-        await putStoredObject(objectKey, req.body, mimeType, {
-          workspaceid: req.workspace!.id,
-          ownerid: req.auth!.userId,
-        });
-      } else {
-        await putLocalStoredObject(localKey, req.body);
-      }
+      const mediaObject = await registerMediaObject({
+        workspaceId: req.workspace!.id,
+        siteId: req.workspace!.siteId,
+        brandId: brand.id,
+        bytes: req.body,
+        mimeType,
+        sizeBytes: req.body.length,
+        sha256: createHash("sha256").update(req.body).digest("hex"),
+      });
+      const storageKey = mediaObject.storageKey;
       const result = await (async () => {
         try {
           return await prisma.$transaction(async (tx) => {
             const asset = await tx.mediaAsset.create({
               data: {
                 workspaceId: req.workspace!.id,
+                siteId: req.workspace!.siteId,
                 resellerId: req.workspace!.resellerId,
                 brandId: brand.id,
                 ownerId: req.auth!.userId,
+                mediaObjectId: mediaObject.id,
+                mediaObjectScopeKey: mediaObject.scopeKey,
                 inGallery,
                 fileName,
                 storageKey,
@@ -278,6 +284,8 @@ router.post(
     const uploadToken = jwt.sign({
       purpose: "large-media-upload",
       workspaceId: req.workspace!.id,
+      siteId: req.workspace!.siteId,
+      brandId: brand.id,
       ownerId: req.auth!.userId,
       key,
       fileName,
@@ -314,19 +322,22 @@ router.post(
     }
     const requestedBrandId = req.header("x-brand-id");
     const brand = await prisma.brand.findFirst({
-      where: { workspaceId: claims.workspaceId, ...(requestedBrandId ? { id: requestedBrandId } : {}) },
-      orderBy: { createdAt: "asc" },
+      where: { workspaceId: claims.workspaceId, id: claims.brandId },
       select: { id: true },
-      },
-    );
+    });
     if (!brand) {
       res.status(404).json({ error: "The selected brand is no longer available." });
+      return;
+    }
+    if ((requestedBrandId && requestedBrandId !== claims.brandId) ||
+      req.workspace!.siteId !== claims.siteId) {
+      res.status(403).json({ error: "The selected brand or site does not match this upload session." });
       return;
     }
 
     const storageKey = toObjectStorageKey(claims.key);
     const existing = await prisma.mediaAsset.findFirst({
-      where: { workspaceId: claims.workspaceId, storageKey },
+      where: { workspaceId: claims.workspaceId, brandId: claims.brandId, storageKey },
       select: { id: true, fileName: true, mimeType: true, sizeBytes: true, brandId: true, metadata: true, createdAt: true },
     });
     if (existing) {
@@ -347,22 +358,36 @@ router.post(
       res.status(400).json({ error: "The uploaded object does not match the signed upload details." });
       return;
     }
-    if (!isAllowedFile(await readObjectPrefix(claims.key), claims.mimeType)) {
+    const hash = await hashStoredObject(claims.key);
+    if (hash.sizeBytes !== claims.sizeBytes || !isAllowedFile(hash.prefix, claims.mimeType)) {
       res.status(415).json({ error: "The file content does not match its declared type or is damaged." });
       return;
     }
+    const mediaObject = await registerMediaObject({
+      workspaceId: claims.workspaceId,
+      siteId: claims.siteId,
+      brandId: claims.brandId,
+      storageKey,
+      mimeType: claims.mimeType,
+      sizeBytes: hash.sizeBytes,
+      sha256: hash.sha256,
+    });
+    const resolvedStorageKey = mediaObject.storageKey;
 
     const contentFormat = claims.mimeType.startsWith("image/") ? "post" : claims.mimeType === "video/mp4" ? "video" : null;
     const result = await prisma.$transaction(async (tx) => {
       const asset = await tx.mediaAsset.create({
         data: {
           workspaceId: claims.workspaceId,
+          siteId: claims.siteId,
           resellerId: req.workspace!.resellerId,
           brandId: brand.id,
           ownerId: claims.ownerId,
+          mediaObjectId: mediaObject.id,
+          mediaObjectScopeKey: mediaObject.scopeKey,
           inGallery: claims.inGallery,
           fileName: claims.fileName,
-          storageKey,
+          storageKey: resolvedStorageKey,
           mimeType: claims.mimeType,
           sizeBytes: BigInt(claims.sizeBytes),
         },
@@ -422,6 +447,7 @@ router.get("/uploads/:id/thumbnail", async (req, res, next) => {
       where: {
         id,
         workspaceId: req.workspace!.id,
+        ...(req.header("x-brand-id") ? { brandId: req.header("x-brand-id")! } : {}),
         OR: [{ storageKey: "database-upload" }, { storageKey: { startsWith: "s3://" } }, { storageKey: { startsWith: "local://" } }],
       },
       select: { mimeType: true, fileData: true, storageKey: true, sizeBytes: true },
@@ -462,6 +488,7 @@ router.get("/uploads/:id/file", async (req, res, next) => {
       where: {
         id,
         workspaceId: req.workspace!.id,
+        ...(req.header("x-brand-id") ? { brandId: req.header("x-brand-id")! } : {}),
         OR: [{ storageKey: "database-upload" }, { storageKey: { startsWith: "s3://" } }, { storageKey: { startsWith: "local://" } }],
       },
       select: { fileName: true, mimeType: true, fileData: true, storageKey: true, sizeBytes: true },
@@ -526,6 +553,70 @@ router.get("/uploads/:id/file", async (req, res, next) => {
   }
 });
 
+router.get("/objects/:id/file", async (req, res, next) => {
+  try {
+    const id = z.string().min(1).parse(req.params.id);
+    const object = await prisma.mediaObject.findFirst({
+      where: { id, workspaceId: req.workspace!.id, status: "READY", deletedAt: null },
+      select: { mimeType: true, storageKey: true, sizeBytes: true, workspaceId: true, siteId: true, brandId: true },
+    });
+    const requestedScope = {
+      workspaceId: req.workspace!.id,
+      siteId: req.workspace!.siteId,
+      brandId: req.header("x-brand-id")?.trim() || null,
+    };
+    if (!object || !mediaObjectMatchesAccessScope(object, requestedScope)) {
+      res.status(404).json({ error: "Media object not found." });
+      return;
+    }
+    res.set({
+      "Cache-Control": "private, no-store",
+      "Content-Type": object.mimeType,
+      "Cross-Origin-Resource-Policy": "cross-origin",
+      "X-Content-Type-Options": "nosniff",
+    });
+    const objectKey = fromObjectStorageKey(object.storageKey);
+    if (objectKey) {
+      const range = req.header("range");
+      if (range && !/^bytes=\d*-\d*$/.test(range)) {
+        res.status(416).setHeader("Content-Range", `bytes */${object.sizeBytes}`);
+        res.end();
+        return;
+      }
+      const stored = await getStoredObject(objectKey, range);
+      if (!stored.Body) {
+        res.status(404).json({ error: "Media object is no longer available." });
+        return;
+      }
+      res.setHeader("Accept-Ranges", "bytes");
+      if (stored.ContentLength !== undefined) res.setHeader("Content-Length", stored.ContentLength);
+      if (stored.ContentRange) res.setHeader("Content-Range", stored.ContentRange);
+      if (stored.$metadata.httpStatusCode) res.status(stored.$metadata.httpStatusCode);
+      await pipeline(Readable.from(stored.Body.transformToWebStream() as AsyncIterable<Uint8Array>), res);
+      return;
+    }
+    const localKey = fromLocalStorageKey(object.storageKey);
+    if (!localKey) throw new Error("Media object has an unsupported storage key.");
+    try {
+      const local = await openLocalStoredObject(localKey, req.header("range"));
+      res.setHeader("Accept-Ranges", "bytes");
+      res.setHeader("Content-Length", local.contentLength);
+      if (local.contentRange) res.setHeader("Content-Range", local.contentRange);
+      res.status(local.statusCode);
+      await pipeline(local.stream, res);
+    } catch (error) {
+      if (error instanceof RangeError) {
+        res.status(416).setHeader("Content-Range", `bytes */${object.sizeBytes}`);
+        res.end();
+        return;
+      }
+      throw error;
+    }
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.delete("/uploads/:id", requireWritableWorkspace, async (req, res, next) => {
   try {
     const id = z.string().min(1).parse(req.params.id);
@@ -533,31 +624,113 @@ router.delete("/uploads/:id", requireWritableWorkspace, async (req, res, next) =
       where: {
         id,
         workspaceId: req.workspace!.id,
+        ...(req.header("x-brand-id") ? { brandId: req.header("x-brand-id")! } : {}),
         OR: [{ storageKey: "database-upload" }, { storageKey: { startsWith: "s3://" } }, { storageKey: { startsWith: "local://" } }],
       },
-      select: { id: true, storageKey: true },
+      select: { id: true, storageKey: true, mediaObjectId: true },
     });
     if (!asset) {
       res.status(404).json({ error: "Imported file not found." });
       return;
     }
+    if (asset.mediaObjectId) {
+      res.status(409).json({ error: "This file is managed by a shared media object and cannot be deleted yet." });
+      return;
+    }
+    const sharedMediaObject = await runWithTenantContext(
+      req.workspace!.id,
+      () => prisma.mediaObject.findFirst({
+        where: { workspaceId: req.workspace!.id, storageKey: asset.storageKey },
+        select: { id: true },
+      }),
+    );
+    if (sharedMediaObject) {
+      res.status(409).json({ error: "This file is shared by a media object and cannot be deleted yet." });
+      return;
+    }
     const deletion = await prisma.$transaction(async (tx) => {
-      const referenced = await tx.postTarget.count({
-        where: { workspaceId: req.workspace!.id, mediaAssetId: id },
+      const [
+        postTarget,
+        videoJob,
+        brandLogo,
+        generatedVisual,
+        design,
+        designVersion,
+        sharedStorageKey,
+      ] = await Promise.all([
+        tx.postTarget.findFirst({
+          where: {
+            workspaceId: req.workspace!.id,
+            OR: [
+              { mediaAssetId: id },
+              { media: { array_contains: [{ mediaAssetId: id }] } },
+              { media: { path: "$.mediaAssetId", equals: id } },
+              { media: { array_contains: [{ storageKey: asset.storageKey }] } },
+              { media: { path: "$.storageKey", equals: asset.storageKey } },
+            ],
+          },
+          select: { id: true },
+        }),
+        tx.videoRenderJob.findFirst({
+          where: {
+            workspaceId: req.workspace!.id,
+            OR: [
+              { inputJson: { path: "$.sourceAssetId", equals: id } },
+              { inputJson: { path: "$.sourceVideoAssetId", equals: id } },
+              { inputJson: { path: "$.voiceSampleAssetId", equals: id } },
+              { outputKey: asset.storageKey },
+            ],
+          },
+          select: { id: true },
+        }),
+        tx.brandKit.findFirst({
+          where: { workspaceId: req.workspace!.id, logoUrl: `media://${id}` },
+          select: { id: true },
+        }),
+        tx.generatedContent.findFirst({
+          where: {
+            workspaceId: req.workspace!.id,
+            contentJson: { path: "$.mediaAssetIds", array_contains: [id] },
+          },
+          select: { id: true },
+        }),
+        tx.design.findFirst({
+          where: {
+            workspaceId: req.workspace!.id,
+            OR: [
+              { designJson: { path: "$.visualAssetId", equals: id } },
+              { designJson: { path: "$.mediaAssetIds", array_contains: [id] } },
+            ],
+          },
+          select: { id: true },
+        }),
+        tx.contentVersion.findFirst({
+          where: {
+            workspaceId: req.workspace!.id,
+            OR: [
+              { snapshot: { path: "$.mediaAssetIds", array_contains: [id] } },
+              { snapshot: { path: "$.designJson.visualAssetId", equals: id } },
+              { snapshot: { path: "$.designJson.mediaAssetIds", array_contains: [id] } },
+            ],
+          },
+          select: { id: true },
+        }),
+        tx.mediaAsset.findFirst({
+          where: { workspaceId: req.workspace!.id, id: { not: id }, storageKey: asset.storageKey },
+          select: { id: true },
+        }),
+      ]);
+      const hasKnownReferences = hasKnownMediaAssetReferences({
+        postTarget: Boolean(postTarget),
+        videoJob: Boolean(videoJob),
+        brandLogo: Boolean(brandLogo),
+        generatedVisual: Boolean(generatedVisual),
+        design: Boolean(design),
+        designVersion: Boolean(designVersion),
       });
-      if (referenced) return { deleted: false, reason: "post" as const };
-      const activeVideoReference = await tx.videoRenderJob.count({
-        where: {
-          workspaceId: req.workspace!.id,
-          status: { in: ["QUEUED", "PROCESSING"] },
-          OR: [
-            { inputJson: { path: "$.sourceAssetId", equals: id } },
-            { inputJson: { path: "$.sourceVideoAssetId", equals: id } },
-            { inputJson: { path: "$.voiceSampleAssetId", equals: id } },
-          ],
-        },
-      });
-      if (activeVideoReference) return { deleted: false, reason: "video" as const };
+      if (hasKnownReferences) {
+        return { deleted: false, reason: videoJob ? "video" as const : "reference" as const };
+      }
       await tx.generatedContent.deleteMany({
         where: {
           workspaceId: req.workspace!.id,
@@ -571,18 +744,33 @@ router.delete("/uploads/:id", requireWritableWorkspace, async (req, res, next) =
           OR: [{ storageKey: "database-upload" }, { storageKey: { startsWith: "s3://" } }, { storageKey: { startsWith: "local://" } }],
         },
       });
-      return { deleted: result.count === 1, reason: null };
+      if (result.count !== 1) return { deleted: false, reason: "missing" as const };
+      return {
+        deleted: true as const,
+        deletePhysicalObject: shouldDeleteStoredMedia({
+          mediaObjectId: asset.mediaObjectId,
+          hasKnownReferences,
+          sharedStorageKey: Boolean(sharedStorageKey),
+        }),
+      };
     });
     if (!deletion.deleted) {
-      res.status(409).json({ error: deletion.reason === "video"
-        ? "This file is being used by a queued or rendering video. Wait for the job to finish or cancel it before deleting the file."
-        : "This file is attached to a queued or published post. Remove the post record before deleting the file." });
+      const error = deletion.reason === "video"
+        ? "This file is referenced by a video job. Remove the job reference before deleting the file."
+        : deletion.reason === "reference"
+          ? "This file is still used by saved content, a brand logo, or a media object reference."
+          : deletion.reason === "missing"
+            ? "This file was already deleted."
+            : "This file is attached to a queued or published post. Remove the post record before deleting the file.";
+      res.status(409).json({ error });
       return;
     }
-    const objectKey = fromObjectStorageKey(asset.storageKey);
-    if (objectKey) await deleteStoredObject(objectKey);
-    const localKey = fromLocalStorageKey(asset.storageKey);
-    if (localKey) await deleteLocalStoredObject(localKey);
+    if (deletion.deletePhysicalObject) {
+      const objectKey = fromObjectStorageKey(asset.storageKey);
+      if (objectKey) await deleteStoredObject(objectKey);
+      const localKey = fromLocalStorageKey(asset.storageKey);
+      if (localKey) await deleteLocalStoredObject(localKey);
+    }
     res.status(204).end();
   } catch (error) {
     next(error);

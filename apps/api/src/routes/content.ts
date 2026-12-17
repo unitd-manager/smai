@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import sharp from "sharp";
 import { createDesignDocument, renderDesignPageSvg, type DesignDocument } from "@united-technologies/shared/design-document";
 import { Prisma } from "@prisma/client";
@@ -18,22 +18,10 @@ import { starterTemplates } from "../services/template-library.js";
 import { getBusinessContext } from "../services/business-context.js";
 import { recordDesignVersion, recordGeneratedContentVersion } from "../services/content-version-history.js";
 import { getAiGenerationLimit } from "../services/plan-limits.js";
-import {
-  deleteStoredObject,
-  fromObjectStorageKey,
-  isObjectStorageConfigured,
-  putStoredObject,
-  readStoredBytes,
-  toObjectStorageKey,
-} from "../services/object-storage.js";
-import {
-  deleteLocalStoredObject,
-  fromLocalStorageKey,
-  putLocalStoredObject,
-  toLocalStorageKey,
-} from "../services/local-media-storage.js";
+import { readStoredBytes } from "../services/object-storage.js";
 import { createAiComposedDesign } from "../services/design-composition.js";
 import { createAiDesignDocument, generateCloudflareArtworkImage, generateGroqSvgDesign, imageAspectRatio, imageDesignFormats, isPhotorealisticArtworkRequested, selectArtworkProviders, type ArtworkGenerationProvider, type DesignCopy } from "../services/design-image-generator.js";
+import { externalizeEmbeddedMedia, registerMediaObject, resolveMediaObjectUris, syncMediaObjectReferences } from "../services/media-object-storage.js";
 
 const router = Router();
 const templateMatchesFormat = (templateFormat: string | undefined, format: string) =>
@@ -117,51 +105,36 @@ function designCopyForAsset(asset: GeneratedAsset): DesignCopy {
 type StoredVisual = {
   id: string;
   storageKey: string;
-  objectStorage: boolean;
+  mediaObjectId: string;
+  mediaObjectScopeKey: string;
 };
 
-async function removeStoredVisuals(visuals: StoredVisual[]) {
-  for (const visual of visuals) {
-    try {
-      if (visual.objectStorage) {
-        const key = fromObjectStorageKey(visual.storageKey);
-        if (key) await deleteStoredObject(key);
-      } else {
-        const key = fromLocalStorageKey(visual.storageKey);
-        if (key) await deleteLocalStoredObject(key);
-      }
-    } catch (error) {
-      console.error("Could not remove an unused generated visual.", {
-        storageKey: visual.storageKey,
-        error: error instanceof Error ? error.message : "Unexpected cleanup error.",
-      });
-    }
-  }
-}
-
-async function storeGeneratedVisuals(workspaceId: string, images: Map<string, Buffer>) {
+async function storeGeneratedVisuals(
+  workspaceId: string,
+  siteId: string | null,
+  brandId: string,
+  images: Map<string, Buffer>,
+  tx: Prisma.TransactionClient,
+) {
   const visuals = new Map<string, StoredVisual>();
-  const stored: StoredVisual[] = [];
-  const objectStorage = isObjectStorageConfigured();
-  try {
-    for (const [format, image] of images) {
-      const id = randomUUID();
-      const key = `workspaces/${workspaceId}/media/${id}`;
-      const storageKey = objectStorage ? toObjectStorageKey(key) : toLocalStorageKey(key);
-      const visual = { id, storageKey, objectStorage };
-      stored.push(visual);
-      if (objectStorage) {
-        await putStoredObject(key, image, "image/webp", { workspaceid: workspaceId, source: "generated-design" });
-      } else {
-        await putLocalStoredObject(key, image);
-      }
-      visuals.set(format, visual);
-    }
-  } catch (error) {
-    await removeStoredVisuals(stored);
-    throw error;
+  for (const [format, image] of images) {
+    const object = await registerMediaObject({
+      workspaceId,
+      siteId,
+      brandId,
+      bytes: image,
+      mimeType: "image/webp",
+      sizeBytes: image.length,
+      sha256: createHash("sha256").update(image).digest("hex"),
+    }, tx);
+    visuals.set(format, {
+      id: randomUUID(),
+      storageKey: object.storageKey,
+      mediaObjectId: object.id,
+      mediaObjectScopeKey: object.scopeKey,
+    });
   }
-  return { visuals, stored };
+  return visuals;
 }
 
 const artworkLayouts = ["editorial", "split", "bold", "collage", "framed", "magazine", "type-led", "triptych", "spotlight", "grid"] as const;
@@ -681,10 +654,6 @@ router.post("/generate", requireWritableWorkspace, async (req, res, next) => {
       return;
     }
 
-    const { visuals: storedVisuals, stored: stagedVisuals } = await storeGeneratedVisuals(
-      req.workspace!.id,
-      visualBuffersByFormat,
-    );
     const saved = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM Workspace WHERE id = ${req.workspace!.id} FOR UPDATE`;
       const currentUsage = await tx.generatedContent.count({
@@ -697,6 +666,13 @@ router.post("/generate", requireWritableWorkspace, async (req, res, next) => {
       if (generationLimit !== null && currentUsage + generated.length > generationLimit) {
         return { limitReached: true as const, used: currentUsage, items: [] };
       }
+      const storedVisuals = await storeGeneratedVisuals(
+        req.workspace!.id,
+        req.workspace!.siteId,
+        brand.id,
+        visualBuffersByFormat,
+        tx,
+      );
       const items = [];
       for (const asset of generated) {
         const template = requestedTemplate ?? preferredTemplates.get(asset.format);
@@ -713,26 +689,34 @@ router.post("/generate", requireWritableWorkspace, async (req, res, next) => {
               callToAction: graphicCopy.callToAction,
             }
           : undefined;
+        const contentJson = await externalizeEmbeddedMedia({
+          ...asset,
+          ...(imageDesignFormats.includes(asset.format as (typeof imageDesignFormats)[number]) ? { graphicCopy } : {}),
+          ...(posterText ? { posterText } : {}),
+          ...(asset.format === "video" && input.videoBrief ? { videoBrief: input.videoBrief } : {}),
+          platforms: input.platforms,
+          tone: input.tone || brand.profile?.tone || "warm and confident",
+          language: input.language,
+        }, { workspaceId: req.workspace!.id, siteId: req.workspace!.siteId, brandId: brand.id }, tx);
         const content = await tx.generatedContent.create({
           data: {
             workspaceId: req.workspace!.id,
+            siteId: req.workspace!.siteId,
             resellerId: req.workspace!.resellerId,
             brandId: brand.id,
             ...(input.automationKey ? { automationKey: input.automationKey } : {}),
             request: input.idea || null,
-            contentJson: {
-              ...asset,
-              ...(imageDesignFormats.includes(asset.format as (typeof imageDesignFormats)[number]) ? { graphicCopy } : {}),
-              ...(posterText ? { posterText } : {}),
-              ...(asset.format === "video" && input.videoBrief ? { videoBrief: input.videoBrief } : {}),
-              platforms: input.platforms,
-              tone: input.tone || brand.profile?.tone || "warm and confident",
-              language: input.language,
-            },
+            contentJson: contentJson as Prisma.InputJsonValue,
             provider: provider.name,
             model: provider.model,
           },
           select: { id: true, contentJson: true, provider: true, createdAt: true },
+        });
+        await syncMediaObjectReferences(tx, {
+          workspaceId: req.workspace!.id,
+          referenceType: "GeneratedContent",
+          referenceId: content.id,
+          value: contentJson,
         });
         await recordGeneratedContentVersion(tx, {
           workspaceId: req.workspace!.id,
@@ -754,6 +738,8 @@ router.post("/generate", requireWritableWorkspace, async (req, res, next) => {
                 resellerId: req.workspace!.resellerId,
                 brandId: brand.id,
                 ownerId: req.auth!.userId,
+                mediaObjectId: storedVisual.mediaObjectId,
+                mediaObjectScopeKey: storedVisual.mediaObjectScopeKey,
                 inGallery: false,
                 fileName: `${asset.title.replace(/[\\/:*?"<>|]/g, "-").slice(0, 170) || "generated-design"}.webp`,
                 storageKey: storedVisual.storageKey,
@@ -801,10 +787,20 @@ router.post("/generate", requireWritableWorkspace, async (req, res, next) => {
                   })),
                 }
               : fallbackDocument;
-            const previewUrl = renderDesignPageSvg(document);
-            return tx.design.create({
+            const persistedDocument = await externalizeEmbeddedMedia(document, {
+              workspaceId: req.workspace!.id,
+              siteId: req.workspace!.siteId,
+              brandId: brand.id,
+            }, tx);
+            const previewUrl = await externalizeEmbeddedMedia(renderDesignPageSvg(document), {
+              workspaceId: req.workspace!.id,
+              siteId: req.workspace!.siteId,
+              brandId: brand.id,
+            }, tx);
+            const design = await tx.design.create({
               data: {
                 workspaceId: req.workspace!.id,
+                siteId: req.workspace!.siteId,
                 resellerId: req.workspace!.resellerId,
                 brandId: brand.id,
                 templateId: appliesTemplate ? template?.id ?? null : null,
@@ -813,16 +809,23 @@ router.post("/generate", requireWritableWorkspace, async (req, res, next) => {
                   generatedContentId: content.id,
                   format: asset.format,
                   platforms: input.platforms,
-                  document,
+                  document: persistedDocument,
                   variant,
                   ...(visualAsset ? { visualAssetId: visualAsset.id } : {}),
                   template: previewTemplate ?? null,
-                },
-                previewUrl,
+                } as Prisma.InputJsonValue,
+                previewUrl: typeof previewUrl === "string" ? previewUrl : null,
                 status: "DRAFT",
               },
               select: { id: true, title: true, previewUrl: true, designJson: true, status: true },
             });
+            await syncMediaObjectReferences(tx, {
+              workspaceId: req.workspace!.id,
+              referenceType: "Design",
+              referenceId: design.id,
+              value: { designJson: design.designJson, previewUrl: design.previewUrl },
+            });
+            return design;
           }),
         );
         for (const design of designs) {
@@ -843,14 +846,12 @@ router.post("/generate", requireWritableWorkspace, async (req, res, next) => {
       }
       return { limitReached: false as const, used: currentUsage + generated.length, items };
     }, { maxWait: 10_000, timeout: 30_000 }).catch((error: unknown) => {
-      console.error("Could not confirm generated content metadata; stored visuals were retained.", {
+      console.error("Could not confirm generated content metadata; stored media objects were retained.", {
         workspaceId: req.workspace!.id,
-        mediaAssetIds: stagedVisuals.map(({ id }) => id),
       });
       throw error;
     });
     if (saved.limitReached) {
-      await removeStoredVisuals(stagedVisuals);
       if (generationLimit === null) throw new Error("Unrestricted trial generation was incorrectly limited.");
       res.status(403).json({
         error: `This workspace has reached its ${generationLimit} monthly generation limit.`,
@@ -876,7 +877,11 @@ router.post("/generate", requireWritableWorkspace, async (req, res, next) => {
       ...(designWarnings.length ? { designWarnings } : {}),
       generatedCount: generated.length,
       usage: { used: saved.used, limit: generationLimit },
-      items: saved.items,
+      items: await Promise.all(saved.items.map((item) =>
+        resolveMediaObjectUris(item, req.workspace!.id, "url", {
+          siteId: req.workspace!.siteId,
+          brandId: brand.id,
+        }))),
     });
   } catch (error) {
     next(error);
@@ -1021,13 +1026,18 @@ router.get("/:id", async (req, res, next) => {
     const id = z.string().min(1).parse(req.params.id);
     const item = await prisma.generatedContent.findFirst({
       where: { id, workspaceId: req.workspace!.id },
-      select: { id: true, contentJson: true, request: true, provider: true, status: true, createdAt: true },
+      select: { id: true, siteId: true, brandId: true, contentJson: true, request: true, provider: true, status: true, createdAt: true },
     });
     if (!item) {
       res.status(404).json({ error: "Saved content was not found in this workspace." });
       return;
     }
-    res.json({ item });
+    res.json({
+      item: await resolveMediaObjectUris(item, req.workspace!.id, "url", {
+        siteId: item.siteId,
+        brandId: item.brandId,
+      }),
+    });
   } catch (error) {
     next(error);
   }
@@ -1038,7 +1048,7 @@ router.get("/:id/versions", async (req, res, next) => {
     const contentId = z.string().min(1).parse(req.params.id);
     const content = await prisma.generatedContent.findFirst({
       where: { id: contentId, workspaceId: req.workspace!.id },
-      select: { id: true },
+      select: { id: true, siteId: true, brandId: true },
     });
     if (!content) {
       res.status(404).json({ error: "Generated content was not found." });
@@ -1050,7 +1060,13 @@ router.get("/:id/versions", async (req, res, next) => {
       take: 100,
       select: { id: true, version: true, snapshot: true, note: true, createdAt: true },
     });
-    res.json({ versions });
+    res.json({
+      versions: await Promise.all(versions.map((version) =>
+        resolveMediaObjectUris(version, req.workspace!.id, "url", {
+          siteId: content.siteId,
+          brandId: content.brandId,
+        }))),
+    });
   } catch (error) {
     next(error);
   }
@@ -1063,7 +1079,7 @@ router.post("/:id/versions/:version/restore", requireWritableWorkspace, async (r
     const [current, version] = await Promise.all([
       prisma.generatedContent.findFirst({
         where: { id: contentId, workspaceId: req.workspace!.id },
-        select: { id: true, contentJson: true },
+        select: { id: true, brandId: true, contentJson: true },
       }),
       prisma.contentVersion.findFirst({
         where: { workspaceId: req.workspace!.id, generatedContentId: contentId, version: versionNumber },
@@ -1082,7 +1098,7 @@ router.post("/:id/versions/:version/restore", requireWritableWorkspace, async (r
       await tx.$queryRaw`SELECT id FROM GeneratedContent WHERE id = ${contentId} FOR UPDATE`;
       const lockedCurrent = await tx.generatedContent.findFirst({
         where: { id: contentId, workspaceId: req.workspace!.id },
-        select: { contentJson: true },
+        select: { siteId: true, brandId: true, contentJson: true },
       });
       if (!lockedCurrent || !isJsonRecord(lockedCurrent.contentJson)) {
         throw new Error("Generated content was removed before its version could be restored.");
@@ -1094,10 +1110,21 @@ router.post("/:id/versions/:version/restore", requireWritableWorkspace, async (r
         snapshot: lockedCurrent.contentJson as Prisma.InputJsonValue,
         note: `Before restoring version ${versionNumber}`,
       });
+      const restoredJson = await externalizeEmbeddedMedia(version.snapshot, {
+        workspaceId: req.workspace!.id,
+        siteId: lockedCurrent.siteId,
+        brandId: lockedCurrent.brandId,
+      }, tx);
       const restored = await tx.generatedContent.update({
         where: { id: contentId },
-        data: { contentJson: version.snapshot as Prisma.InputJsonValue },
-        select: { id: true, contentJson: true, status: true },
+        data: { contentJson: restoredJson as Prisma.InputJsonValue },
+        select: { id: true, siteId: true, brandId: true, contentJson: true, status: true },
+      });
+      await syncMediaObjectReferences(tx, {
+        workspaceId: req.workspace!.id,
+        referenceType: "GeneratedContent",
+        referenceId: contentId,
+        value: restored.contentJson,
       });
       await tx.auditLog.create({
         data: {
@@ -1111,7 +1138,12 @@ router.post("/:id/versions/:version/restore", requireWritableWorkspace, async (r
       });
       return restored;
     });
-    res.json({ item: updated });
+    res.json({
+      item: await resolveMediaObjectUris(updated, req.workspace!.id, "url", {
+        siteId: updated.siteId,
+        brandId: updated.brandId,
+      }),
+    });
   } catch (error) {
     next(error);
   }
@@ -1125,19 +1157,29 @@ router.patch("/:id", requireWritableWorkspace, async (req, res, next) => {
       await tx.$queryRaw`SELECT id FROM GeneratedContent WHERE id = ${contentId} AND workspaceId = ${req.workspace!.id} FOR UPDATE`;
       const current = await tx.generatedContent.findFirst({
         where: { id: contentId, workspaceId: req.workspace!.id },
-        select: { id: true, contentJson: true },
+        select: { id: true, siteId: true, brandId: true, contentJson: true },
       });
       if (!current) return null;
       const sourceContent = current.contentJson;
       if (!isJsonRecord(sourceContent)) {
         throw new Error("Stored content is not in the expected format.");
       }
-      const contentJson = { ...sourceContent, ...input };
+      const contentJson = await externalizeEmbeddedMedia({ ...sourceContent, ...input }, {
+        workspaceId: req.workspace!.id,
+        siteId: current.siteId,
+        brandId: current.brandId,
+      }, tx) as Prisma.InputJsonObject;
       const changed = JSON.stringify(contentJson) !== JSON.stringify(sourceContent);
       const saved = await tx.generatedContent.update({
         where: { id: current.id },
         data: { contentJson },
-        select: { id: true, contentJson: true, status: true },
+        select: { id: true, siteId: true, brandId: true, contentJson: true, status: true },
+      });
+      await syncMediaObjectReferences(tx, {
+        workspaceId: req.workspace!.id,
+        referenceType: "GeneratedContent",
+        referenceId: current.id,
+        value: saved.contentJson,
       });
       if (changed) {
         await recordGeneratedContentVersion(tx, {
@@ -1154,7 +1196,12 @@ router.patch("/:id", requireWritableWorkspace, async (req, res, next) => {
       res.status(404).json({ error: "Generated content was not found." });
       return;
     }
-    res.json({ item: updated });
+    res.json({
+      item: await resolveMediaObjectUris(updated, req.workspace!.id, "url", {
+        siteId: updated.siteId,
+        brandId: updated.brandId,
+      }),
+    });
   } catch (error) {
     next(error);
   }
@@ -1329,7 +1376,7 @@ router.post("/:id/duplicate", requireWritableWorkspace, async (req, res, next) =
     const contentId = z.string().min(1).parse(req.params.id);
     const current = await prisma.generatedContent.findFirst({
       where: { id: contentId, workspaceId: req.workspace!.id },
-      select: { id: true, brandId: true, resellerId: true, request: true, contentJson: true, provider: true, model: true },
+      select: { id: true, siteId: true, brandId: true, resellerId: true, request: true, contentJson: true, provider: true, model: true },
     });
     if (!current) {
       res.status(404).json({ error: "Generated content was not found." });
@@ -1348,41 +1395,62 @@ router.post("/:id/duplicate", requireWritableWorkspace, async (req, res, next) =
       select: { title: true, designJson: true, previewUrl: true, status: true },
     });
     const duplicated = await prisma.$transaction(async (tx) => {
+      const scope = {
+        workspaceId: req.workspace!.id,
+        siteId: current.siteId,
+        brandId: current.brandId,
+      };
+      const contentJson = await externalizeEmbeddedMedia(sourceContent, scope, tx) as Prisma.InputJsonObject;
       const content = await tx.generatedContent.create({
         data: {
           workspaceId: req.workspace!.id,
+          siteId: current.siteId,
           resellerId: current.resellerId,
           brandId: current.brandId,
           request: current.request,
-          contentJson: sourceContent,
+          contentJson,
           provider: "duplicate",
           model: null,
           status: "COMPLETED",
         },
         select: { id: true, contentJson: true, provider: true, createdAt: true },
       });
+      await syncMediaObjectReferences(tx, {
+        workspaceId: req.workspace!.id,
+        referenceType: "GeneratedContent",
+        referenceId: content.id,
+        value: contentJson,
+      });
       await recordGeneratedContentVersion(tx, {
         workspaceId: req.workspace!.id,
         generatedContentId: content.id,
         createdById: req.auth!.userId,
-        snapshot: sourceContent as Prisma.InputJsonValue,
+        snapshot: contentJson,
         note: "Duplicated",
       });
       const copiedDesigns = await Promise.all(designs.map(async (design) => {
-        const designJson = isJsonRecord(design.designJson)
+        const designJson = await externalizeEmbeddedMedia(isJsonRecord(design.designJson)
           ? { ...design.designJson, generatedContentId: content.id }
-          : { generatedContentId: content.id };
+          : { generatedContentId: content.id }, scope, tx) as Prisma.InputJsonObject;
+        const previewUrl = await externalizeEmbeddedMedia(design.previewUrl, scope, tx);
         const copied = await tx.design.create({
           data: {
             workspaceId: req.workspace!.id,
+            siteId: current.siteId,
             resellerId: current.resellerId,
             brandId: current.brandId,
             title: `${design.title} · Copy`,
             designJson,
-            previewUrl: design.previewUrl,
+            previewUrl: typeof previewUrl === "string" ? previewUrl : null,
             status: design.status,
           },
           select: { id: true, title: true, previewUrl: true, status: true },
+        });
+        await syncMediaObjectReferences(tx, {
+          workspaceId: req.workspace!.id,
+          referenceType: "Design",
+          referenceId: copied.id,
+          value: { designJson, previewUrl },
         });
         await recordDesignVersion(tx, {
           workspaceId: req.workspace!.id,
@@ -1390,7 +1458,7 @@ router.post("/:id/duplicate", requireWritableWorkspace, async (req, res, next) =
           createdById: req.auth!.userId,
           snapshot: {
             title: copied.title,
-            designJson: designJson as Prisma.InputJsonValue,
+            designJson,
             previewUrl: copied.previewUrl,
             status: copied.status,
           },

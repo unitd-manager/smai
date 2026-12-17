@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canWriteWorkspace, isCreatorWorkspaceExempt } from "../src/services/workspace-access.js";
+import {
+  canWriteWorkspace,
+  isBrandAuthorizedForWorkspace,
+  isCreatorWorkspaceExempt,
+} from "../src/services/workspace-access.js";
 
 test("the configured super-admin owner gets an expiry exemption only on a root workspace", () => {
   const base = {
@@ -36,4 +40,16 @@ test("an exempt creator workspace remains writable after the trial expires", () 
   const now = new Date("2026-01-15T00:00:00Z");
   assert.equal(canWriteWorkspace("trialing", expiredAt, true, now), true);
   assert.equal(canWriteWorkspace("trialing", expiredAt, false, now), false);
+});
+
+test("a requested brand is authorized only when it belongs to the active workspace", () => {
+  assert.equal(isBrandAuthorizedForWorkspace("workspace-a", "brand-a", {
+    id: "brand-a",
+    workspaceId: "workspace-a",
+  }), true);
+  assert.equal(isBrandAuthorizedForWorkspace("workspace-a", "brand-a", {
+    id: "brand-a",
+    workspaceId: "workspace-b",
+  }), false);
+  assert.equal(isBrandAuthorizedForWorkspace("workspace-a", "brand-a", null), false);
 });

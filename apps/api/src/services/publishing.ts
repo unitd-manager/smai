@@ -127,7 +127,7 @@ export async function publishDueJobs(postId?: string) {
       if (!job.targetId) throw new Error("Publish job has no target.");
       const target = await prisma.postTarget.findFirst({
         where: { id: job.targetId, workspaceId: job.workspaceId },
-        select: { id: true, platform: true, captionOverride: true, socialAccountId: true, media: true },
+        select: { id: true, siteId: true, platform: true, captionOverride: true, socialAccountId: true, media: true, post: { select: { brandId: true } } },
       });
       if (!target) throw new Error("Publish target was not found in the job workspace.");
       let result: PublishResult;
@@ -140,6 +140,8 @@ export async function publishDueJobs(postId?: string) {
           if (!account) throw new Error("The connected Instagram account is no longer available. Reconnect it and retry.");
           result = await publishInstagramPost({
             workspaceId: job.workspaceId,
+            siteId: target.siteId,
+            brandId: target.post.brandId,
             targetId: target.id,
             socialAccountId: account.id,
             providerAccountId: account.providerAccountId,
@@ -156,6 +158,8 @@ export async function publishDueJobs(postId?: string) {
           if (!account) throw new Error("The connected Facebook Page is no longer available. Reconnect it and retry.");
           result = await publishFacebookPagePost({
             workspaceId: job.workspaceId,
+            siteId: target.siteId,
+            brandId: target.post.brandId,
             pageId: account.providerAccountId,
             encryptedPageToken: account.encryptedTokens,
             targetId: target.id,

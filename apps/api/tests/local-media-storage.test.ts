@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -28,6 +29,21 @@ test("local media keys reject path traversal and invalid byte ranges", async () 
   const key = "workspaces/workspace-1/media/file-2";
   await storage.putLocalStoredObject(key, Buffer.from("abc"));
   await assert.rejects(() => storage.openLocalStoredObject(key, "bytes=8-9"), RangeError);
+});
+
+test("content-addressed local file writes are idempotent and verify existing bytes", async () => {
+  const source = join(storageDir, "source.bin");
+  const bytes = Buffer.from("video bytes");
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  await writeFile(source, bytes);
+
+  await storage.putLocalStoredFileIfAbsent("media-objects/hash/file", source, sha256);
+  await storage.putLocalStoredFileIfAbsent("media-objects/hash/file", source, sha256);
+  assert.deepEqual(await storage.readLocalStoredObject("media-objects/hash/file"), bytes);
+  await assert.rejects(
+    () => storage.putLocalStoredFileIfAbsent("media-objects/hash/file", source, "0".repeat(64)),
+    /does not match the source file/,
+  );
 });
 
 test.after(async () => {

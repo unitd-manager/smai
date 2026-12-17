@@ -30,3 +30,11 @@ export function canWriteWorkspace(
     subscriptionStatus === "active" ||
     (subscriptionStatus === "trialing" && trialEndsAt > now);
 }
+
+export function isBrandAuthorizedForWorkspace(
+  workspaceId: string,
+  requestedBrandId: string,
+  brand: { id: string; workspaceId: string } | null,
+) {
+  return brand?.id === requestedBrandId && brand.workspaceId === workspaceId;
+}

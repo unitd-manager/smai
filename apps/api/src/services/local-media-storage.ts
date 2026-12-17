@@ -1,6 +1,8 @@
-import { createReadStream, type ReadStream } from "node:fs";
+import { createReadStream, createWriteStream, type ReadStream } from "node:fs";
+import { createHash } from "node:crypto";
 import { mkdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { env } from "../env.js";
 
@@ -42,6 +44,54 @@ export async function putLocalStoredObject(key: string, body: Uint8Array) {
   const path = getLocalPath(key);
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, body, { flag: "wx" });
+}
+
+export async function putLocalStoredObjectIfAbsent(key: string, body: Uint8Array) {
+  const path = getLocalPath(key);
+  await mkdir(dirname(path), { recursive: true });
+  try {
+    await writeFile(path, body, { flag: "wx" });
+    return;
+  } catch (error) {
+    if (!error || typeof error !== "object" || !("code" in error) || error.code !== "EEXIST") throw error;
+    const existing = await readFile(path);
+    if (!Buffer.from(existing).equals(Buffer.from(body))) {
+      throw new Error("Existing local media at the content-addressed key does not match the uploaded bytes.");
+    }
+  }
+}
+
+async function hashFile(filePath: string) {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(filePath)) hash.update(chunk as Buffer);
+  return hash.digest("hex");
+}
+
+export async function putLocalStoredFileIfAbsent(key: string, filePath: string, expectedSha256: string) {
+  const destination = getLocalPath(key);
+  await mkdir(dirname(destination), { recursive: true });
+  try {
+    await pipeline(createReadStream(filePath), createWriteStream(destination, { flags: "wx" }));
+    if (await hashFile(destination) !== expectedSha256) {
+      await unlink(destination);
+      throw new Error("The local media copy failed SHA-256 verification.");
+    }
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "EEXIST") {
+      if (await hashFile(destination) !== expectedSha256) {
+        throw new Error("Existing local media at the content-addressed key does not match the source file.");
+      }
+      return;
+    }
+    try {
+      await unlink(destination);
+    } catch (cleanupError) {
+      if (!(cleanupError && typeof cleanupError === "object" && "code" in cleanupError && cleanupError.code === "ENOENT")) {
+        throw new AggregateError([error, cleanupError], "The failed local media copy could not be cleaned up.");
+      }
+    }
+    throw error;
+  }
 }
 
 export async function readLocalStoredObject(key: string) {

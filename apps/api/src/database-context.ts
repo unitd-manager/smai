@@ -5,6 +5,7 @@ export type TenantDatabaseContext = {
   tenantId: string;
   shardId: string | null;
   siteId?: string | null;
+  brandId?: string | null;
   client: object;
 };
 

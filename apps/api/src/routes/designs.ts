@@ -14,6 +14,7 @@ import { recordGeneratedContentVersion } from "../services/content-version-histo
 import { getAiGenerationLimit } from "../services/plan-limits.js";
 import { readStoredBytes } from "../services/object-storage.js";
 import { compactImagePreviewUrl } from "../services/image-preview.js";
+import { externalizeEmbeddedMedia, resolveMediaObjectUris, syncMediaObjectReferences } from "../services/media-object-storage.js";
 
 const router = Router();
 const filterSchema = z.object({
@@ -75,23 +76,38 @@ async function compactPreviewUrl(designId: string, previewUrl: string | null, ma
   return compactImagePreviewUrl(previewUrl, maxSourceLength, designId);
 }
 
-async function previewFromSavedDesign(designId: string, workspaceId: string, title: string, format: string): Promise<string | null> {
+async function previewFromSavedDesign(
+  designId: string,
+  workspaceId: string,
+  siteId: string | null,
+  title: string,
+  format: string,
+): Promise<string | null> {
   const saved = await prisma.design.findFirst({
     where: { id: designId, workspaceId },
     select: {
+      siteId: true,
+      brandId: true,
       designJson: true,
       previewUrl: true,
       brand: { select: { kit: { select: { colors: true } } } },
     },
   });
   if (!saved) return null;
-  const storedPreview = await compactPreviewUrl(designId, saved.previewUrl, 16_000_000);
+  const scope = { siteId: saved.siteId ?? siteId, brandId: saved.brandId };
+  const resolvedPreview = await resolveMediaObjectUris(saved.previewUrl, workspaceId, "data", scope);
+  const storedPreview = await compactPreviewUrl(
+    designId,
+    typeof resolvedPreview === "string" ? resolvedPreview : null,
+    16_000_000,
+  );
   if (storedPreview) return storedPreview;
 
   const colors = Array.isArray(saved.brand.kit?.colors)
     ? saved.brand.kit.colors.filter((color): color is string => typeof color === "string")
     : [];
-  const document = getLegacyDesignDocument(saved.designJson, title, colors, format);
+  const resolvedJson = await resolveMediaObjectUris(saved.designJson, workspaceId, "data", scope) as Prisma.JsonValue;
+  const document = getLegacyDesignDocument(resolvedJson, title, colors, format);
   if (!document) return null;
   const renderedPreview = await compactPreviewUrl(designId, renderDesignPageSvg(document), 16_000_000);
   if (renderedPreview) return renderedPreview;
@@ -372,7 +388,22 @@ router.post(
         const previewUrl = renderDesignPageSvg(document, 0);
         const storedPreviewUrl = await compactPreviewUrl(designId, previewUrl, 16_000_000)
           ?? await thumbnailFromArtwork(designId, imageData);
-        return { designId, designTitle, document, previewUrl, storedPreviewUrl, layout };
+        const scope = {
+          workspaceId: req.workspace!.id,
+          siteId: req.workspace!.siteId,
+          brandId: brand.id,
+        };
+        const persistedDocument = await externalizeEmbeddedMedia(document, scope);
+        const persistedPreviewUrl = await externalizeEmbeddedMedia(storedPreviewUrl, scope);
+        const persistedFallbackPreviewUrl = await externalizeEmbeddedMedia(previewUrl, scope);
+        return {
+          designId,
+          designTitle,
+          document: persistedDocument,
+          previewUrl: persistedFallbackPreviewUrl,
+          storedPreviewUrl: persistedPreviewUrl,
+          layout,
+        };
       }));
       const generatedContentJson: Prisma.InputJsonObject = {
         format: input.format,
@@ -399,6 +430,7 @@ router.post(
         const content = await tx.generatedContent.create({
           data: {
             workspaceId: req.workspace!.id,
+            siteId: req.workspace!.siteId,
             resellerId: req.workspace!.resellerId,
             brandId: brand.id,
             request: input.prompt,
@@ -418,19 +450,31 @@ router.post(
             data: {
               id: variant.designId,
               workspaceId: req.workspace!.id,
+              siteId: req.workspace!.siteId,
               resellerId: req.workspace!.resellerId,
               brandId: brand.id,
               title: variant.designTitle,
               designJson: { format: input.format, prompt: input.prompt, generatedContentId: content.id, layout: variant.layout, document: variant.document } as unknown as Prisma.InputJsonValue,
-              previewUrl: variant.storedPreviewUrl,
+              previewUrl: typeof variant.storedPreviewUrl === "string" ? variant.storedPreviewUrl : null,
               status: "DRAFT",
               inGallery: true,
             },
             select: { id: true, title: true, status: true, createdAt: true },
           });
+          await syncMediaObjectReferences(tx, {
+            workspaceId: req.workspace!.id,
+            referenceType: "Design",
+            referenceId: design.id,
+            value: { document: variant.document, previewUrl: variant.storedPreviewUrl },
+          });
           await recordDesignVersion(tx, {
             workspaceId: req.workspace!.id, designId: design.id, createdById: req.auth!.userId,
-            snapshot: { title: design.title, designJson: { format: input.format, prompt: input.prompt, generatedContentId: content.id, layout: variant.layout, document: variant.document }, previewUrl: variant.storedPreviewUrl, status: design.status },
+            snapshot: {
+              title: design.title,
+              designJson: { format: input.format, prompt: input.prompt, generatedContentId: content.id, layout: variant.layout, document: variant.document } as Prisma.InputJsonValue,
+              previewUrl: variant.storedPreviewUrl,
+              status: design.status,
+            } as Prisma.InputJsonValue,
             note: "Created with AI artwork",
           });
           designs.push(design);
@@ -450,16 +494,22 @@ router.post(
         return;
       }
       res.status(201).json({
-        designs: saved.designs.map((design, index) => {
+        designs: await Promise.all(saved.designs.map(async (design, index) => {
           const variant = designVariants[index]!;
           return {
             ...design,
             contentId: saved.contentId,
             format: input.format,
-            previewUrl: variant.storedPreviewUrl ?? variant.previewUrl,
-            document: variant.document,
+            previewUrl: await resolveMediaObjectUris(variant.storedPreviewUrl ?? variant.previewUrl, req.workspace!.id, "url", {
+              siteId: req.workspace!.siteId,
+              brandId: brand.id,
+            }),
+            document: await resolveMediaObjectUris(variant.document, req.workspace!.id, "url", {
+              siteId: req.workspace!.siteId,
+              brandId: brand.id,
+            }),
           };
-        }),
+        })),
         usage: { used: usage + 1, limit },
       });
     } catch (error) {
@@ -515,7 +565,7 @@ router.get("/", async (req, res, next) => {
           templateId: design.templateId,
           title: design.title,
           previewUrl: await compactPreviewUrl(design.id, design.previewUrl)
-            ?? await previewFromSavedDesign(design.id, req.workspace!.id, design.title, design.format ?? "post"),
+            ?? await previewFromSavedDesign(design.id, req.workspace!.id, req.workspace!.siteId, design.title, design.format ?? "post"),
           status: design.status,
           createdAt: design.createdAt,
           brand: { name: design.brandName, timezone: design.timezone },
@@ -546,6 +596,7 @@ router.get("/", async (req, res, next) => {
       skip: filter.offset,
       select: {
         id: true,
+        siteId: true,
         brandId: true,
         templateId: true,
         title: true,
@@ -557,16 +608,20 @@ router.get("/", async (req, res, next) => {
       },
     });
     const page = designs.slice(0, limit);
-    const compatibleDesigns = page.map((design) => {
+    const compatibleDesigns = await Promise.all(page.map(async (design) => {
       const colors = Array.isArray(design.brand.kit?.colors)
         ? design.brand.kit.colors.filter((color): color is string => typeof color === "string")
         : [];
-      const designJson = isJsonRecord(design.designJson) ? design.designJson : {};
+      const resolved = await resolveMediaObjectUris(design, req.workspace!.id, "url", {
+        siteId: design.siteId,
+        brandId: design.brandId,
+      }) as typeof design;
+      const designJson = isJsonRecord(resolved.designJson) ? resolved.designJson : {};
       const format = typeof designJson.format === "string" ? designJson.format : "post";
-      const document = getLegacyDesignDocument(design.designJson, design.title, colors, format);
+      const document = getLegacyDesignDocument(resolved.designJson, design.title, colors, format);
       if (!document) throw new Error(`Saved design "${design.id}" has no compatible design document.`);
-      return { ...design, designJson: { ...designJson, document } };
-    });
+      return { ...resolved, designJson: { ...designJson, document } };
+    }));
     res.json({
       designs: compatibleDesigns,
       hasMore: designs.length > limit,
@@ -582,7 +637,7 @@ router.get("/:id/versions", async (req, res, next) => {
     const designId = z.string().min(1).parse(req.params.id);
     const design = await prisma.design.findFirst({
       where: { id: designId, workspaceId: req.workspace!.id },
-      select: { id: true },
+      select: { id: true, siteId: true, brandId: true },
     });
     if (!design) {
       res.status(404).json({ error: "Design not found." });
@@ -594,7 +649,13 @@ router.get("/:id/versions", async (req, res, next) => {
       take: 100,
       select: { id: true, version: true, snapshot: true, note: true, createdAt: true },
     });
-    res.json({ versions });
+    res.json({
+      versions: await Promise.all(versions.map(async (version) =>
+        resolveMediaObjectUris(version, req.workspace!.id, "url", {
+          siteId: design.siteId,
+          brandId: design.brandId,
+        }))),
+    });
   } catch (error) {
     next(error);
   }
@@ -607,6 +668,7 @@ router.get("/:id", async (req, res, next) => {
       where: { id: designId, workspaceId: req.workspace!.id },
       select: {
         id: true,
+        siteId: true,
         brandId: true,
         templateId: true,
         title: true,
@@ -624,13 +686,17 @@ router.get("/:id", async (req, res, next) => {
     const colors = Array.isArray(design.brand.kit?.colors)
       ? design.brand.kit.colors.filter((color): color is string => typeof color === "string")
       : [];
-    const designJson = isJsonRecord(design.designJson) ? design.designJson : {};
+    const resolved = await resolveMediaObjectUris(design, req.workspace!.id, "url", {
+      siteId: design.siteId,
+      brandId: design.brandId,
+    }) as typeof design;
+    const designJson = isJsonRecord(resolved.designJson) ? resolved.designJson : {};
     const format = typeof designJson.format === "string" ? designJson.format : "post";
-    const document = getLegacyDesignDocument(design.designJson, design.title, colors, format);
+    const document = getLegacyDesignDocument(resolved.designJson, design.title, colors, format);
     if (!document) throw new Error(`Saved design "${design.id}" has no compatible design document.`);
     res.json({
       design: {
-        ...design,
+        ...resolved,
         designJson: { ...designJson, document },
       },
     });
@@ -647,7 +713,7 @@ router.patch("/:id", requireWritableWorkspace, async (req, res, next) => {
       await tx.$queryRaw`SELECT id FROM Design WHERE id = ${designId} AND workspaceId = ${req.workspace!.id} FOR UPDATE`;
       const current = await tx.design.findFirst({
         where: { id: designId, workspaceId: req.workspace!.id },
-        select: { id: true, title: true, designJson: true, previewUrl: true, status: true },
+        select: { id: true, siteId: true, title: true, brandId: true, designJson: true, previewUrl: true, status: true },
       });
       if (!current) return null;
       if (!isJsonRecord(current.designJson)) throw new Error("Stored design is not in the expected format.");
@@ -661,10 +727,23 @@ router.patch("/:id", requireWritableWorkspace, async (req, res, next) => {
         nextJson.previewUrl = nextPreview;
       }
       const changed = nextTitle !== current.title || JSON.stringify(nextJson) !== JSON.stringify(current.designJson);
+      const scope = {
+        workspaceId: req.workspace!.id,
+        siteId: current.siteId,
+        brandId: current.brandId,
+      };
+      const persistedJson = await externalizeEmbeddedMedia(nextJson, scope, tx) as Prisma.InputJsonObject;
+      const persistedPreview = await externalizeEmbeddedMedia(nextPreview, scope, tx);
       const saved = await tx.design.update({
         where: { id: designId },
-        data: { title: nextTitle, designJson: nextJson, previewUrl: nextPreview },
-        select: { id: true, title: true, designJson: true, previewUrl: true, status: true, updatedAt: true },
+        data: { title: nextTitle, designJson: persistedJson, previewUrl: typeof persistedPreview === "string" ? persistedPreview : null },
+        select: { id: true, siteId: true, brandId: true, title: true, designJson: true, previewUrl: true, status: true, updatedAt: true },
+      });
+      await syncMediaObjectReferences(tx, {
+        workspaceId: req.workspace!.id,
+        referenceType: "Design",
+        referenceId: saved.id,
+        value: { designJson: saved.designJson, previewUrl: saved.previewUrl },
       });
       if (changed) {
         await recordDesignVersion(tx, {
@@ -686,7 +765,10 @@ router.patch("/:id", requireWritableWorkspace, async (req, res, next) => {
       res.status(404).json({ error: "Design not found." });
       return;
     }
-    res.json({ design: updated });
+    res.json({ design: await resolveMediaObjectUris(updated, req.workspace!.id, "url", {
+      siteId: updated.siteId,
+      brandId: updated.brandId,
+    }) });
   } catch (error) {
     next(error);
   }
@@ -727,7 +809,7 @@ router.post("/:id/versions/:version/restore", requireWritableWorkspace, async (r
       await tx.$queryRaw`SELECT id FROM Design WHERE id = ${designId} AND workspaceId = ${req.workspace!.id} FOR UPDATE`;
       const lockedCurrent = await tx.design.findFirst({
         where: { id: designId, workspaceId: req.workspace!.id },
-        select: { title: true, designJson: true, previewUrl: true, status: true },
+        select: { title: true, siteId: true, designJson: true, previewUrl: true, status: true, brandId: true },
       });
       if (!lockedCurrent || !isJsonRecord(lockedCurrent.designJson)) {
         throw new Error("Design was removed before its version could be restored.");
@@ -744,15 +826,32 @@ router.post("/:id/versions/:version/restore", requireWritableWorkspace, async (r
         },
         note: `Before restoring version ${versionNumber}`,
       });
+      const scope = {
+        workspaceId: req.workspace!.id,
+        siteId: lockedCurrent.siteId,
+        brandId: lockedCurrent.brandId,
+      };
+      const restoredDesignJson = await externalizeEmbeddedMedia(snapshotDesignJson, scope, tx) as Prisma.InputJsonObject;
+      const restoredPreviewUrl = await externalizeEmbeddedMedia(
+        typeof snapshotPreviewUrl === "string" ? snapshotPreviewUrl : null,
+        scope,
+        tx,
+      );
       const restored = await tx.design.update({
         where: { id: designId },
         data: {
           title: snapshotTitle,
-          designJson: snapshotDesignJson as Prisma.InputJsonValue,
-          previewUrl: typeof snapshotPreviewUrl === "string" ? snapshotPreviewUrl : null,
+          designJson: restoredDesignJson,
+          previewUrl: typeof restoredPreviewUrl === "string" ? restoredPreviewUrl : null,
           status: typeof snapshotStatus === "string" ? snapshotStatus : "DRAFT",
         },
-        select: { id: true, title: true, designJson: true, previewUrl: true, status: true, updatedAt: true },
+        select: { id: true, siteId: true, brandId: true, title: true, designJson: true, previewUrl: true, status: true, updatedAt: true },
+      });
+      await syncMediaObjectReferences(tx, {
+        workspaceId: req.workspace!.id,
+        referenceType: "Design",
+        referenceId: designId,
+        value: { designJson: restoredDesignJson, previewUrl: restoredPreviewUrl },
       });
       await tx.auditLog.create({
         data: {
@@ -766,7 +865,10 @@ router.post("/:id/versions/:version/restore", requireWritableWorkspace, async (r
       });
       return restored;
     });
-    res.json({ design: updated });
+    res.json({ design: await resolveMediaObjectUris(updated, req.workspace!.id, "url", {
+      siteId: updated.siteId,
+      brandId: updated.brandId,
+    }) });
   } catch (error) {
     next(error);
   }
@@ -786,34 +888,51 @@ router.post("/:id/duplicate", requireWritableWorkspace, async (req, res, next) =
       res.status(409).json({ error: "This design cannot be duplicated because it has no design data." });
       return;
     }
-    const duplicate = await prisma.design.create({
-      data: {
+    const duplicate = await prisma.$transaction(async (tx) => {
+      const scope = {
         workspaceId: current.workspaceId,
-        resellerId: current.resellerId,
+        siteId: current.siteId,
         brandId: current.brandId,
-        templateId: current.templateId,
-        title: `${current.title} · Copy`,
-        designJson: current.designJson as Prisma.InputJsonValue,
-        previewUrl: current.previewUrl,
-      },
-      select: { id: true, title: true },
-    });
-    await prisma.contentVersion.create({
-      data: {
+      };
+      const designJson = await externalizeEmbeddedMedia(current.designJson, scope, tx) as Prisma.InputJsonObject;
+      const previewUrl = await externalizeEmbeddedMedia(current.previewUrl, scope, tx);
+      const created = await tx.design.create({
+        data: {
+          workspaceId: current.workspaceId,
+          siteId: current.siteId,
+          resellerId: current.resellerId,
+          brandId: current.brandId,
+          templateId: current.templateId,
+          title: `${current.title} · Copy`,
+          designJson,
+          previewUrl: typeof previewUrl === "string" ? previewUrl : null,
+        },
+        select: { id: true, title: true, designJson: true, previewUrl: true },
+      });
+      await syncMediaObjectReferences(tx, {
         workspaceId: req.workspace!.id,
-        designId: duplicate.id,
-        version: 1,
+        referenceType: "Design",
+        referenceId: created.id,
+        value: { designJson, previewUrl },
+      });
+      await recordDesignVersion(tx, {
+        workspaceId: req.workspace!.id,
+        designId: created.id,
         createdById: req.auth!.userId,
         note: "Duplicated",
         snapshot: {
-          title: duplicate.title,
-          designJson: current.designJson as Prisma.InputJsonValue,
-          previewUrl: current.previewUrl,
+          title: created.title,
+          designJson,
+          previewUrl: typeof previewUrl === "string" ? previewUrl : null,
           status: current.status,
         },
-      },
+      });
+      return created;
     });
-    res.status(201).json({ design: duplicate });
+    res.status(201).json({ design: await resolveMediaObjectUris(duplicate, req.workspace!.id, "url", {
+      siteId: current.siteId,
+      brandId: current.brandId,
+    }) });
   } catch (error) {
     next(error);
   }

@@ -18,6 +18,7 @@ import {
 import { isMusicStyle, renderVideo, type RenderVideoInput } from "./video-renderer.js";
 import { resolvePiperVoice } from "./video-tts.js";
 import { videoPlanSchema } from "./video-plan.js";
+import { registerMediaObjectFromFile, syncMediaObjectReferences } from "./media-object-storage.js";
 
 const apiRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const videoWorkRoot = path.join(apiRoot, "assets", "video-work");
@@ -94,7 +95,7 @@ export async function renderQueuedVideos() {
       },
       orderBy: { createdAt: "asc" },
       take: 1,
-      select: { id: true, workspaceId: true, brandId: true, inputJson: true, attempts: true },
+      select: { id: true, workspaceId: true, siteId: true, brandId: true, inputJson: true, attempts: true },
     });
     for (const job of jobs) await processVideoJob(job);
   } finally {
@@ -105,6 +106,7 @@ export async function renderQueuedVideos() {
 async function processVideoJob(job: {
   id: string;
   workspaceId: string;
+  siteId: string | null;
   brandId: string | null;
   inputJson: Prisma.JsonValue;
   attempts: number;
@@ -249,6 +251,20 @@ async function processVideoJob(job: {
       await putStoredFile(uploadedObjectKey.replace(/\.mp4$/i, ".jpg"), result.outputPath.replace(/\.mp4$/i, ".jpg"), "image/jpeg", { workspaceid: job.workspaceId });
       outputKey = toObjectStorageKey(uploadedObjectKey);
     }
+    const mediaObject = await registerMediaObjectFromFile({
+      workspaceId: job.workspaceId,
+      siteId: job.siteId,
+      brandId: job.brandId,
+      filePath: result.outputPath,
+      mimeType: "video/mp4",
+    });
+    const thumbnailObject = await registerMediaObjectFromFile({
+      workspaceId: job.workspaceId,
+      siteId: job.siteId,
+      brandId: job.brandId,
+      filePath: result.outputPath.replace(/\.mp4$/i, ".jpg"),
+      mimeType: "image/jpeg",
+    });
     const fileName = `${safeFileName(input.title)}.mp4`;
     await prisma.$transaction(async (tx) => {
       const completed = await tx.videoRenderJob.updateMany({
@@ -256,16 +272,25 @@ async function processVideoJob(job: {
         data: { status: "SUCCEEDED", progress: 100, outputKey, lockedAt: null, heartbeatAt: null, timeoutAt: null, error: null },
       });
       if (completed.count !== 1) throw new Error("The video job was cancelled before it could finish.");
-      await tx.mediaAsset.create({
+      const asset = await tx.mediaAsset.create({
         data: {
           workspaceId: job.workspaceId,
           brandId: job.brandId,
+          mediaObjectId: mediaObject.id,
+          mediaObjectScopeKey: mediaObject.scopeKey,
           fileName,
-          storageKey: outputKey,
+          storageKey: mediaObject.storageKey,
           mimeType: "video/mp4",
           sizeBytes: BigInt(result.sizeBytes),
           metadata: { kind: "video", jobId: job.id, durationSeconds: result.durationSeconds },
         },
+        select: { id: true },
+      });
+      await syncMediaObjectReferences(tx, {
+        workspaceId: job.workspaceId,
+        referenceType: "VideoRenderJob",
+        referenceId: job.id,
+        value: { mediaAssetId: asset.id, storageKey: thumbnailObject.storageKey },
       });
     });
     if (uploadedObjectKey) {

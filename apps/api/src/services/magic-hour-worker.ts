@@ -15,13 +15,14 @@ import {
   uploadMagicHourAsset,
 } from "./magic-hour.js";
 import { createMagicHourAudioFilterGraph, createVideoThumbnail, isMusicStyle, listMusicTracks, resolveExecutable } from "./video-renderer.js";
+import { registerMediaObjectFromFile, syncMediaObjectReferences } from "./media-object-storage.js";
 
 const apiRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const outputRoot = path.join(apiRoot, "assets", "rendered");
 const execFileAsync = promisify(execFile);
 let polling = false;
 
-type Job = { id: string; workspaceId: string; brandId: string | null; inputJson: Prisma.JsonValue };
+type Job = { id: string; workspaceId: string; siteId: string | null; brandId: string | null; inputJson: Prisma.JsonValue };
 type Input = Prisma.JsonObject;
 
 function object(value: Prisma.JsonValue): value is Input {
@@ -316,6 +317,20 @@ async function finish(job: Job, input: Input, project: Record<string, unknown>) 
     await putStoredFile(uploadedObjectKey.replace(/\.mp4$/i, ".jpg"), thumbnailPath, "image/jpeg", { workspaceid: job.workspaceId });
     outputKey = toObjectStorageKey(uploadedObjectKey);
   }
+  const mediaObject = await registerMediaObjectFromFile({
+    workspaceId: job.workspaceId,
+    siteId: job.siteId,
+    brandId: job.brandId,
+    filePath: file.fullPath,
+    mimeType: "video/mp4",
+  });
+  const thumbnailObject = await registerMediaObjectFromFile({
+    workspaceId: job.workspaceId,
+    siteId: job.siteId,
+    brandId: job.brandId,
+    filePath: thumbnailPath,
+    mimeType: "image/jpeg",
+  });
   try {
     await prisma.$transaction(async (tx) => {
       const updated = await tx.videoRenderJob.updateMany({
@@ -323,11 +338,18 @@ async function finish(job: Job, input: Input, project: Record<string, unknown>) 
         data: { status: "SUCCEEDED", progress: 100, outputKey, inputJson: updateInput(input, { magicHourStage: "Complete", magicHourCreditsCharged: credits ?? null, magicHourVideoCreditsCharged: videoCredits ?? null }), lockedAt: null, heartbeatAt: null, timeoutAt: null, error: null },
       });
       if (updated.count !== 1) throw new Error("This video job was canceled before completion.");
-      await tx.mediaAsset.create({ data: {
+      const asset = await tx.mediaAsset.create({ data: {
         workspaceId: job.workspaceId, brandId: job.brandId, fileName: `${str(input, "title", "Magic Hour video")}.mp4`,
-        storageKey: outputKey, mimeType: "video/mp4", sizeBytes: BigInt(file.size), inGallery: true,
+        mediaObjectId: mediaObject.id, mediaObjectScopeKey: mediaObject.scopeKey,
+        storageKey: mediaObject.storageKey, mimeType: "video/mp4", sizeBytes: BigInt(file.size), inGallery: true,
         metadata: { kind: "video", jobId: job.id, durationSeconds: duration, provider: "magic-hour", projectId: str(input, "magicHourProjectId"), ...(credits !== undefined ? { creditsCharged: credits } : {}) },
-      } });
+      }, select: { id: true } });
+      await syncMediaObjectReferences(tx, {
+        workspaceId: job.workspaceId,
+        referenceType: "VideoRenderJob",
+        referenceId: job.id,
+        value: { mediaAssetId: asset.id, storageKey: thumbnailObject.storageKey },
+      });
     });
   } catch (error) {
     if (uploadedObjectKey) {
@@ -408,7 +430,7 @@ export async function pollMagicHourJobs() {
   if (polling) return;
   polling = true;
   try {
-    const rows = await prisma.videoRenderJob.findMany({ where: { status: "PROCESSING" }, orderBy: { updatedAt: "asc" }, take: 30, select: { id: true, workspaceId: true, brandId: true, inputJson: true, lockedAt: true, createdAt: true } });
+    const rows = await prisma.videoRenderJob.findMany({ where: { status: "PROCESSING" }, orderBy: { updatedAt: "asc" }, take: 30, select: { id: true, workspaceId: true, siteId: true, brandId: true, inputJson: true, lockedAt: true, createdAt: true } });
     const jobs = rows.filter((row): row is typeof row & { inputJson: Prisma.JsonValue } => object(row.inputJson) && row.inputJson.provider === "magic-hour");
     for (const row of jobs) {
       if (Date.now() - row.createdAt.getTime() > 60 * 60 * 1000) {
@@ -417,7 +439,7 @@ export async function pollMagicHourJobs() {
       }
       const lock = await prisma.videoRenderJob.updateMany({ where: { id: row.id, status: "PROCESSING", lockedAt: null }, data: { lockedAt: new Date() } });
       if (lock.count !== 1) continue;
-      const job: Job = { id: row.id, workspaceId: row.workspaceId, brandId: row.brandId, inputJson: row.inputJson };
+      const job: Job = { id: row.id, workspaceId: row.workspaceId, siteId: row.siteId, brandId: row.brandId, inputJson: row.inputJson };
       try { await process(job); }
       catch (error) {
         const current = await prisma.videoRenderJob.findUnique({ where: { id: row.id }, select: { status: true } });

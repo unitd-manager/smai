@@ -15,6 +15,22 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+function findMediaObjectId(value: unknown): string | null {
+  if (typeof value === "string") return /^media-object:\/\/([A-Za-z0-9_-]+)$/.exec(value)?.[1] ?? null;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const id = findMediaObjectId(item);
+      if (id) return id;
+    }
+  } else if (isRecord(value)) {
+    for (const item of Object.values(value)) {
+      const id = findMediaObjectId(item);
+      if (id) return id;
+    }
+  }
+  return null;
+}
+
 function getInstagramConfig(redirectUri = env.INSTAGRAM_REDIRECT_URI) {
   const { INSTAGRAM_APP_ID, INSTAGRAM_APP_SECRET } = env;
   if (!INSTAGRAM_APP_ID || !INSTAGRAM_APP_SECRET || !redirectUri || !env.SOCIAL_TOKEN_ENCRYPTION_KEY) {
@@ -435,6 +451,8 @@ async function waitForInstagramContainer(
 
 export async function publishInstagramPost(input: {
   workspaceId: string;
+  siteId: string | null;
+  brandId: string;
   targetId: string;
   socialAccountId: string;
   providerAccountId: string;
@@ -446,22 +464,54 @@ export async function publishInstagramPost(input: {
   if (input.caption.length > 2200) {
     throw new Error("Instagram captions must be 2,200 characters or fewer.");
   }
-  const videoStorageKey = Array.isArray(input.media) && input.media.length === 1 &&
-    isRecord(input.media[0]) && input.media[0].type === "video" &&
-    typeof input.media[0].storageKey === "string" && input.media[0].storageKey.length > 0
-    ? input.media[0].storageKey
+  const mediaItems = Array.isArray(input.media) ? input.media : [];
+  const mediaObjectIds = [...new Set(mediaItems.flatMap((item) => {
+    const id = findMediaObjectId(item);
+    return id ? [id] : [];
+  }))];
+  const mediaObjects = mediaObjectIds.length
+    ? await prisma.mediaObject.findMany({
+        where: {
+          workspaceId: input.workspaceId,
+          ...(input.siteId ? { OR: [{ siteId: input.siteId }, { siteId: null }] } : { siteId: null }),
+          id: { in: mediaObjectIds },
+          brandId: input.brandId,
+          status: "READY",
+          deletedAt: null,
+        },
+        select: { id: true, mimeType: true },
+      })
+    : [];
+  if (mediaObjects.length !== mediaObjectIds.length ||
+    mediaObjects.some(({ mimeType }) => !mimeType.startsWith("image/") && mimeType !== "video/mp4")) {
+    throw new Error("The referenced media object is unavailable or has an unsupported Instagram format.");
+  }
+  const mediaTypes = new Map(mediaObjects.map(({ id, mimeType }) => [id, mimeType === "video/mp4" ? "video" : "image"]));
+  const media = mediaItems.map((item) => {
+    const id = findMediaObjectId(item);
+    if (!id) return item;
+    const type = mediaTypes.get(id);
+    if (!type) return item;
+    return isRecord(item) ? { ...item, type, mediaObjectId: id } : { type, mediaObjectId: id };
+  });
+  const videoStorageKey = media.length === 1 &&
+    isRecord(media[0]) && media[0].type === "video" &&
+    typeof media[0].storageKey === "string" && media[0].storageKey.length > 0
+    ? media[0].storageKey
     : null;
-  const importedMedia = Array.isArray(input.media) && input.media.length === 1 &&
-    isRecord(input.media[0]) && (input.media[0].type === "image" || input.media[0].type === "video") &&
-    typeof input.media[0].mediaAssetId === "string"
-    ? input.media[0]
+  const importedMedia = media.length === 1 &&
+    isRecord(media[0]) && (media[0].type === "image" || media[0].type === "video") &&
+    (typeof media[0].mediaAssetId === "string" || typeof media[0].mediaObjectId === "string")
+    ? media[0]
     : null;
   const importedVideo = importedMedia?.type === "video";
   const uploadedImage = importedMedia?.type === "image";
-  const imageMedia = Array.isArray(input.media) && input.media.length >= 1 && input.media.length <= 10 &&
-    input.media.every((item): item is string =>
-      typeof item === "string" && item.startsWith("data:image/svg+xml;charset=utf-8,"))
-    ? input.media
+  const imageMedia = media.length >= 1 && media.length <= 10 &&
+    media.every((item) =>
+      (typeof item === "string" && item.startsWith("data:image/svg+xml;charset=utf-8,")) ||
+      (isRecord(item) && item.type === "image" &&
+        (typeof item.mediaAssetId === "string" || typeof item.mediaObjectId === "string")))
+    ? media
     : null;
   if (!videoStorageKey && !importedMedia && !imageMedia) {
     throw new Error("Instagram posts need a generated image, an imported image, a carousel of 2 to 10 images, or one video.");

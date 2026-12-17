@@ -20,9 +20,36 @@ import { getAiGenerationLimit } from "../services/plan-limits.js";
 import { cloudflareAiConfigured, env } from "../env.js";
 import { deleteMagicHourAudioProject, deleteMagicHourVideoProject, getMagicHourAccount, getMagicHourVoices, magicHourAccounts, MagicHourError } from "../services/magic-hour.js";
 import { deleteStoredObject, fromObjectStorageKey, getStoredObject, readStoredBytes } from "../services/object-storage.js";
+import { runWithTenantContext } from "../services/tenant-db.js";
+import { syncMediaObjectReferences } from "../services/media-object-storage.js";
 
 const router = Router();
 const apiRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const assetReferenceKeys = new Set([
+  "mediaAssetId",
+  "visualAssetId",
+  "sourceAssetId",
+  "sourceVideoAssetId",
+  "voiceSampleAssetId",
+  "importedMediaAssetId",
+]);
+
+function referencesStoredMedia(value: unknown, assetIds: Set<string>, storageKeys: Set<string>, parentKey = ""): boolean {
+  if (typeof value === "string") {
+    if (parentKey === "storageKey" && storageKeys.has(value)) return true;
+    if (assetReferenceKeys.has(parentKey) && assetIds.has(value)) return true;
+    if (parentKey === "mediaAssetIds" && assetIds.has(value)) return true;
+    for (const id of assetIds) {
+      if (value === `media://${id}` || value.endsWith(`/api/media/uploads/${encodeURIComponent(id)}/file`)) return true;
+    }
+    return false;
+  }
+  if (Array.isArray(value)) return value.some((item) => referencesStoredMedia(item, assetIds, storageKeys, parentKey));
+  if (!value || typeof value !== "object") return false;
+  return Object.entries(value).some(([key, item]) =>
+    referencesStoredMedia(item, assetIds, storageKeys, key));
+}
+
 function objectJson(value: Prisma.JsonValue): Prisma.JsonObject | null {
   return value !== null && !Array.isArray(value) && typeof value === "object" ? value : null;
 }
@@ -349,12 +376,13 @@ router.post("/magic-hour/generate", requireWritableWorkspace, async (req, res, n
       const currentUsage = await tx.generatedContent.count({ where: { workspaceId: req.workspace!.id, provider: { not: "duplicate" }, createdAt: { gte: new Date(new Date().getFullYear(), new Date().getMonth(), 1) } } });
       if (limit !== null && currentUsage >= limit) return null;
       const content = await tx.generatedContent.create({
-        data: { workspaceId: req.workspace!.id, resellerId: req.workspace!.resellerId, brandId: brand.id, request: prompt, provider: "magic-hour", model: input.generationType, ...(input.automationKey ? { automationKey: input.automationKey } : {}), contentJson },
+        data: { workspaceId: req.workspace!.id, siteId: req.workspace!.siteId, resellerId: req.workspace!.resellerId, brandId: brand.id, request: prompt, provider: "magic-hour", model: input.generationType, ...(input.automationKey ? { automationKey: input.automationKey } : {}), contentJson },
         select: { id: true },
       });
       const job = await tx.videoRenderJob.create({
         data: {
           workspaceId: req.workspace!.id,
+          siteId: req.workspace!.siteId,
           brandId: brand.id,
           contentId: content.id,
           inGallery: true,
@@ -391,6 +419,16 @@ router.post("/magic-hour/generate", requireWritableWorkspace, async (req, res, n
           } as Prisma.InputJsonObject,
         },
         select: { id: true, status: true, progress: true, createdAt: true },
+      });
+      await syncMediaObjectReferences(tx, {
+        workspaceId: req.workspace!.id,
+        referenceType: "VideoRenderJob",
+        referenceId: job.id,
+        value: {
+          sourceAssetId: input.sourceAssetId ?? null,
+          sourceVideoAssetId: input.sourceVideoAssetId ?? null,
+          voiceSampleAssetId: input.voiceSampleAssetId ?? null,
+        },
       });
       return { content, job };
     });
@@ -566,6 +604,7 @@ router.post("/idea-to-mp4/plan", requireWritableWorkspace, async (req, res, next
       return tx.generatedContent.create({
         data: {
           workspaceId: req.workspace!.id,
+          siteId: req.workspace!.siteId,
           resellerId: req.workspace!.resellerId,
           brandId: brand.id,
           ...(input.automationKey ? { automationKey: input.automationKey } : {}),
@@ -710,6 +749,15 @@ router.post("/render", requireWritableWorkspace, async (req, res, next) => {
       },
       select: { id: true, status: true, progress: true, createdAt: true },
     });
+    await prisma.$transaction((tx) => syncMediaObjectReferences(tx, {
+      workspaceId: req.workspace!.id,
+      referenceType: "VideoRenderJob",
+      referenceId: job.id,
+      value: {
+        logoUrl: content.brand.kit?.logoUrl ?? null,
+        sourceScenes: scenes,
+      },
+    }));
     res.status(202).json({ job });
   } catch (error) {
     next(error);
@@ -826,6 +874,12 @@ router.patch("/jobs/:id", requireWritableWorkspace, async (req, res, next) => {
       },
       select: { id: true, status: true, progress: true, createdAt: true },
     });
+    await prisma.$transaction((tx) => syncMediaObjectReferences(tx, {
+      workspaceId: req.workspace!.id,
+      referenceType: "VideoRenderJob",
+      referenceId: updated.id,
+      value: { ...currentInput, sourceScenes: input.sourceScenes },
+    }));
     res.status(202).json({ job: updated });
   } catch (error) {
     next(error);
@@ -895,46 +949,122 @@ router.delete("/jobs/:id", requireWritableWorkspace, async (req, res, next) => {
       res.status(409).json({ error: "A queued or rendering video cannot be deleted yet." });
       return;
     }
-    if (job.outputKey) {
-      const targets = await prisma.postTarget.findMany({
-        where: { workspaceId: req.workspace!.id },
-        select: { media: true },
+    const cleanupCheck = await runWithTenantContext(req.workspace!.id, async () => {
+      const jobMediaAssets = await prisma.mediaAsset.findMany({
+        where: { workspaceId: req.workspace!.id, metadata: { path: "$.jobId", equals: id } },
+        select: { id: true, storageKey: true, mediaObjectId: true },
       });
-      const isUsedByPost = targets.some(({ media }) =>
-        Array.isArray(media) && media.some((item) =>
-          item !== null && typeof item === "object" && !Array.isArray(item) &&
-          "storageKey" in item && item.storageKey === job.outputKey,
-        ),
-      );
-      if (isUsedByPost) {
-        res.status(409).json({ error: "This video is attached to a post. Remove it from Posts and Queue before deleting the video." });
-        return;
-      }
+      const jobAssetIds = jobMediaAssets.map(({ id: assetId }) => assetId);
+      const storageKeys = job.outputKey ? [job.outputKey, job.outputKey.replace(/\.mp4$/i, ".jpg")] : [];
+      const assetIds = new Set(jobAssetIds);
+      const sharedKeys = new Set(storageKeys);
+      const [
+        postTargets,
+        designs,
+        versions,
+        brandKits,
+        generatedContent,
+        otherJobs,
+        sharedMediaAsset,
+        sharedMediaObject,
+        legacyBlobAsset,
+      ] = await Promise.all([
+        prisma.postTarget.findMany({
+          where: { workspaceId: req.workspace!.id },
+          select: { mediaAssetId: true, media: true },
+        }),
+        prisma.design.findMany({ where: { workspaceId: req.workspace!.id }, select: { designJson: true, previewUrl: true } }),
+        prisma.contentVersion.findMany({ where: { workspaceId: req.workspace!.id }, select: { snapshot: true } }),
+        prisma.brandKit.findMany({ where: { workspaceId: req.workspace!.id }, select: { logoUrl: true } }),
+        prisma.generatedContent.findMany({ where: { workspaceId: req.workspace!.id }, select: { contentJson: true } }),
+        prisma.videoRenderJob.findMany({ where: { workspaceId: req.workspace!.id, id: { not: id } }, select: { inputJson: true, outputKey: true } }),
+        storageKeys.length
+          ? prisma.mediaAsset.findFirst({
+              where: {
+                workspaceId: req.workspace!.id,
+                id: { notIn: jobAssetIds },
+                storageKey: { in: storageKeys },
+              },
+              select: { id: true },
+            })
+          : Promise.resolve(null),
+        storageKeys.length
+          ? prisma.mediaObject.findFirst({
+              where: { workspaceId: req.workspace!.id, storageKey: { in: storageKeys } },
+              select: { id: true },
+            })
+          : Promise.resolve(null),
+        jobAssetIds.length
+          ? prisma.mediaAsset.findFirst({
+              where: { workspaceId: req.workspace!.id, id: { in: jobAssetIds }, fileData: { not: null } },
+              select: { id: true },
+            })
+          : Promise.resolve(null),
+      ]);
+      const references: Array<{ value: unknown; mediaAssetId?: string | null }> = [
+        ...postTargets.map(({ mediaAssetId, media }) => ({ mediaAssetId, value: media })),
+        ...designs.flatMap(({ designJson, previewUrl }) => [{ value: designJson }, { value: previewUrl }]),
+        ...versions.map(({ snapshot }) => ({ value: snapshot })),
+        ...brandKits.map(({ logoUrl }) => ({ value: logoUrl })),
+        ...generatedContent.map(({ contentJson }) => ({ value: contentJson })),
+        ...otherJobs.map(({ inputJson }) => ({ value: inputJson })),
+        ...otherJobs.map(({ outputKey }) => ({ value: outputKey })),
+      ];
+      const referenced = references.some(({ value, mediaAssetId }) =>
+        Boolean(mediaAssetId && assetIds.has(mediaAssetId)) ||
+        referencesStoredMedia(value, assetIds, sharedKeys));
+      const unexpectedJobAsset = jobMediaAssets.some(({ storageKey }) =>
+        !storageKeys.includes(storageKey));
+      const linkedObject = jobMediaAssets.some(({ mediaObjectId }) => mediaObjectId !== null);
+      return {
+        safe: !referenced && !sharedMediaAsset && !legacyBlobAsset && !unexpectedJobAsset,
+        sharedStorage: Boolean(sharedMediaAsset || sharedMediaObject || linkedObject),
+        preserveMediaAssets: Boolean(sharedMediaObject || linkedObject),
+        protectOutputKey: Boolean(sharedMediaObject),
+      };
+    });
+    if (!cleanupCheck.safe) {
+      res.status(409).json({
+        error: cleanupCheck.sharedStorage
+          ? "This video shares storage with a media object or another library item and cannot be deleted yet."
+          : "This video or its library item is still referenced or contains legacy database media.",
+      });
+      return;
     }
 
     const objectKey = job.outputKey ? fromObjectStorageKey(job.outputKey) : null;
-    if (objectKey) {
-      await deleteStoredObject(objectKey);
-      await deleteStoredObject(objectKey.replace(/\.mp4$/i, ".jpg"));
-    } else {
+    const localOutput = !objectKey && job.outputKey ? job.outputKey : null;
+    if (localOutput) {
       const outputRoot = path.resolve(apiRoot, "assets", "rendered");
-      const outputPath = job.outputKey ? path.resolve(outputRoot, job.outputKey) : undefined;
-      if (outputPath && !outputPath.startsWith(`${outputRoot}${path.sep}`)) {
+      const outputPath = path.resolve(outputRoot, localOutput);
+      if (!outputPath.startsWith(`${outputRoot}${path.sep}`)) {
         res.status(400).json({ error: "The saved video path is invalid." });
         return;
       }
-      if (outputPath) await rm(outputPath, { force: true });
-      if (outputPath) await rm(outputPath.replace(/\.mp4$/i, ".jpg"), { force: true });
     }
     await prisma.$transaction(async (tx) => {
       const deleted = await tx.videoRenderJob.deleteMany({
         where: { id, workspaceId: req.workspace!.id, status: { in: ["SUCCEEDED", "FAILED", "CANCELLED", "TIMED_OUT"] } },
       });
       if (deleted.count !== 1) throw new Error("The video job changed before it could be deleted.");
-      await tx.mediaAsset.deleteMany({
-        where: { workspaceId: req.workspace!.id, metadata: { path: "$.jobId", equals: id } },
+      if (!cleanupCheck.preserveMediaAssets) {
+        await tx.mediaAsset.deleteMany({
+          where: { workspaceId: req.workspace!.id, metadata: { path: "$.jobId", equals: id } },
+        });
+      }
+      await tx.mediaObjectReference.deleteMany({
+        where: { workspaceId: req.workspace!.id, referenceType: "VideoRenderJob", referenceId: id },
       });
     });
+    if (objectKey && !cleanupCheck.protectOutputKey) {
+      await deleteStoredObject(objectKey);
+      await deleteStoredObject(objectKey.replace(/\.mp4$/i, ".jpg"));
+    } else if (localOutput && !cleanupCheck.protectOutputKey) {
+      const outputRoot = path.resolve(apiRoot, "assets", "rendered");
+      const outputPath = path.resolve(outputRoot, localOutput);
+      await rm(outputPath, { force: true });
+      await rm(outputPath.replace(/\.mp4$/i, ".jpg"), { force: true });
+    }
     res.status(204).end();
   } catch (error) {
     next(error);
@@ -961,6 +1091,12 @@ router.post("/jobs/:id/regenerate", requireWritableWorkspace, async (req, res, n
       },
       select: { id: true, status: true, progress: true, createdAt: true },
     });
+    await prisma.$transaction((tx) => syncMediaObjectReferences(tx, {
+      workspaceId: req.workspace!.id,
+      referenceType: "VideoRenderJob",
+      referenceId: job.id,
+      value: source.inputJson,
+    }));
     res.status(202).json({ job });
   } catch (error) {
     next(error);

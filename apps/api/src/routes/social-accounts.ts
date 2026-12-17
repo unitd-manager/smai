@@ -22,6 +22,26 @@ import { fromObjectStorageKey, getStoredObject, readStoredBytes } from "../servi
 import { attachTenantContext, runWithTenantContext } from "../services/tenant-db.js";
 
 const router = Router();
+
+function findMediaObjectId(value: unknown): string | null {
+  if (typeof value === "string") {
+    return /^media-object:\/\/([A-Za-z0-9_-]+)$/.exec(value)?.[1] ?? null;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const id = findMediaObjectId(item);
+      if (id) return id;
+    }
+    return null;
+  }
+  if (value && typeof value === "object") {
+    for (const item of Object.values(value)) {
+      const id = findMediaObjectId(item);
+      if (id) return id;
+    }
+  }
+  return null;
+}
 const apiRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 type SocialPlatform = "instagram" | "facebook";
@@ -136,11 +156,47 @@ router.get("/instagram-media/:targetId", async (req, res, next) => {
     }
     const target = await prisma.postTarget.findUnique({
       where: { id: targetId, workspaceId },
-      select: { media: true, workspaceId: true },
+      select: { media: true, workspaceId: true, siteId: true, post: { select: { brandId: true } } },
     });
     const media = Array.isArray(target?.media) ? target.media[mediaIndex] : null;
     if (!target || media === null) {
       res.status(404).json({ error: "The post image or carousel slide is no longer available." });
+      return;
+    }
+    const mediaObjectId = findMediaObjectId(media);
+    if (mediaObjectId) {
+      const mediaObject = await prisma.mediaObject.findFirst({
+        where: {
+          id: mediaObjectId,
+          workspaceId: target.workspaceId,
+          ...(target.siteId ? { OR: [{ siteId: target.siteId }, { siteId: null }] } : { siteId: null }),
+          brandId: target.post.brandId,
+          status: "READY",
+          deletedAt: null,
+        },
+        select: { mimeType: true, storageKey: true },
+      });
+      const bytes = mediaObject ? await readStoredBytes(mediaObject.storageKey, null) : null;
+      if (!mediaObject || !bytes) {
+        res.status(404).json({ error: "The referenced media object is no longer available." });
+        return;
+      }
+      if (mediaType === "video") {
+        if (mediaObject.mimeType !== "video/mp4") {
+          res.status(415).json({ error: "The referenced media object is not a supported video." });
+          return;
+        }
+        res.set({ "Cache-Control": "no-store", "Content-Type": mediaObject.mimeType, "X-Content-Type-Options": "nosniff" });
+        res.send(bytes);
+        return;
+      }
+      if (!mediaObject.mimeType.startsWith("image/")) {
+        res.status(415).json({ error: "The referenced media object is not a supported image." });
+        return;
+      }
+      const image = await convertInstagramImageToJpeg(bytes);
+      res.set({ "Cache-Control": "no-store", "Content-Type": "image/jpeg", "X-Content-Type-Options": "nosniff" });
+      res.send(image);
       return;
     }
     if (mediaType === "video") {
@@ -153,7 +209,10 @@ router.get("/instagram-media/:targetId", async (req, res, next) => {
           where: {
             id: media.mediaAssetId,
             workspaceId: target.workspaceId,
-            OR: [{ storageKey: "database-upload" }, { storageKey: { startsWith: "s3://" } }, { storageKey: { startsWith: "local://" } }],
+            AND: [
+              { OR: [{ brandId: null }, { brandId: target.post.brandId }] },
+              { OR: [{ storageKey: "database-upload" }, { storageKey: { startsWith: "s3://" } }, { storageKey: { startsWith: "local://" } }] },
+            ],
             mimeType: "video/mp4",
           },
           select: { fileData: true, storageKey: true },
@@ -211,7 +270,10 @@ router.get("/instagram-media/:targetId", async (req, res, next) => {
         where: {
           id: media.mediaAssetId,
           workspaceId: target.workspaceId,
-          OR: [{ storageKey: "database-upload" }, { storageKey: { startsWith: "s3://" } }, { storageKey: { startsWith: "local://" } }],
+          AND: [
+            { OR: [{ brandId: null }, { brandId: target.post.brandId }] },
+            { OR: [{ storageKey: "database-upload" }, { storageKey: { startsWith: "s3://" } }, { storageKey: { startsWith: "local://" } }] },
+          ],
           mimeType: { in: ["image/jpeg", "image/png", "image/webp"] },
         },
         select: { fileData: true, storageKey: true },
@@ -229,6 +291,31 @@ router.get("/instagram-media/:targetId", async (req, res, next) => {
       res.set({ "Cache-Control": "no-store", "Content-Type": "image/jpeg", "X-Content-Type-Options": "nosniff" });
       res.send(image);
       return;
+    }
+    if (typeof media === "string") {
+      const objectId = /^media-object:\/\/([A-Za-z0-9_-]+)$/.exec(media)?.[1];
+      if (objectId) {
+        const mediaObject = await prisma.mediaObject.findFirst({
+          where: {
+            id: objectId,
+            workspaceId: target.workspaceId,
+            ...(target.siteId ? { OR: [{ siteId: target.siteId }, { siteId: null }] } : { siteId: null }),
+            brandId: target.post.brandId,
+            status: "READY",
+            deletedAt: null,
+          },
+          select: { mimeType: true, storageKey: true },
+        });
+        const bytes = mediaObject ? await readStoredBytes(mediaObject.storageKey, null) : null;
+        if (!mediaObject || !bytes) {
+          res.status(404).json({ error: "The generated image or carousel slide is no longer available." });
+          return;
+        }
+        const image = await convertInstagramImageToJpeg(bytes);
+        res.set({ "Cache-Control": "no-store", "Content-Type": "image/jpeg", "X-Content-Type-Options": "nosniff" });
+        res.send(image);
+        return;
+      }
     }
     if (typeof media !== "string") {
       res.status(415).json({ error: "Instagram publishing needs a supported image preview." });

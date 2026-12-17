@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { getLegacyDesignDocument, renderDesignPageSvg } from "@united-technologies/shared/design-document";
 import { z } from "zod";
 import { prisma } from "../db.js";
+import { externalizeEmbeddedMedia, syncMediaObjectReferences } from "../services/media-object-storage.js";
 import { requireAuth, requireCompleteBrandProfile, requireWritableWorkspace, requireWorkspace } from "../middleware/auth.js";
 import { checkPostQuality } from "../services/post-quality.js";
 import { isInstagramMediaHostingConfigured } from "../services/instagram.js";
@@ -356,22 +357,43 @@ router.post("/:id/execute", requireWritableWorkspace, async (req, res, next) => 
           select: { id: true },
         });
         createdPostIds.push(post.id);
-        const targets = await Promise.all(entry.item.platforms.map((platform) => tx.postTarget.create({
-          data: {
+        const targets = await Promise.all(entry.item.platforms.map(async (platform) => {
+          const media = await externalizeEmbeddedMedia(entry.media, {
+            workspaceId: req.workspace!.id,
+            siteId: req.workspace!.siteId,
+            brandId: plan.brandId,
+          }, tx);
+          const target = await tx.postTarget.create({
+            data: {
             workspaceId: req.workspace!.id,
             resellerId: req.workspace!.resellerId,
             postId: post.id,
             platform,
             socialAccountId: platform === "Instagram" ? account?.id ?? null : platform === "Facebook" ? facebookAccount?.id ?? null : null,
             captionOverride: entry.captions[platform] ?? entry.caption,
-            media: entry.media,
+            media: media as Prisma.InputJsonValue,
             status: "PENDING",
           },
-          select: { id: true },
-        })));
+           select: { id: true, media: true },
+         });
+         await syncMediaObjectReferences(tx, {
+           workspaceId: req.workspace!.id,
+           referenceType: "PostTarget",
+           referenceId: target.id,
+           value: target.media,
+         });
+         return target;
+        }));
         if (mode === "approval") {
-          await tx.approval.create({
+         const approval = await tx.approval.create({
             data: { workspaceId: req.workspace!.id, resellerId: req.workspace!.resellerId, postId: post.id, status: "PENDING" },
+           select: { id: true },
+         });
+         await syncMediaObjectReferences(tx, {
+           workspaceId: req.workspace!.id,
+           referenceType: "Approval",
+           referenceId: approval.id,
+           value: targets.map(({ media }) => media),
           });
         } else {
           await tx.publishJob.createMany({
