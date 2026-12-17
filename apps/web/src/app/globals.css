@@ -19449,3 +19449,58 @@ html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-stat-car
     0 10px 26px rgb(38 45 58 / 7%),
     0 2px 7px rgb(38 45 58 / 4%) !important;
 }
+
+/* Dashboard lower row alignment:
+   Calendar and Recent publishing share one equal-height row.
+   Their own data rows remain completely open, with no internal lines. */
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-schedule-grid {
+  align-items: stretch;
+  gap: 16px;
+}
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-mini-calendar,
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-recent-panel {
+  min-height: 470px;
+  height: 470px;
+  border: 1px solid #e8eaf0 !important;
+  border-radius: 14px !important;
+  background: #ffffff !important;
+  background-image: none !important;
+  box-shadow:
+    0 12px 30px rgb(38 45 58 / 7%),
+    0 2px 7px rgb(38 45 58 / 4%) !important;
+}
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-mini-calendar-header,
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-mini-calendar-selection,
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-recent-list,
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-recent-item,
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-mini-calendar-posts,
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-mini-calendar-campaign {
+  border: 0 !important;
+  border-top: 0 !important;
+  border-right: 0 !important;
+  border-bottom: 0 !important;
+  border-left: 0 !important;
+  background: #ffffff !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-recent-panel {
+  display: flex;
+  flex-direction: column;
+}
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-recent-list {
+  display: grid;
+  flex: 1;
+  align-content: start;
+  gap: 0;
+  margin-top: 8px;
+}
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-recent-item {
+  min-height: 64px;
+  align-items: center;
+  padding-block: 10px;
+}
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-mini-calendar-selection {
+  margin-top: 10px;
+  padding-top: 10px;
+}
