@@ -18145,6 +18145,30 @@ html[data-theme-preset] body .app-shell-dashboard-home .dashboard-weekly-card > 
   }
 }
 
+/* Competitor market-signal rows */
+html[data-theme-preset] body .app-shell-dashboard-home .dashboard-competitor-card .dashboard-competitor-row {
+  min-width: 0;
+  align-items: start;
+  gap: 12px;
+  overflow: hidden;
+}
+html[data-theme-preset] body .app-shell-dashboard-home .dashboard-competitor-card .dashboard-competitor-row > strong,
+html[data-theme-preset] body .app-shell-dashboard-home .dashboard-competitor-card .dashboard-competitor-row > span {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  white-space: normal;
+  line-height: 1.5;
+}
+html[data-theme-preset] body .app-shell-dashboard-home .dashboard-competitor-card .dashboard-competitor-row > strong {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  text-overflow: ellipsis;
+}
+
 html[data-theme-preset] body .app-shell-dashboard-home .dashboard-campaign-side-panel {
   border-top: 3px solid var(--accent-500);
   background: color-mix(in srgb, var(--accent-500) 8%, var(--studio-panel));
@@ -19366,237 +19390,4 @@ html[data-theme-mode="light"] body .app-shell-dashboard-home .notification-item.
 html[data-theme-mode="light"] body .app-shell-dashboard-home .notification-item:hover {
   background: #fafbfc !important;
   box-shadow: inset 0 0 0 1px #eef1f4;
-}
-
-/* Very-light purple accents inside light dashboard cards. */
-html[data-theme-mode="light"] body .app-shell-dashboard-home {
-  --dashboard-card-purple: #ffffff;
-  --dashboard-card-purple-line: #e8eaf0;
-  --dashboard-card-purple-text: #586174;
-  --dashboard-card-purple-icon: #ffffff;
-}
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-stat-card:nth-child(3),
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-insight-card,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-creative-card,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-shortcut-card,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-pipeline-step,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-feature-card {
-  border-color: var(--dashboard-card-purple-line) !important;
-  background: #ffffff !important;
-  background-image: none !important;
-}
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-stat-card:nth-child(3) .dashboard-stat-icon,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-insight-card > header > svg,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-shortcut-icon,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-feature-icon,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-pipeline-icon,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-ai-icon {
-  border: 1px solid #e8eaf0 !important;
-  background: #ffffff !important;
-  color: #586174 !important;
-  box-shadow: none !important;
-}
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-recommendation-title,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-brain-market-signal,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-competitor-row,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-autopilot-state,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-post-chip,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-campaign-item {
-  border-color: #e8eaf0 !important;
-  background: #ffffff !important;
-  background-image: none !important;
-  color: #303642 !important;
-  box-shadow: none !important;
-}
-
-/* Dashboard interior surfaces are pure white.
-   Border shape and shadow identify every container; no purple or gray
-   wash is used inside cards. */
-html[data-theme-mode="light"] body .app-shell-dashboard-home
-  :is(.dashboard-panel,
-      .dashboard-mini-calendar,
-      .dashboard-insight-card,
-      .dashboard-recent-panel,
-      .dashboard-campaign-panel,
-      .dashboard-shortcut-card,
-      .dashboard-creative-card,
-      .dashboard-feature-card,
-      .dashboard-hero-next,
-      .dashboard-stat-card,
-      .dashboard-competitor-row,
-      .dashboard-recommendation-title,
-      .dashboard-brain-market-signal,
-      .dashboard-autopilot-state,
-      .dashboard-campaign-item,
-      .dashboard-post-chip,
-      .dashboard-recent-item,
-      .dashboard-upcoming-item) {
-  background: #ffffff !important;
-  background-image: none !important;
-}
-html[data-theme-mode="light"] body .app-shell-dashboard-home
-  :is(.dashboard-main,
-      .dashboard-content,
-      .dashboard-hero,
-      .dashboard-redesign-stats) {
-  background: #ffffff !important;
-  background-image: none !important;
-}
-html[data-theme-mode="light"] body .app-shell-dashboard-home
-  :is(.dashboard-panel,
-      .dashboard-mini-calendar,
-      .dashboard-insight-card,
-      .dashboard-recent-panel,
-      .dashboard-campaign-panel,
-      .dashboard-shortcut-card,
-      .dashboard-creative-card,
-      .dashboard-feature-card,
-      .dashboard-hero-next,
-      .dashboard-campaign-item,
-      .dashboard-competitor-row) {
-  border: 1px solid #e8eaf0 !important;
-  box-shadow:
-    0 12px 30px rgb(38 45 58 / 7%),
-    0 2px 7px rgb(38 45 58 / 4%) !important;
-}
-
-/* Final pure-white dashboard pass.
-   Card interiors, nested blocks, icons and selected data states remain
-   white; neutral shadows provide the only elevation. */
-html[data-theme-mode="light"] body .app-shell-dashboard-home
-  :is(
-    .dashboard-hero,
-    .dashboard-hero-next,
-    .dashboard-redesign-stats,
-    .dashboard-stat-card,
-    .dashboard-priority-grid,
-    .dashboard-panel,
-    .dashboard-analytics-panel,
-    .dashboard-campaign-panel,
-    .dashboard-campaign-wide-panel,
-    .dashboard-campaign-item,
-    .dashboard-campaign-list,
-    .dashboard-schedule-grid,
-    .dashboard-mini-calendar,
-    .dashboard-mini-calendar-selection,
-    .dashboard-recent-panel,
-    .dashboard-recent-list,
-    .dashboard-recent-item,
-    .dashboard-shortcuts-section,
-    .dashboard-shortcut-card,
-    .dashboard-shortcut-grid,
-    .dashboard-insights-grid,
-    .dashboard-insight-grid,
-    .dashboard-redesign-insights,
-    .dashboard-insight-card,
-    .dashboard-recommendation-title,
-    .dashboard-brain-context,
-    .dashboard-brain-market-signal,
-    .dashboard-channel-card,
-    .dashboard-channel-total,
-    .dashboard-channel-list,
-    .dashboard-competitor-card,
-    .dashboard-competitor-row,
-    .dashboard-weekly-card,
-    .dashboard-autopilot-state,
-    .dashboard-instagram-summary,
-    .dashboard-pipeline-step,
-    .dashboard-feature-card,
-    .dashboard-creative-card,
-    .dashboard-more-tools
-  ) {
-  background: #ffffff !important;
-  background-image: none !important;
-  box-shadow: none !important;
-}
-
-html[data-theme-mode="light"] body .app-shell-dashboard-home
-  :is(
-    .dashboard-hero,
-    .dashboard-redesign-stats,
-    .dashboard-panel,
-    .dashboard-mini-calendar,
-    .dashboard-recent-panel,
-    .dashboard-shortcut-card,
-    .dashboard-insight-card,
-    .dashboard-campaign-item,
-    .dashboard-creative-card,
-    .dashboard-feature-card,
-    .dashboard-hero-next
-  ) {
-  border: 1px solid #e8eaf0 !important;
-  box-shadow:
-    0 10px 26px rgb(38 45 58 / 7%),
-    0 2px 7px rgb(38 45 58 / 4%) !important;
-}
-
-html[data-theme-mode="light"] body .app-shell-dashboard-home
-  :is(
-    .dashboard-stat-card,
-    .dashboard-recent-item,
-    .dashboard-upcoming-item,
-    .dashboard-competitor-row,
-    .dashboard-recommendation-title,
-    .dashboard-brain-market-signal,
-    .dashboard-autopilot-state,
-    .dashboard-channel-list,
-    .dashboard-campaign-item,
-    .dashboard-mini-calendar-selection,
-    .dashboard-post-chip
-  ) {
-  border-color: #eceef2 !important;
-  background: #ffffff !important;
-  background-image: none !important;
-  box-shadow: none !important;
-}
-
-html[data-theme-mode="light"] body .app-shell-dashboard-home
-  :is(
-    .dashboard-stat-icon,
-    .dashboard-shortcut-icon,
-    .dashboard-feature-icon,
-    .dashboard-pipeline-icon,
-    .dashboard-ai-icon,
-    .dashboard-hero-next-icon,
-    .dashboard-insight-card > header > svg,
-    .dashboard-creative-card > .dashboard-creative-art
-  ) {
-  border: 1px solid #eceef2 !important;
-  background: #ffffff !important;
-  background-image: none !important;
-  color: #697386 !important;
-  box-shadow: none !important;
-}
-
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-art-card {
-  border: 1px solid #e3e6eb !important;
-  background: #ffffff !important;
-  background-image: none !important;
-  color: #697386 !important;
-  box-shadow: 0 10px 24px rgb(38 45 58 / 8%) !important;
-}
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-art-card i,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-art-orbit,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-art-spark {
-  border-color: #e3e6eb !important;
-  background: #ffffff !important;
-  background-image: none !important;
-  color: #697386 !important;
-  box-shadow: none !important;
-  text-shadow: none !important;
-}
-
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-mini-calendar-day.is-selected {
-  border: 1px solid #9aa2ae !important;
-  background: #ffffff !important;
-  color: #343b46 !important;
-  box-shadow: 0 4px 10px rgb(38 45 58 / 8%) !important;
-}
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-performance-area {
-  fill: rgb(71 85 105 / 5%) !important;
-}
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-performance-line,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-performance-point {
-  stroke: #64748b !important;
-  fill: #64748b !important;
 }
