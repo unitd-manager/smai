@@ -451,6 +451,86 @@ html[data-theme-preset] body .app-shell .dashboard-content p:not(.eyebrow) {
   line-height: 1.5;
 }
 
+/* Dashboard container cleanup:
+   - Remove the grouped border and internal dividers from the four summary cards.
+   - Keep outer dashboard containers white and shadowed.
+   - Remove nested row/header borders so cards do not look boxed inside cards.
+   - Preserve active-state accent and primary button behavior. */
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-redesign-stats {
+  border: 0 !important;
+  border-top: 0 !important;
+  border-bottom: 0 !important;
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-stat-card {
+  border: 0 !important;
+  border-top: 0 !important;
+  border-right: 0 !important;
+  border-bottom: 0 !important;
+  border-left: 0 !important;
+  border-radius: 14px !important;
+  background: #ffffff !important;
+  background-image: none !important;
+  box-shadow:
+    0 10px 26px rgb(38 45 58 / 7%),
+    0 2px 7px rgb(38 45 58 / 4%) !important;
+  transition: box-shadow .16s ease, transform .16s ease;
+}
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-stat-card:hover {
+  box-shadow:
+    0 16px 34px rgb(38 45 58 / 10%),
+    0 4px 10px rgb(38 45 58 / 6%) !important;
+  transform: translateY(-2px);
+}
+html[data-theme-mode="light"] body .app-shell-dashboard-home
+  :is(
+    .dashboard-panel,
+    .dashboard-mini-calendar,
+    .dashboard-recent-panel,
+    .dashboard-campaign-panel,
+    .dashboard-insight-card,
+    .dashboard-shortcut-card,
+    .dashboard-creative-card,
+    .dashboard-feature-card,
+    .dashboard-hero-next,
+    .dashboard-more-tools
+  ) {
+  border: 0 !important;
+  background: #ffffff !important;
+  background-image: none !important;
+  box-shadow:
+    0 12px 30px rgb(38 45 58 / 7%),
+    0 2px 7px rgb(38 45 58 / 4%) !important;
+}
+html[data-theme-mode="light"] body .app-shell-dashboard-home
+  :is(
+    .dashboard-panel-heading,
+    .dashboard-insight-card > header,
+    .dashboard-campaign-item,
+    .dashboard-recent-item,
+    .dashboard-upcoming-item,
+    .dashboard-competitor-row,
+    .dashboard-channel-list li,
+    .dashboard-mini-calendar-selection,
+    .dashboard-mini-calendar-posts,
+    .dashboard-status-legend,
+    .dashboard-pipeline-step,
+    .dashboard-recommendation-title,
+    .dashboard-brain-market-signal,
+    .dashboard-autopilot-state
+  ) {
+  border: 0 !important;
+  border-top: 0 !important;
+  border-right: 0 !important;
+  border-bottom: 0 !important;
+  border-left: 0 !important;
+  background: #ffffff !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+
 html[data-theme-preset] body .app-shell .dashboard-redesign .dashboard-hero-copy h1 {
   font-size: clamp(32px, 4vw, 48px);
 }
