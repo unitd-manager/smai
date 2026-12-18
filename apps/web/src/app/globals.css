@@ -19278,6 +19278,16 @@ html[data-theme-mode="light"] body .app-shell-dashboard-home {
 html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-main {
   background: #ffffff !important;
 }
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-content,
+html[data-theme-mode="light"] body .app-shell-dashboard-home .workspace-dashboard {
+  background: #ffffff !important;
+  background-image: none !important;
+}
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-redesign-stats,
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-stat-card {
+  background: #ffffff !important;
+  background-image: none !important;
+}
 html[data-theme-mode="light"] body .app-shell-dashboard-home .sidebar {
   border-right: 1px solid #edf0f4 !important;
   background: #ffffff !important;
