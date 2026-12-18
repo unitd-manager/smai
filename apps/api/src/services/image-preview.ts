@@ -16,8 +16,8 @@ export async function compactImagePreviewUrl(
       ? Buffer.from(payload, "base64")
       : Buffer.from(decodeURIComponent(payload), "utf8");
     const thumbnail = await sharp(image, { limitInputPixels: 25_000_000 })
-      .resize({ width: 480, height: 480, fit: "inside", withoutEnlargement: true })
-      .webp({ quality: 76 })
+      .resize({ width: 960, height: 960, fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 88 })
       .toBuffer();
     return `data:image/webp;base64,${thumbnail.toString("base64")}`;
   } catch (error) {
