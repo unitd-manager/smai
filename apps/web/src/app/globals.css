@@ -19466,6 +19466,17 @@ html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-recent-p
   background-image: none !important;
   box-shadow: none !important;
 }
+
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-panel,
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-mini-calendar,
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-recent-panel,
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-insight-card {
+  border: 0 !important;
+  border-top: 0 !important;
+  border-right: 0 !important;
+  border-bottom: 0 !important;
+  border-left: 0 !important;
+}
 /* Dashboard containers: remove the horizontal edge that can read as a
    separator across the performance/campaign and lower dashboard rows. */
 html[data-theme-mode="light"] body .app-shell-dashboard-home
