@@ -19500,6 +19500,17 @@ html[data-theme-mode="light"] body .app-shell-dashboard-home
   border-left: 0 !important;
   background-image: none !important;
 }
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-panel-heading,
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-mini-calendar-header,
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-recent-panel .dashboard-panel-heading {
+  border: 0 !important;
+  border-top: 0 !important;
+  border-right: 0 !important;
+  border-bottom: 0 !important;
+  border-left: 0 !important;
+  background: #ffffff !important;
+  box-shadow: none !important;
+}
 html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-hero,
 html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-redesign-stats,
 html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-panel,
