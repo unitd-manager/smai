@@ -19466,6 +19466,19 @@ html[data-theme-mode="light"] body .app-shell-dashboard-home
   border-left: 0 !important;
   border-right: 0 !important;
 }
+/* No container edge lines in light dashboard surfaces. */
+html[data-theme-mode="light"] body .app-shell-dashboard-home
+  :is(.dashboard-redesign-stats, .dashboard-panel, .dashboard-stat-card,
+      .dashboard-mini-calendar, .dashboard-recent-panel, .dashboard-insight-card,
+      .dashboard-shortcut-card, .dashboard-campaign-item, .dashboard-more-tools,
+      .dashboard-competitor-row) {
+  border: 0 !important;
+  border-top: 0 !important;
+  border-right: 0 !important;
+  border-bottom: 0 !important;
+  border-left: 0 !important;
+  background-image: none !important;
+}
 html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-hero,
 html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-redesign-stats,
 html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-panel,
