@@ -17657,6 +17657,28 @@ html[data-theme-preset] body .app-shell-dashboard-home .dashboard-stat-card {
   box-shadow: none;
 }
 html[data-theme-preset] body .app-shell-dashboard-home .dashboard-stat-card:last-child { border-right: 0; }
+html[data-theme-preset] body .app-shell-dashboard-home .dashboard-redesign-stats {
+  border: 0 !important;
+  border-top: 0 !important;
+  border-right: 0 !important;
+  border-bottom: 0 !important;
+  border-left: 0 !important;
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+html[data-theme-preset] body .app-shell-dashboard-home .dashboard-stat-card,
+html[data-theme-preset] body .app-shell-dashboard-home .dashboard-stat-card:last-child {
+  border: 0 !important;
+  border-top: 0 !important;
+  border-right: 0 !important;
+  border-bottom: 0 !important;
+  border-left: 0 !important;
+  border-radius: 14px !important;
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
 html[data-theme-preset] body .app-shell-dashboard-home .dashboard-stat-card > span:first-child {
   font-size: 13px;
   line-height: 1.35;
