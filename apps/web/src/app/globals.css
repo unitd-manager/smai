@@ -15035,6 +15035,37 @@ html[data-theme-preset] body .app-shell .create-page .create-review-card .create
     scrollbar-gutter: auto;
   }
 }
+
+/* Four dashboard summary cards: independent white cards, no grouped frame
+   and no internal/right-side divider. */
+html[data-theme-mode="light"] body .app-shell-dashboard-home
+  .dashboard-redesign-stats {
+  border: 0 !important;
+  border-top: 0 !important;
+  border-right: 0 !important;
+  border-bottom: 0 !important;
+  border-left: 0 !important;
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  gap: 12px !important;
+}
+html[data-theme-mode="light"] body .app-shell-dashboard-home
+  .dashboard-stat-card,
+html[data-theme-mode="light"] body .app-shell-dashboard-home
+  .dashboard-stat-card:last-child {
+  border: 0 !important;
+  border-top: 0 !important;
+  border-right: 0 !important;
+  border-bottom: 0 !important;
+  border-left: 0 !important;
+  border-radius: 14px !important;
+  background: #fff !important;
+  background-image: none !important;
+  box-shadow:
+    0 10px 26px rgb(38 45 58 / 7%),
+    0 2px 7px rgb(38 45 58 / 4%) !important;
+}
 /* Persistent competitor research status */
 html[data-theme-preset] body .app-shell .dashboard-content.ci-page .ci-research-status {
   display: flex; align-items: center; flex-wrap: wrap; gap: 12px 16px; margin: 16px 0; padding: 14px 18px;
