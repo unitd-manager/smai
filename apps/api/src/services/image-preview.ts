@@ -6,6 +6,7 @@ export async function compactImagePreviewUrl(
   contextId = "unknown",
 ): Promise<string | null> {
   if (!previewUrl || previewUrl.length > maxSourceLength) return null;
+  if (previewUrl.startsWith("data:image/svg+xml")) return previewUrl;
   if (previewUrl.length <= 100_000) return previewUrl;
   const commaIndex = previewUrl.indexOf(",");
   if (!previewUrl.startsWith("data:image/") || commaIndex < 0) return null;
