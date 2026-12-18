@@ -292,6 +292,13 @@ function colorInputValue(color: string) {
   return "#24364B";
 }
 
+function formatDesignDate(value: unknown) {
+  if (typeof value !== "string" && typeof value !== "number") return "Not dated";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Not dated";
+  return date.toLocaleDateString();
+}
+
 function designPlatforms(design: Design, content: GeneratedContent) {
   const platforms = design.designJson.platforms?.length
     ? design.designJson.platforms
@@ -830,10 +837,15 @@ export function DesignsClient() {
       const simulatedPlatforms = response.post.targets
         .filter((target) => target.status === "PUBLISHED" && target.platformPostId?.startsWith("demo_"))
         .map((target) => target.platform);
+      const failedPlatforms = response.post.targets
+        .filter((target) => target.status === "FAILED")
+        .map((target) => target.platform);
       const message = publishedPlatforms.length > 0
         ? simulatedPlatforms.length > 0
           ? `Published to ${publishedPlatforms.join(", ")}. Demo only on ${simulatedPlatforms.join(", ")}`
-          : `Published to ${publishedPlatforms.join(", ")}`
+          : failedPlatforms.length > 0
+            ? `Published to ${publishedPlatforms.join(", ")}. ${failedPlatforms.join(", ")} failed`
+            : `Published to ${publishedPlatforms.join(" and ")}`
         : response.demoMode
           ? `Demo only — not sent to a social platform. Simulated status: ${response.post.status.toLowerCase().replaceAll("_", " ")}`
           : `Post status: ${response.post.status.toLowerCase().replaceAll("_", " ")}. Track it in Posts and Queue`;
@@ -1083,7 +1095,7 @@ export function DesignsClient() {
                       onOpenChange={(open) => setPreviewDocumentId(open ? selectedDesign.id : "")}
                       subtitle={`${selectedDesign.brand.name} · ${selectedDesign.status.toLowerCase()}${selectedDesign.templateId ? " · Template applied" : ""}`}
                       modalDetails={<>
-                        <p className="design-post-date">{new Date(selectedDesign.createdAt).toLocaleDateString()} · {set.designs.length} style option{set.designs.length === 1 ? "" : "s"}</p>
+                        <p className="design-post-date">{formatDesignDate(selectedDesign.createdAt)} · {set.designs.length} style option{set.designs.length === 1 ? "" : "s"}</p>
                         {scheduleForm}
                         {selectedDocument && editableText.length > 0 && <section className="design-copy-editor">
                           {editingCopyId === selectedDesign.id && editedDocument ? <>

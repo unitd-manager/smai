@@ -19480,3 +19480,226 @@ html[data-theme-mode="light"] body .app-shell-dashboard-home .notification-item:
   background: #fafbfc !important;
   box-shadow: inset 0 0 0 1px #eef1f4;
 }
+
+/* Final design-preview alignment pass.
+   Keep the artwork dominant, organize details into quiet sections,
+   and make platform and version controls compact and readable. */
+.media-design-preview-dialog {
+  width: min(calc(100vw - 40px), 1040px);
+  height: min(84vh, 680px);
+  min-height: 560px;
+  grid-template-columns: minmax(0, 1fr) minmax(390px, .92fr);
+  border: 1px solid #e5e8ef;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow:
+    0 28px 80px rgb(18 28 45 / 24%),
+    0 8px 22px rgb(18 28 45 / 10%);
+}
+.media-design-preview-dialog .media-post-preview-panel {
+  grid-template-rows: 72px minmax(0, 1fr) 48px;
+  background: #fff;
+}
+.media-design-preview-dialog .media-post-preview-header {
+  min-height: 72px;
+  align-items: center;
+  padding: 12px 20px;
+  border-bottom: 1px solid #edf0f4;
+}
+.media-design-preview-dialog .media-post-preview-header > div {
+  min-width: 0;
+}
+.media-design-preview-dialog .media-post-preview-header h2 {
+  max-width: 100%;
+  overflow: hidden;
+  margin: 0;
+  color: #202735;
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.media-design-preview-dialog .media-post-preview-header p {
+  margin-top: 3px;
+  color: #748094;
+  font-size: 12px;
+  line-height: 1.35;
+}
+.media-design-preview-dialog .media-post-preview-caption {
+  align-content: start;
+  align-items: start;
+  gap: 14px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 16px 20px 20px;
+  background: #fff;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd2dc transparent;
+}
+.media-design-preview-dialog .media-post-preview-caption > div {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  gap: 12px;
+}
+.media-design-preview-dialog .design-post-date,
+.media-design-preview-dialog .design-post-caption,
+.media-design-preview-dialog .design-post-hashtags,
+.media-design-preview-dialog .design-post-now-result,
+.media-design-preview-dialog .design-action-availability,
+.media-design-preview-dialog .content-editor,
+.media-design-preview-dialog .design-history-actions,
+.media-design-preview-dialog .design-variant-picker,
+.media-design-preview-dialog .design-version-list,
+.media-design-preview-dialog .design-source-brief {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  margin: 0;
+}
+.media-design-preview-dialog .design-post-date {
+  color: #747f91;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.media-design-preview-dialog .design-post-caption,
+.media-design-preview-dialog .design-post-hashtags {
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.media-design-preview-dialog .design-publishing-platforms {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+.media-design-preview-dialog .design-publishing-platforms legend {
+  grid-column: 1 / -1;
+  width: 100%;
+  margin-bottom: 2px;
+  color: #5d6675;
+  font-size: 12px;
+  font-weight: 650;
+}
+.media-design-preview-dialog .design-publishing-platforms label {
+  display: flex;
+  min-width: 0;
+  min-height: 40px;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid #e3e6ec;
+  border-radius: 10px;
+  padding: 0 10px;
+  background: #fff;
+  color: #303744;
+  box-shadow: 0 3px 10px rgb(38 45 58 / 4%);
+  font-size: 12px;
+  cursor: pointer;
+}
+.media-design-preview-dialog .design-publishing-platforms label:has(input:checked) {
+  border-color: #c9c5d9;
+  background: #faf9fd;
+  box-shadow: 0 4px 12px rgb(38 45 58 / 6%);
+}
+.media-design-preview-dialog .design-publishing-platforms input {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  margin: 0;
+  accent-color: #705bd4;
+}
+.media-design-preview-dialog .design-history-actions,
+.media-design-preview-dialog .content-editor-actions,
+.media-design-preview-dialog .design-variant-picker {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.media-design-preview-dialog .design-history-actions button,
+.media-design-preview-dialog .content-editor-actions button,
+.media-design-preview-dialog .design-variant-picker button,
+.media-design-preview-dialog .design-schedule-form .content-editor-actions button {
+  min-height: 38px;
+  border: 1px solid #e2e5eb;
+  border-radius: 9px;
+  padding: 0 10px;
+  background: #fff;
+  color: #3f4652;
+  box-shadow: 0 3px 9px rgb(38 45 58 / 4%);
+  font-size: 12px;
+  cursor: pointer;
+}
+.media-design-preview-dialog .design-history-actions button:hover,
+.media-design-preview-dialog .content-editor-actions button:hover,
+.media-design-preview-dialog .design-variant-picker button:hover {
+  border-color: #ccd1da;
+  box-shadow: 0 6px 14px rgb(38 45 58 / 7%);
+}
+.media-design-preview-dialog .design-version-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.media-design-preview-dialog .design-version-list h3 {
+  margin: 4px 0 0;
+  color: #303744;
+  font-size: 13px;
+  font-weight: 650;
+}
+.media-design-preview-dialog .design-version-list article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid #e8eaef;
+  border-radius: 10px;
+  padding: 10px;
+  background: #fff;
+  box-shadow: 0 3px 10px rgb(38 45 58 / 4%);
+}
+.media-design-preview-dialog .design-source-brief {
+  border: 1px solid #e8eaef;
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: #fff;
+  box-shadow: none;
+}
+.media-design-preview-dialog .design-source-brief summary {
+  font-size: 12px;
+  font-weight: 650;
+}
+.media-design-preview-dialog .media-post-preview-footer {
+  min-height: 48px;
+  border-top: 1px solid #edf0f4;
+  background: #fff;
+}
+@media (max-width: 760px) {
+  .media-design-preview-dialog {
+    width: min(calc(100vw - 24px), 520px);
+    height: min(92vh, 820px);
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .media-design-preview-dialog .media-post-preview-panel {
+    grid-template-rows: 64px minmax(0, 1fr) 42px;
+  }
+  .media-design-preview-dialog .media-post-preview-caption {
+    padding: 12px 14px 16px;
+  }
+  .media-design-preview-dialog .design-publishing-platforms {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
