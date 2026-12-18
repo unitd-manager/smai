@@ -531,6 +531,7 @@ router.get("/", async (req, res, next) => {
       const rows = await prisma.$queryRaw<Array<{
         id: string;
         brandId: string;
+        siteId: string | null;
         templateId: string | null;
         title: string;
         previewUrl: string | null;
@@ -544,7 +545,7 @@ router.get("/", async (req, res, next) => {
         platforms: unknown;
         demo: boolean | number | string | null;
       }>>(Prisma.sql`
-        SELECT d.id, d.brandId, d.templateId, d.title,
+        SELECT d.id, d.brandId, d.siteId, d.templateId, d.title,
           CASE WHEN CHAR_LENGTH(d.previewUrl) <= 1000000 THEN d.previewUrl ELSE NULL END AS previewUrl,
           d.status, d.createdAt, b.name AS brandName, b.timezone,
           JSON_UNQUOTE(JSON_EXTRACT(d.designJson, '$.format')) AS format,
@@ -559,12 +560,19 @@ router.get("/", async (req, res, next) => {
         LIMIT ${limit + 1} OFFSET ${filter.offset}
       `);
       const page = rows.slice(0, limit);
-      const designs = await mapWithConcurrency(page, 4, async (design) => ({
+      const designs = await mapWithConcurrency(page, 4, async (design) => {
+        const resolvedPreview = await resolveMediaObjectUris(
+          design.previewUrl,
+          req.workspace!.id,
+          "url",
+          { siteId: design.siteId ?? req.workspace!.siteId, brandId: design.brandId },
+        );
+        return ({
           id: design.id,
           brandId: design.brandId,
           templateId: design.templateId,
           title: design.title,
-          previewUrl: await compactPreviewUrl(design.id, design.previewUrl)
+          previewUrl: await compactPreviewUrl(design.id, typeof resolvedPreview === "string" ? resolvedPreview : null)
             ?? await previewFromSavedDesign(design.id, req.workspace!.id, req.workspace!.siteId, design.title, design.format ?? "post"),
           status: design.status,
           createdAt: design.createdAt,
@@ -576,7 +584,8 @@ router.get("/", async (req, res, next) => {
             platforms: stringArray(design.platforms),
             ...(design.demo === true || design.demo === 1 || design.demo === "true" ? { demo: true } : {}),
           },
-        }));
+        });
+      });
       res.json({
         designs,
         hasMore: rows.length > limit,
