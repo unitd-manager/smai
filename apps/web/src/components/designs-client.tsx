@@ -710,11 +710,7 @@ export function DesignsClient() {
       return (publishPlatformsByDesign[design.id] ?? []).filter((platform) =>
         availablePublishPlatforms.includes(platform));
     }
-
-    const sourcePlatforms = designPlatforms(design, content).filter((platform) =>
-      availablePublishPlatforms.includes(platform));
-    if (sourcePlatforms.length) return sourcePlatforms;
-    return availablePublishPlatforms.length ? [availablePublishPlatforms[0]!] : [];
+    return [];
   }
 
   function togglePublishPlatform(designId: string, platform: string) {
@@ -802,7 +798,7 @@ export function DesignsClient() {
   async function publishSavedDesignNow(design: Design, content: GeneratedContent) {
     const platforms = publishPlatformsForDesign(design, content);
     if (!platforms.length) {
-      setPostNowResult({ designId: design.id, kind: "error", message: "Connect an Instagram or Facebook account before publishing" });
+      setPostNowResult({ designId: design.id, kind: "error", message: "Select at least one Instagram or Facebook destination before posting" });
       return;
     }
     const captions = Object.fromEntries(platforms.map((targetPlatform) => [
@@ -1112,7 +1108,7 @@ export function DesignsClient() {
                       modalDetails={<>
                         <p className="design-post-date">{formatDesignDate(selectedDesign.createdAt)} · {set.designs.length} style option{set.designs.length === 1 ? "" : "s"}</p>
                         {scheduleForm}
-                        {selectedDocument && editableText.length > 0 && <section className="design-copy-editor">
+                        {selectedDocument && editableText.length > 0 && <section className="design-copy-editor" hidden>
                           {editingCopyId === selectedDesign.id && editedDocument ? <>
                             <h3>Edit artwork</h3>
                             <p>Changes are previewed here. Save them as a restorable design version.</p>
@@ -1177,8 +1173,8 @@ export function DesignsClient() {
                           <label>Design title<input value={editedTitle} onChange={(event) => setEditedTitle(event.target.value)} /></label>
                           <div className="content-editor-actions"><button type="button" disabled={busy} onClick={() => void saveDesignTitle(selectedDesign)}>Save version</button><button type="button" onClick={() => setEditingDesignId("")}>Cancel</button></div>
                         </div> : <div className="design-history-actions">
-                          <button type="button" onClick={() => { setEditingDesignId(selectedDesign.id); setEditedTitle(selectedDesign.title); }}>Rename design</button>
-                          <button type="button" onClick={() => void loadHistory(selectedDesign)}>Version history</button>
+                          {false && <button type="button" onClick={() => { setEditingDesignId(selectedDesign.id); setEditedTitle(selectedDesign.title); }}>Rename design</button>}
+                          {false && <button type="button" onClick={() => void loadHistory(selectedDesign)}>Version history</button>}
                         </div>}
                         {historyDesignId === selectedDesign.id && <div className="design-version-list">
                           <h3>Saved versions</h3>
@@ -1199,7 +1195,6 @@ export function DesignsClient() {
                       modalActions={<>
                         <button type="button" role="menuitem" disabled={busy || contentLoading || !generatedContentId} onClick={() => void postNow()}>Post now</button>
                         <button type="button" role="menuitem" disabled={busy || contentLoading || !generatedContentId} onClick={() => void toggleScheduleForm()}>Schedule post</button>
-                        {selectedDesign.designJson.format !== "video" && (generatedContentId || selectedDesign.designJson.document?.metadata?.prompt) && <button type="button" role="menuitem" disabled={busy || contentLoading} onClick={() => void regenerateSelectedDesign()}>Generate new visual</button>}
                         {generatedContentId && <Link href={`/dashboard/content?edit=${encodeURIComponent(generatedContentId)}`} role="menuitem">Edit content</Link>}
                         <button type="button" role="menuitem" disabled={busy} onClick={() => void duplicate(selectedDesign)}>Duplicate design</button>
                         <button type="button" role="menuitem" onClick={() => toggleFavorite(set.id)}>{favorites.includes(set.id) ? "Remove favorite" : "Add favorite"}</button>
@@ -1219,7 +1214,6 @@ export function DesignsClient() {
                       </>} modalActions={<>
                         <button type="button" role="menuitem" disabled={busy || contentLoading || !generatedContentId} onClick={() => void postNow()}>Post now</button>
                         <button type="button" role="menuitem" disabled={busy || contentLoading || !generatedContentId} onClick={() => void toggleScheduleForm()}>Schedule post</button>
-                          <button type="button" role="menuitem" disabled={busy} onClick={() => void loadDesignDocument(selectedDesign)}>Load artwork for editing</button>
                         {generatedContentId && <Link href={`/dashboard/content?edit=${encodeURIComponent(generatedContentId)}`} role="menuitem">Edit content</Link>}
                         <button type="button" role="menuitem" disabled={busy} onClick={() => void duplicate(selectedDesign)}>Duplicate design</button>
                         <button type="button" role="menuitem" onClick={() => toggleFavorite(set.id)}>{favorites.includes(set.id) ? "Remove favorite" : "Add favorite"}</button>
