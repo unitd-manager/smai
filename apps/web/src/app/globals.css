@@ -14038,6 +14038,40 @@ html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-
   font: inherit;
   cursor: pointer;
 }
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-publishing-platforms {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-publishing-platforms legend {
+  width: 100%;
+  margin-bottom: 2px;
+  color: var(--studio-muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-publishing-platforms label {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--studio-line);
+  border-radius: 9px;
+  padding: 0 10px;
+  background: var(--studio-panel-raised);
+  color: var(--studio-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-publishing-platforms input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent-600);
+}
 html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-schedule-form,
 html[data-theme-preset] body .app-shell .dashboard-content.designs-page .design-schedule-feedback {
   border-color: var(--studio-line);

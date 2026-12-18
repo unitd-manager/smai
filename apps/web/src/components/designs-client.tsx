@@ -369,6 +369,8 @@ export function DesignsClient() {
   const [scheduleConfirmation, setScheduleConfirmation] = useState("");
   const [publishingNowId, setPublishingNowId] = useState("");
   const [postNowResult, setPostNowResult] = useState<{ designId: string; kind: "success" | "error"; message: string } | null>(null);
+  const [publishPlatformsByDesign, setPublishPlatformsByDesign] = useState<Record<string, string[]>>({});
+  const [availablePublishPlatforms, setAvailablePublishPlatforms] = useState<string[]>([]);
   const selectedTimeSlotRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -443,6 +445,24 @@ export function DesignsClient() {
     const timer = window.setTimeout(() => void loadDesigns(), 0);
     return () => window.clearTimeout(timer);
   }, [loadDesigns]);
+
+  useEffect(() => {
+    let active = true;
+    apiRequest<{ accounts: Array<{ provider: "instagram" | "facebook"; status: string }> }>("/api/social-accounts")
+      .then((response) => {
+        if (!active) return;
+        setAvailablePublishPlatforms([
+          ...(response.accounts.some((account) => account.provider === "instagram" && account.status === "CONNECTED") ? ["Instagram"] : []),
+          ...(response.accounts.some((account) => account.provider === "facebook" && account.status === "CONNECTED") ? ["Facebook"] : []),
+        ]);
+      })
+      .catch(() => {
+        if (active) setAvailablePublishPlatforms([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (schedulingDesignId) selectedTimeSlotRef.current?.scrollIntoView({ block: "nearest" });
@@ -663,6 +683,28 @@ export function DesignsClient() {
     }
   }
 
+  function publishPlatformsForDesign(design: Design, content: GeneratedContent) {
+    if (Object.hasOwn(publishPlatformsByDesign, design.id)) {
+      return (publishPlatformsByDesign[design.id] ?? []).filter((platform) =>
+        availablePublishPlatforms.includes(platform));
+    }
+
+    const sourcePlatforms = designPlatforms(design, content).filter((platform) =>
+      availablePublishPlatforms.includes(platform));
+    if (sourcePlatforms.length) return sourcePlatforms;
+    return availablePublishPlatforms.length ? [availablePublishPlatforms[0]!] : [];
+  }
+
+  function togglePublishPlatform(designId: string, platform: string) {
+    setPublishPlatformsByDesign((current) => {
+      const selected = current[designId] ?? [];
+      const next = selected.includes(platform)
+        ? selected.filter((item) => item !== platform)
+        : [...selected, platform];
+      return { ...current, [designId]: next };
+    });
+  }
+
   async function scheduleSavedDesign(event: FormEvent<HTMLFormElement>, design: Design, content: GeneratedContent) {
     event.preventDefault();
     setScheduleError("");
@@ -678,7 +720,11 @@ export function DesignsClient() {
       return;
     }
 
-    const platforms = designPlatforms(design, content);
+    const platforms = publishPlatformsForDesign(design, content);
+    if (!platforms.length) {
+      setScheduleError("Connect an Instagram or Facebook account before scheduling this design.");
+      return;
+    }
     const captions = Object.fromEntries(platforms.map((targetPlatform) => [
       targetPlatform,
       designCaption(content, targetPlatform),
@@ -732,7 +778,11 @@ export function DesignsClient() {
   }
 
   async function publishSavedDesignNow(design: Design, content: GeneratedContent) {
-    const platforms = designPlatforms(design, content);
+    const platforms = publishPlatformsForDesign(design, content);
+    if (!platforms.length) {
+      setPostNowResult({ designId: design.id, kind: "error", message: "Connect an Instagram or Facebook account before publishing" });
+      return;
+    }
     const captions = Object.fromEntries(platforms.map((targetPlatform) => [
       targetPlatform,
       designCaption(content, targetPlatform),
@@ -870,6 +920,23 @@ export function DesignsClient() {
                       {contentLoadErrorId === generatedContentId && <button type="button" onClick={() => void loadContentForDesign(generatedContentId)}>Retry loading</button>}
                     </div>
                   : null;
+            const publishingPlatformSelector = content && availablePublishPlatforms.length
+              ? <fieldset className="design-publishing-platforms">
+                  <legend>Publish to</legend>
+                  {availablePublishPlatforms.map((platform) => (
+                    <label key={platform}>
+                      <input
+                        type="checkbox"
+                        checked={publishPlatformsForDesign(selectedDesign, content).includes(platform)}
+                        onChange={() => togglePublishPlatform(selectedDesign.id, platform)}
+                      />
+                      <span>{platform}</span>
+                    </label>
+                  ))}
+                </fieldset>
+              : content
+                ? <p className="design-action-availability">Connect Instagram or Facebook in Social Accounts to enable live publishing.</p>
+                : null;
             const toggleScheduleForm = async () => {
               const opening = schedulingDesignId !== selectedDesign.id;
               if (opening && generatedContentId && !content && !await loadContentForDesign(generatedContentId)) return;
@@ -986,7 +1053,7 @@ export function DesignsClient() {
                   </section>
                 </div>
                 {scheduleError && <p className="form-error" role="alert">{scheduleError}</p>}
-                <p className="design-schedule-platforms">Platforms: {designPlatforms(selectedDesign, content).join(", ")}</p>
+                {publishingPlatformSelector}
                 <div className="content-editor-actions">
                   <button type="submit" disabled={busy}>{busy ? "Scheduling…" : "Schedule post"}</button>
                   <button type="button" disabled={busy} onClick={() => setSchedulingDesignId("")}>Cancel</button>
@@ -1078,6 +1145,7 @@ export function DesignsClient() {
                         {content?.contentJson.hashtags && content.contentJson.hashtags.length > 0 && <p className="design-post-hashtags">{content.contentJson.hashtags.map((tag) => tag.startsWith("#") ? tag : `#${tag}`).join(" ")}</p>}
                         {content?.request && <details className="design-source-brief"><summary>Original creation brief</summary><p>{content.request}</p></details>}
                         {publishAvailability}
+                        {publishingPlatformSelector}
                         {editingDesignId === selectedDesign.id ? <div className="content-editor">
                           <label>Design title<input value={editedTitle} onChange={(event) => setEditedTitle(event.target.value)} /></label>
                           <div className="content-editor-actions"><button type="button" disabled={busy} onClick={() => void saveDesignTitle(selectedDesign)}>Save version</button><button type="button" onClick={() => setEditingDesignId("")}>Cancel</button></div>
@@ -1116,6 +1184,7 @@ export function DesignsClient() {
                         <p className="design-post-date">{new Date(selectedDesign.createdAt).toLocaleDateString()} · {set.designs.length} style option{set.designs.length === 1 ? "" : "s"}</p>
                       {scheduleForm}
                       {publishAvailability}
+                      {publishingPlatformSelector}
                         {content?.contentJson.caption && <p className="design-post-caption">{content.contentJson.caption}</p>}
                         {content?.contentJson.hashtags?.length ? <p className="design-post-hashtags">{content.contentJson.hashtags.map((tag) => tag.startsWith("#") ? tag : `#${tag}`).join(" ")}</p> : null}
                         {content?.request && <details className="design-source-brief"><summary>Original creation brief</summary><p>{content.request}</p></details>}
