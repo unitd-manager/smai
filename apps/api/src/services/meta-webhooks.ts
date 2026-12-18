@@ -193,7 +193,12 @@ export async function subscribeMetaAccount(
     signal: AbortSignal.timeout(15_000),
   });
   if (!response.ok) {
-    throw new Error(`Meta rejected the ${provider} webhook subscription (HTTP ${response.status}).`);
+    const body = record(await response.json().catch(() => null));
+    const graphError = record(body?.error);
+    const code = validString(graphError?.code) ?? validString(graphError?.error_subcode);
+    const message = validString(graphError?.message);
+    const details = [code ? `code ${code}` : null, message].filter((value): value is string => Boolean(value)).join(": ");
+    throw new Error(`Meta rejected the ${provider} webhook subscription (HTTP ${response.status}${details ? `, ${details}` : ""}).`);
   }
   const result = record(await response.json().catch(() => null));
   if (result?.success === false) {
