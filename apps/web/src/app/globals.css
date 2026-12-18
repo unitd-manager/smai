@@ -17640,7 +17640,7 @@ html[data-theme-preset] body .app-shell-dashboard-home .dashboard-redesign-stats
   overflow: hidden;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0;
-  border: 1px solid var(--studio-line);
+  border: 0;
   border-radius: 14px;
   background: linear-gradient(145deg, color-mix(in srgb, var(--ivory-50) 95%, var(--studio-panel-raised, var(--ivory-100))), var(--ivory-50));
 }
@@ -17649,7 +17649,7 @@ html[data-theme-preset] body .app-shell-dashboard-home .dashboard-stat-card {
   grid-template-columns: minmax(0, 1fr) 40px;
   gap: 6px 12px;
   border: 0;
-  border-right: 1px solid var(--studio-line);
+  border-right: 0;
   border-radius: 0;
   padding: 18px 20px;
   background: transparent !important;
@@ -17657,28 +17657,6 @@ html[data-theme-preset] body .app-shell-dashboard-home .dashboard-stat-card {
   box-shadow: none;
 }
 html[data-theme-preset] body .app-shell-dashboard-home .dashboard-stat-card:last-child { border-right: 0; }
-html[data-theme-preset] body .app-shell-dashboard-home .dashboard-redesign-stats {
-  border: 0 !important;
-  border-top: 0 !important;
-  border-right: 0 !important;
-  border-bottom: 0 !important;
-  border-left: 0 !important;
-  background: transparent !important;
-  background-image: none !important;
-  box-shadow: none !important;
-}
-html[data-theme-preset] body .app-shell-dashboard-home .dashboard-stat-card,
-html[data-theme-preset] body .app-shell-dashboard-home .dashboard-stat-card:last-child {
-  border: 0 !important;
-  border-top: 0 !important;
-  border-right: 0 !important;
-  border-bottom: 0 !important;
-  border-left: 0 !important;
-  border-radius: 14px !important;
-  background: transparent !important;
-  background-image: none !important;
-  box-shadow: none !important;
-}
 html[data-theme-preset] body .app-shell-dashboard-home .dashboard-stat-card > span:first-child {
   font-size: 13px;
   line-height: 1.35;
@@ -19196,6 +19174,7 @@ html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-redesign
 }
 html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-stat-card {
   border-right-color: #ece7f3 !important;
+  border-right: 0 !important;
   background: transparent !important;
   box-shadow: none !important;
 }
@@ -19426,7 +19405,7 @@ html[data-theme-mode="light"] body .app-shell-dashboard-home .notification-popov
 }
 html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-stat-card {
   border: 0 !important;
-  border-right: 1px solid var(--dashboard-border) !important;
+  border-right: 0 !important;
   box-shadow: none !important;
 }
 html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-stat-card:last-child {
