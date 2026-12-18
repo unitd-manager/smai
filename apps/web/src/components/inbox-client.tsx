@@ -36,6 +36,13 @@ function formatTime(value: string | null) {
   return Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
 }
 
+function formatClock(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? ""
+    : date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
 export function InboxClient() {
   const [accounts, setAccounts] = useState<InboxAccount[]>([]);
   const [selectedAccountId, setSelectedAccountId] = useState("");
@@ -82,6 +89,7 @@ export function InboxClient() {
   }, [activeTab, loadInbox]);
 
   const selectedAccount = accounts.find((account) => account.id === selectedAccountId) ?? null;
+  const fetchedAtClock = fetchedAt ? formatClock(fetchedAt) : "";
   const conversations = useMemo(() => selectedAccount?.conversations ?? [], [selectedAccount]);
   const selectedConversation = conversations.find((conversation) => conversation.id === selectedConversationId) ?? conversations[0] ?? null;
   const sortedConversations = useMemo(() => [...conversations].sort((a, b) =>
@@ -115,7 +123,7 @@ export function InboxClient() {
   return (
     <section className="dashboard-content inbox-page">
       <header className="inbox-page-heading">
-        <div className="inbox-heading-copy"><p className="inbox-page-context">Customer conversations</p><h1>Inbox</h1><p className="dashboard-lead">Read and reply to Instagram and Facebook messages.</p></div>
+        <div className="inbox-heading-copy"><h1>Inbox</h1><p className="dashboard-lead">Read and reply to Instagram and Facebook messages.</p></div>
         {activeTab === "messages" && <button className="button button-gold inbox-refresh-button" type="button" onClick={() => void loadInbox(true)} disabled={loading || refreshing}>{refreshing ? "Refreshing…" : "Refresh inbox"}</button>}
       </header>
       {error && accounts.length > 0 && <p className="form-error" role="alert">{error}</p>}
@@ -141,7 +149,7 @@ export function InboxClient() {
                 }}
               />
             </div>
-            {activeTab === "messages" && <small>{fetchedAt ? `Updated ${formatTime(fetchedAt)} · refreshes every 2 minutes while open` : ""}</small>}
+            {activeTab === "messages" && fetchedAtClock && <small>Updated {fetchedAtClock}</small>}
           </div>
           <div className="inbox-tabs" aria-label="Inbox views">
             <button type="button" aria-pressed={activeTab === "messages"} className={activeTab === "messages" ? "is-selected" : ""} onClick={() => setActiveTab("messages")}>Messages</button>
@@ -151,13 +159,13 @@ export function InboxClient() {
             <div id="inbox-automation-panel" role="region" aria-label="Inbox automation">
               {selectedAccount && <InboxAutomationPanel key={selectedAccount.id} accountId={selectedAccount.id} provider={selectedAccount.provider} displayName={selectedAccount.displayName} />}
             </div>
-          ) : accountHasInboxError ? <article id="inbox-messages-panel" role="region" aria-label="Inbox messages" className="inbox-empty inbox-permission-card"><h2>Meta did not allow Inbox access</h2><p>{accountHasInboxError}</p><p>Reconnect this account and approve its messaging permissions. Meta may require business verification and app review before customer conversations are available.</p><Link className="button button-gold" href={selectedAccount?.provider === "instagram" ? "/dashboard/social-accounts/instagram" : "/dashboard/social-accounts/facebook"}>Manage connection</Link></article> : (
+          ) : accountHasInboxError ? <article id="inbox-messages-panel" role="region" aria-label="Inbox messages" className="inbox-empty inbox-permission-card"><h2>Inbox access unavailable</h2><p>{accountHasInboxError}</p><p>Reconnect the account and approve messaging access in Meta.</p><Link className="button button-gold" href={selectedAccount?.provider === "instagram" ? "/dashboard/social-accounts/instagram" : "/dashboard/social-accounts/facebook"}>Review connection</Link></article> : (
             <div id="inbox-messages-panel" role="region" aria-label="Inbox messages" className="inbox-workspace">
               <aside className="inbox-conversation-list" aria-label="Conversations">
                 <div className="inbox-list-heading"><strong>Conversations</strong><span>{sortedConversations.length}</span></div>
-                {!sortedConversations.length ? <div className="inbox-no-conversations"><strong>No conversations returned</strong><p>Only conversations started by a customer appear here. If you expect messages, reconnect the account and approve messaging access in Meta.</p><Link href={selectedAccount?.provider === "instagram" ? "/dashboard/social-accounts/instagram" : "/dashboard/social-accounts/facebook"}>Check connection permissions</Link></div> : sortedConversations.map((conversation) => {
+                {!sortedConversations.length ? <div className="inbox-no-conversations"><strong>No conversations yet</strong><p>New customer messages will appear here. If you expect messages, review the account’s Meta permissions.</p><Link href={selectedAccount?.provider === "instagram" ? "/dashboard/social-accounts/instagram" : "/dashboard/social-accounts/facebook"}>Review connection</Link></div> : sortedConversations.map((conversation) => {
                   const latest = conversation.messages.at(-1);
-                  const contact = conversation.participants.find((participant) => !participant.isSelf)?.name ?? "Instagram contact";
+                  const contact = conversation.participants.find((participant) => !participant.isSelf)?.name ?? "Contact";
                   return <button type="button" key={conversation.id} className={`inbox-conversation ${selectedConversation?.id === conversation.id ? "is-selected" : ""}`} onClick={() => setSelectedConversationId(conversation.id)}>
                     <strong>{contact}</strong><span>{latest?.text || (latest?.attachments.length ? "Attachment" : "No message text")}</span><time>{formatTime(conversation.updatedAt)}</time>
                   </button>;
@@ -175,13 +183,13 @@ export function InboxClient() {
                         {message.attachments.map((attachment, index) => attachment.url ? <a key={`${message.id}-${index}`} href={attachment.url} target="_blank" rel="noreferrer">Open {attachment.name ?? attachment.type}</a> : <span key={`${message.id}-${index}`}>{attachment.name ?? attachment.type}</span>)}
                         <time>{formatTime(message.createdAt)}</time>
                       </article>;
-                    }) : <p className="inbox-no-conversations">No message history was returned.</p>}
+                    }) : <p className="inbox-no-conversations">No messages in this conversation yet.</p>}
                   </div>
                   <form className="inbox-reply-form" onSubmit={(event) => void sendReply(event)}>
                     <textarea aria-label="Write a reply" rows={3} maxLength={2000} placeholder="Write a reply…" value={messageText} onChange={(event) => setMessageText(event.target.value)} />
                     <div><small>Replies are subject to Meta’s messaging rules and reply window.</small><button className="button button-gold" type="submit" disabled={sending || !messageText.trim()}>{sending ? "Sending…" : "Send reply"}</button></div>
                   </form>
-                </> : <div className="inbox-no-conversations">Choose a conversation to read its messages.</div>}
+                </> : <div className="inbox-no-conversations">Choose a conversation to view messages.</div>}
               </section>
             </div>
           )}
