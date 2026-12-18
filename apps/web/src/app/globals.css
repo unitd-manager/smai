@@ -10273,6 +10273,7 @@ html[data-theme-preset] body .app-shell .create-page .template-selected { border
 html[data-theme-preset] body .app-shell .create-page .generation-progress { min-height: 40px; gap: 10px; margin: 0; color: var(--studio-muted); font-size: 13px; }
 html[data-theme-preset] body .app-shell .create-page .generation-progress span { flex: 0 0 auto; }
 html[data-theme-preset] body .app-shell .create-page .created-results { display: grid; gap: 16px; margin-top: 8px; }
+html[data-theme-preset] body .app-shell .create-page .created-results { overflow: visible; width: 100%; }
 html[data-theme-preset] body .app-shell .create-page .created-results-heading { align-items: end; gap: 16px; margin: 0; }
 html[data-theme-preset] body .app-shell .create-page .create-results-kicker { margin: 0 0 5px; color: var(--studio-accent-soft, var(--accent-400)); font-size: 12px; font-weight: 550; }
 html[data-theme-preset] body .app-shell .create-page .created-results-heading h2 { margin: 0; color: var(--studio-text); font-size: 24px; font-weight: 550; }
@@ -12698,7 +12699,7 @@ html[data-theme-preset] body .app-shell .dashboard-content.library-page .library
 html[data-theme-preset] body .app-shell .dashboard-content.library-page .library-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0; }
 html[data-theme-preset] body .app-shell .dashboard-content.library-page .library-summary > div { border-color: var(--studio-line); border-radius: 10px; padding: 14px 16px; background: var(--studio-panel-raised); }
 html[data-theme-preset] body .app-shell .dashboard-content.library-page .library-summary :is(span, strong) { color: var(--studio-text, var(--foreground)); font-variant-numeric: tabular-nums; }
-html[data-theme-preset] body .app-shell .dashboard-content.library-page .library-toolbar { display: grid; grid-template-columns: minmax(220px, 2fr) repeat(4, minmax(140px, 1fr)); align-items: end; gap: 12px; margin: 0; border-color: var(--studio-line); border-radius: 12px; padding: 16px; background: var(--studio-panel-raised); }
+html[data-theme-preset] body .app-shell .dashboard-content.library-page .library-toolbar { display: grid; grid-template-columns: minmax(220px, 2fr) repeat(5, minmax(120px, 1fr)); align-items: end; gap: 12px; margin: 0; border-color: var(--studio-line); border-radius: 12px; padding: 16px; background: var(--studio-panel-raised); }
 html[data-theme-preset] body .app-shell .dashboard-content.library-page .library-toolbar label { min-width: 0; gap: 6px; color: var(--studio-muted, var(--navy-600)); font-size: 11px; }
 html[data-theme-preset] body .app-shell .dashboard-content.library-page .library-toolbar :is(input, .compact-select-trigger) { width: 100%; min-width: 0; min-height: 42px; border-color: var(--studio-line); border-radius: 8px; background: var(--studio-panel); color: var(--studio-text, var(--foreground)); font-size: 12px; }
 html[data-theme-preset] body .app-shell .dashboard-content.library-page .library-card-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 14px; }

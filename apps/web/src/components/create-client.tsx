@@ -11,7 +11,6 @@ import { downloadDesign, downloadDesignPages, type DesignDownloadFormat } from "
 import { getDateTimeInputValue, getTimezoneLabel, localDateTimeToIso } from "@/lib/timezone";
 import { SocialFeedPreview } from "@/components/social-feed-preview";
 import { CompactSelect } from "@/components/compact-select";
-import { CustomAiArtworkClient } from "@/components/custom-ai-artwork-client";
 
 const formats = [
   ["post", "Social post"],
@@ -607,10 +606,6 @@ export function CreateClient() {
         <div><p className="eyebrow">Create studio</p><h1>Create content</h1><p className="dashboard-lead">Turn a brief into platform-ready posts, designs, and campaign artwork.</p></div>
         <span className="create-page-step"><span>01</span> Brief <i /> <span>02</span> Review <i /> <span>03</span> Publish</span>
       </header>
-      <details className="create-artwork-disclosure">
-        <summary><span><strong>Custom AI artwork</strong><small>Generate an original visual from a prompt or reference image</small></span><span className="create-artwork-disclosure-action">Open artwork studio</span></summary>
-        <CustomAiArtworkClient />
-      </details>
       {configurationLoaded && !aiConfigured && <div className="notice notice-error" role="alert">{configurationError || <>AI generation is unavailable. Add <code>CLOUDFLARE_ACCOUNT_ID</code> and <code>CLOUDFLARE_API_TOKEN</code>, <code>GROQ_API_KEY</code>, or <code>OPENAI_API_KEY</code> to <code>apps/api/.env</code>, then restart the API.</>}</div>}
       <form className="create-form" onSubmit={(event) => generate(event)}>
         <div className="create-idea-field create-brief-section">
@@ -629,7 +624,7 @@ export function CreateClient() {
             <label className="create-check"><input type="radio" name="creation-mode" checked={creationMode === "ai"} onChange={() => { setCreationMode("ai"); setTemplateId(""); setTemplateName(""); setTemplateCopy(null); }} />Create with AI</label>
             <label className="create-check"><input type="radio" name="creation-mode" checked={creationMode === "template"} onChange={() => setCreationMode("template")} />Use a template</label>
           </div>
-          <small>{creationMode === "ai" ? "AI writes post copy and generates artwork from your brief, then creates an editable layout." : "Choose a distinct layout; AI writes original copy to fit it."}</small>
+          <small>{creationMode === "ai" ? "Use the brief above to generate realistic, prompt-matched imagery and platform-ready copy." : "Choose a template; AI will create the copy and layout."}</small>
         </fieldset>
         <fieldset className="create-fieldset">
           <legend>Content format</legend>
