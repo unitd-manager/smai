@@ -564,7 +564,7 @@ router.get("/", async (req, res, next) => {
         const resolvedPreview = await resolveMediaObjectUris(
           design.previewUrl,
           req.workspace!.id,
-          "url",
+          "data",
           { siteId: design.siteId ?? req.workspace!.siteId, brandId: design.brandId },
         );
         return ({
