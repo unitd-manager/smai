@@ -15035,37 +15035,6 @@ html[data-theme-preset] body .app-shell .create-page .create-review-card .create
     scrollbar-gutter: auto;
   }
 }
-
-/* Four dashboard summary cards: independent white cards, no grouped frame
-   and no internal/right-side divider. */
-html[data-theme-mode="light"] body .app-shell-dashboard-home
-  .dashboard-redesign-stats {
-  border: 0 !important;
-  border-top: 0 !important;
-  border-right: 0 !important;
-  border-bottom: 0 !important;
-  border-left: 0 !important;
-  background: transparent !important;
-  background-image: none !important;
-  box-shadow: none !important;
-  gap: 12px !important;
-}
-html[data-theme-mode="light"] body .app-shell-dashboard-home
-  .dashboard-stat-card,
-html[data-theme-mode="light"] body .app-shell-dashboard-home
-  .dashboard-stat-card:last-child {
-  border: 0 !important;
-  border-top: 0 !important;
-  border-right: 0 !important;
-  border-bottom: 0 !important;
-  border-left: 0 !important;
-  border-radius: 14px !important;
-  background: #fff !important;
-  background-image: none !important;
-  box-shadow:
-    0 10px 26px rgb(38 45 58 / 7%),
-    0 2px 7px rgb(38 45 58 / 4%) !important;
-}
 /* Persistent competitor research status */
 html[data-theme-preset] body .app-shell .dashboard-content.ci-page .ci-research-status {
   display: flex; align-items: center; flex-wrap: wrap; gap: 12px 16px; margin: 16px 0; padding: 14px 18px;
@@ -17671,7 +17640,7 @@ html[data-theme-preset] body .app-shell-dashboard-home .dashboard-redesign-stats
   overflow: hidden;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0;
-  border: 0;
+  border: 1px solid var(--studio-line);
   border-radius: 14px;
   background: linear-gradient(145deg, color-mix(in srgb, var(--ivory-50) 95%, var(--studio-panel-raised, var(--ivory-100))), var(--ivory-50));
 }
@@ -17680,7 +17649,7 @@ html[data-theme-preset] body .app-shell-dashboard-home .dashboard-stat-card {
   grid-template-columns: minmax(0, 1fr) 40px;
   gap: 6px 12px;
   border: 0;
-  border-right: 0;
+  border-right: 1px solid var(--studio-line);
   border-radius: 0;
   padding: 18px 20px;
   background: transparent !important;
@@ -18097,6 +18066,31 @@ html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-insight-
   html[data-theme-preset] body .app-shell-dashboard-home .dashboard-shortcut-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* Restore the original summary-card layout: one individual white card per
+   stat, with no ribbon/group background and no internal divider. */
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-redesign-stats {
+  border: 0 !important;
+  border-top: 0 !important;
+  border-right: 0 !important;
+  border-bottom: 0 !important;
+  border-left: 0 !important;
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-stat-card {
+  border: 0 !important;
+  border-top: 0 !important;
+  border-right: 0 !important;
+  border-bottom: 0 !important;
+  border-left: 0 !important;
+  background: #ffffff !important;
+  background-image: none !important;
+  box-shadow:
+    0 8px 22px rgb(38 45 58 / 7%),
+    0 2px 7px rgb(38 45 58 / 4%) !important;
 }
 @media (min-width: 521px) and (max-width: 760px) {
   html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-stat-card {
@@ -19205,7 +19199,6 @@ html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-redesign
 }
 html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-stat-card {
   border-right-color: #ece7f3 !important;
-  border-right: 0 !important;
   background: transparent !important;
   box-shadow: none !important;
 }
@@ -19277,16 +19270,6 @@ html[data-theme-mode="light"] body .app-shell-dashboard-home {
 }
 html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-main {
   background: #ffffff !important;
-}
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-content,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .workspace-dashboard {
-  background: #ffffff !important;
-  background-image: none !important;
-}
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-redesign-stats,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-stat-card {
-  background: #ffffff !important;
-  background-image: none !important;
 }
 html[data-theme-mode="light"] body .app-shell-dashboard-home .sidebar {
   border-right: 1px solid #edf0f4 !important;
@@ -19439,77 +19422,18 @@ html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-recent-i
 html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-upcoming-item,
 html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-competitor-row,
 html[data-theme-mode="light"] body .app-shell-dashboard-home .notification-popover {
-  border-color: transparent !important;
+  border-color: var(--dashboard-border) !important;
   background: var(--dashboard-surface) !important;
   background-image: none !important;
   box-shadow: var(--dashboard-shadow) !important;
 }
 html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-stat-card {
   border: 0 !important;
-  border-right: 0 !important;
+  border-right: 1px solid var(--dashboard-border) !important;
   box-shadow: none !important;
 }
 html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-stat-card:last-child {
   border-right: 0 !important;
-}
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-redesign-stats,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-redesign-stats .dashboard-stat-card,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-panel-heading,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-mini-calendar-header,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-recent-panel .dashboard-panel-heading {
-  border: 0 !important;
-  border-top: 0 !important;
-  border-right: 0 !important;
-  border-bottom: 0 !important;
-  border-left: 0 !important;
-  background: #ffffff !important;
-  background-image: none !important;
-  box-shadow: none !important;
-}
-
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-panel,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-mini-calendar,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-recent-panel,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-insight-card {
-  border: 0 !important;
-  border-top: 0 !important;
-  border-right: 0 !important;
-  border-bottom: 0 !important;
-  border-left: 0 !important;
-}
-/* Dashboard containers: remove the horizontal edge that can read as a
-   separator across the performance/campaign and lower dashboard rows. */
-html[data-theme-mode="light"] body .app-shell-dashboard-home
-  :is(.dashboard-redesign-stats, .dashboard-panel, .dashboard-mini-calendar,
-      .dashboard-recent-panel, .dashboard-insight-card) {
-  border-top: 0 !important;
-  border-bottom: 0 !important;
-  border-left: 0 !important;
-  border-right: 0 !important;
-}
-/* No container edge lines in light dashboard surfaces. */
-html[data-theme-mode="light"] body .app-shell-dashboard-home
-  :is(.dashboard-redesign-stats, .dashboard-panel, .dashboard-stat-card,
-      .dashboard-mini-calendar, .dashboard-recent-panel, .dashboard-insight-card,
-      .dashboard-shortcut-card, .dashboard-campaign-item, .dashboard-more-tools,
-      .dashboard-competitor-row) {
-  border: 0 !important;
-  border-top: 0 !important;
-  border-right: 0 !important;
-  border-bottom: 0 !important;
-  border-left: 0 !important;
-  background-image: none !important;
-}
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-panel-heading,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-mini-calendar-header,
-html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-recent-panel .dashboard-panel-heading {
-  border: 0 !important;
-  border-top: 0 !important;
-  border-right: 0 !important;
-  border-bottom: 0 !important;
-  border-left: 0 !important;
-  background: #ffffff !important;
-  box-shadow: none !important;
 }
 html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-hero,
 html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-redesign-stats,
