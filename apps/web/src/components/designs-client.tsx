@@ -332,6 +332,12 @@ function comparableCreatedAt(value: unknown): string {
   return "";
 }
 
+function createdAtSortTime(value: unknown): number {
+  const comparable = comparableCreatedAt(value);
+  const timestamp = Date.parse(comparable);
+  return Number.isNaN(timestamp) ? 0 : timestamp;
+}
+
 function groupDesigns(designs: Design[]): DesignSet[] {
   const grouped = new Map<string, Design[]>();
   for (const design of designs) {
@@ -344,7 +350,7 @@ function groupDesigns(designs: Design[]): DesignSet[] {
     id,
     title: items[0]!.title.replace(/ · .+ (?:layout|design)$/i, "").replace(/ · Copy$/, ""),
     designs: items.sort((left, right) => (left.designJson.variant ?? 0) - (right.designJson.variant ?? 0)),
-  })).sort((left, right) => comparableCreatedAt(right.designs[0]!.createdAt).localeCompare(comparableCreatedAt(left.designs[0]!.createdAt)));
+  })).sort((left, right) => createdAtSortTime(right.designs[0]!.createdAt) - createdAtSortTime(left.designs[0]!.createdAt));
 }
 
 export function DesignsClient() {
