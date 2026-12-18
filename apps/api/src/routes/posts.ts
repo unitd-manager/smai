@@ -11,8 +11,32 @@ import { checkPostQuality } from "../services/post-quality.js";
 import { compactImagePreviewUrl } from "../services/image-preview.js";
 import { externalizeEmbeddedMedia, resolveMediaObjectUris, syncMediaObjectReferences } from "../services/media-object-storage.js";
 import type { PrismaClient as TenantPrismaClient } from "../generated/tenant/index.js";
+import sharp from "sharp";
 
 const router = Router();
+
+async function designPreviewAsJpeg(previewUrl: string): Promise<string> {
+  const svgMatch = /^data:image\/svg\+xml;charset=utf-8,(.+)$/s.exec(previewUrl);
+  if (svgMatch?.[1]) {
+    let svg: string;
+    try {
+      svg = decodeURIComponent(svgMatch[1]);
+    } catch {
+      throw new Error("The saved design preview could not be decoded.");
+    }
+    const jpeg = await sharp(Buffer.from(svg), { limitInputPixels: 25_000_000 })
+      .resize({ width: 1440, height: 1440, fit: "inside", withoutEnlargement: true })
+      .flatten({ background: "#ffffff" })
+      .jpeg({ quality: 90, mozjpeg: true })
+      .toBuffer();
+    return `data:image/jpeg;base64,${jpeg.toString("base64")}`;
+  }
+  if (/^data:image\/(?:jpeg|png|webp);base64,/i.test(previewUrl) ||
+      /^media-object:\/\/[A-Za-z0-9_-]+$/.test(previewUrl)) {
+    return previewUrl;
+  }
+  throw new Error("The saved design preview is not a supported image.");
+}
 const createSchema = z.object({
   contentId: z.string().min(1),
   designId: z.string().min(1).optional(),
@@ -735,7 +759,10 @@ router.post("/", requireWritableWorkspace, async (req, res, next) => {
     let design: { id: string; previewUrl: string } | null = null;
     if (storedDesign) {
       if (!document) throw new Error(`Saved design "${storedDesign.id}" has no compatible design document.`);
-      design = { id: storedDesign.id, previewUrl: renderDesignPageSvg(document) };
+      design = {
+        id: storedDesign.id,
+        previewUrl: await designPreviewAsJpeg(renderDesignPageSvg(document)),
+      };
     }
     const videoJob = input.videoJobId
       ? await prisma.videoRenderJob.findFirst({
@@ -827,7 +854,12 @@ router.post("/", requireWritableWorkspace, async (req, res, next) => {
       res.status(400).json({ error: "The selected Instagram carousel design must contain between 2 and 10 slides." });
       return;
     }
-    if (instagramAccount && !videoJob && !mediaAsset && !design?.previewUrl?.startsWith("data:image/svg+xml;charset=utf-8,")) {
+    if (instagramAccount && !videoJob && !mediaAsset && !(
+      design?.previewUrl?.startsWith("data:image/jpeg;base64,") ||
+      design?.previewUrl?.startsWith("data:image/png;base64,") ||
+      design?.previewUrl?.startsWith("data:image/webp;base64,") ||
+      /^media-object:\/\/[A-Za-z0-9_-]+$/.test(design?.previewUrl ?? "")
+    )) {
       res.status(400).json({ error: "Choose a generated design preview to publish to the connected Instagram account." });
       return;
     }
