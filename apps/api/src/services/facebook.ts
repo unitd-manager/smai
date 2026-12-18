@@ -63,7 +63,7 @@ export function makeFacebookAuthorizationUrl(state: string, redirectUri?: string
     url.searchParams.set("config_id", env.FACEBOOK_LOGIN_CONFIG_ID);
     url.searchParams.set("override_default_response_type", "true");
   } else {
-    url.searchParams.set("scope", "pages_show_list,pages_read_engagement,pages_manage_posts");
+    url.searchParams.set("scope", "pages_show_list,pages_read_engagement,pages_manage_posts,pages_manage_engagement,pages_messaging,pages_manage_metadata");
   }
   url.searchParams.set("state", state);
   return url.toString();
