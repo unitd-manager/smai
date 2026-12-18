@@ -19456,6 +19456,16 @@ html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-recent-p
   background-image: none !important;
   box-shadow: none !important;
 }
+/* Dashboard containers: remove the horizontal edge that can read as a
+   separator across the performance/campaign and lower dashboard rows. */
+html[data-theme-mode="light"] body .app-shell-dashboard-home
+  :is(.dashboard-redesign-stats, .dashboard-panel, .dashboard-mini-calendar,
+      .dashboard-recent-panel, .dashboard-insight-card) {
+  border-top: 0 !important;
+  border-bottom: 0 !important;
+  border-left: 0 !important;
+  border-right: 0 !important;
+}
 html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-hero,
 html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-redesign-stats,
 html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-panel,
