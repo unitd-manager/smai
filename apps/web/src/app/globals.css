@@ -19429,7 +19429,7 @@ html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-recent-i
 html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-upcoming-item,
 html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-competitor-row,
 html[data-theme-mode="light"] body .app-shell-dashboard-home .notification-popover {
-  border-color: var(--dashboard-border) !important;
+  border-color: transparent !important;
   background: var(--dashboard-surface) !important;
   background-image: none !important;
   box-shadow: var(--dashboard-shadow) !important;
@@ -19441,6 +19441,20 @@ html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-stat-car
 }
 html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-stat-card:last-child {
   border-right: 0 !important;
+}
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-redesign-stats,
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-redesign-stats .dashboard-stat-card,
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-panel-heading,
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-mini-calendar-header,
+html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-recent-panel .dashboard-panel-heading {
+  border: 0 !important;
+  border-top: 0 !important;
+  border-right: 0 !important;
+  border-bottom: 0 !important;
+  border-left: 0 !important;
+  background: #ffffff !important;
+  background-image: none !important;
+  box-shadow: none !important;
 }
 html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-hero,
 html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-redesign-stats,
