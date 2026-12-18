@@ -17640,7 +17640,6 @@ html[data-theme-preset] body .app-shell-dashboard-home .dashboard-redesign-stats
   overflow: hidden;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0;
-  border: 1px solid var(--studio-line);
   border-radius: 14px;
   background: linear-gradient(145deg, color-mix(in srgb, var(--ivory-50) 95%, var(--studio-panel-raised, var(--ivory-100))), var(--ivory-50));
 }
@@ -19191,16 +19190,19 @@ html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-hero {
     0 4px 12px rgb(82 66 128 / 6%) !important;
 }
 html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-redesign-stats {
-  background:
-    linear-gradient(135deg, #ffffff 0%, #fdfcff 100%) !important;
-  box-shadow:
-    0 12px 30px rgb(82 66 128 / 8%),
-    0 2px 8px rgb(82 66 128 / 5%) !important;
+  border: 0 !important;
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
 }
 html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-stat-card {
-  border-right-color: #ece7f3 !important;
-  background: transparent !important;
-  box-shadow: none !important;
+  border: 0 !important;
+  border-right: 0 !important;
+  background: #ffffff !important;
+  background-image: none !important;
+  box-shadow:
+    0 10px 26px rgb(38 45 58 / 7%),
+    0 2px 7px rgb(38 45 58 / 4%) !important;
 }
 html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-panel,
 html[data-theme-mode="light"] body .app-shell-dashboard-home .dashboard-mini-calendar,
