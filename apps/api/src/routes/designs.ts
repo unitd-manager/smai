@@ -536,7 +536,7 @@ router.get("/", async (req, res, next) => {
         title: string;
         previewUrl: string | null;
         status: string;
-        createdAt: Date;
+        createdAt: Date | string;
         brandName: string;
         timezone: string;
         format: string | null;
@@ -575,7 +575,11 @@ router.get("/", async (req, res, next) => {
           previewUrl: await compactPreviewUrl(design.id, typeof resolvedPreview === "string" ? resolvedPreview : null)
             ?? await previewFromSavedDesign(design.id, req.workspace!.id, req.workspace!.siteId, design.title, design.format ?? "post"),
           status: design.status,
-          createdAt: design.createdAt,
+          createdAt: design.createdAt instanceof Date
+            ? design.createdAt.toISOString()
+            : typeof design.createdAt === "string"
+              ? design.createdAt
+              : String(design.createdAt),
           brand: { name: design.brandName, timezone: design.timezone },
           designJson: {
             ...(design.format ? { format: design.format } : {}),

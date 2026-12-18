@@ -560,10 +560,12 @@ router.get("/objects/:id/file", async (req, res, next) => {
       where: { id, workspaceId: req.workspace!.id, status: "READY", deletedAt: null },
       select: { mimeType: true, storageKey: true, sizeBytes: true, workspaceId: true, siteId: true, brandId: true },
     });
+    const headerBrandId = req.header("x-brand-id")?.trim();
+    const queryBrandId = typeof req.query.brandId === "string" ? req.query.brandId.trim() : "";
     const requestedScope = {
       workspaceId: req.workspace!.id,
       siteId: req.workspace!.siteId,
-      brandId: req.header("x-brand-id")?.trim() || null,
+      brandId: headerBrandId || queryBrandId || null,
     };
     if (!object || !mediaObjectMatchesAccessScope(object, requestedScope)) {
       res.status(404).json({ error: "Media object not found." });

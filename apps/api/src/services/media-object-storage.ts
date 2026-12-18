@@ -323,7 +323,8 @@ export async function resolveMediaObjectUris(
   });
   if (objects.length !== objectIds.length) throw new Error("A referenced media object could not be resolved in the requested tenant scope.");
   if (mode === "url") {
-    const values = new Map(objectIds.map((id) => [id, `/api/media/objects/${encodeURIComponent(id)}/file`]));
+    const brandQuery = scope?.brandId ? `?brandId=${encodeURIComponent(scope.brandId)}` : "";
+    const values = new Map(objectIds.map((id) => [id, `/api/media/objects/${encodeURIComponent(id)}/file${brandQuery}`]));
     const replaceUrls = (current: unknown): unknown => {
       if (typeof current === "string") {
         const id = /^media-object:\/\/([A-Za-z0-9_-]+)$/.exec(current)?.[1];

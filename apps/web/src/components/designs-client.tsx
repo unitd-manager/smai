@@ -323,6 +323,15 @@ function designCaption(content: GeneratedContent, platform: string) {
     ?? "";
 }
 
+function comparableCreatedAt(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (value instanceof Date) return value.toISOString();
+  if (value && typeof value === "object" && "toISOString" in value && typeof value.toISOString === "function") {
+    return value.toISOString();
+  }
+  return "";
+}
+
 function groupDesigns(designs: Design[]): DesignSet[] {
   const grouped = new Map<string, Design[]>();
   for (const design of designs) {
@@ -335,7 +344,7 @@ function groupDesigns(designs: Design[]): DesignSet[] {
     id,
     title: items[0]!.title.replace(/ · .+ (?:layout|design)$/i, "").replace(/ · Copy$/, ""),
     designs: items.sort((left, right) => (left.designJson.variant ?? 0) - (right.designJson.variant ?? 0)),
-  })).sort((left, right) => right.designs[0]!.createdAt.localeCompare(left.designs[0]!.createdAt));
+  })).sort((left, right) => comparableCreatedAt(right.designs[0]!.createdAt).localeCompare(comparableCreatedAt(left.designs[0]!.createdAt)));
 }
 
 export function DesignsClient() {
