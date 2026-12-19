@@ -56,6 +56,16 @@ function formatConversationTime(value: string | null) {
     : date.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
+function getConversationInitials(name: string) {
+  return name
+    .split(/[\s._-]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part.charAt(0))
+    .join("")
+    .toUpperCase() || "C";
+}
+
 function formatClock(value: string) {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
@@ -393,16 +403,20 @@ export function InboxClient() {
                           setSelectedConversationId(conversation.id)
                         }
                       >
-                        <span className="inbox-conversation-topline">
-                          <strong>{contact}</strong>
-                          <time>{formatConversationTime(conversation.updatedAt)}</time>
+                        <span className="inbox-conversation-avatar" aria-hidden="true">
+                          {getConversationInitials(contact)}
                         </span>
-
-                        <span>
-                          {latest?.text ||
-                            (latest?.attachments.length
-                              ? "Attachment"
-                              : "No message text")}
+                        <span className="inbox-conversation-copy">
+                          <span className="inbox-conversation-topline">
+                            <strong>{contact}</strong>
+                            <time>{formatConversationTime(conversation.updatedAt)}</time>
+                          </span>
+                          <span className="inbox-conversation-preview">
+                            {latest?.text ||
+                              (latest?.attachments.length
+                                ? "Attachment"
+                                : "No message text")}
+                          </span>
                         </span>
                       </button>
                     );
