@@ -40,6 +40,22 @@ function formatTime(value: string | null) {
   return Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
 }
 
+function formatConversationTime(value: string | null) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+
+  const today = new Date();
+  const sameDay =
+    date.getFullYear() === today.getFullYear() &&
+    date.getMonth() === today.getMonth() &&
+    date.getDate() === today.getDate();
+
+  return sameDay
+    ? date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+    : date.toLocaleDateString([], { month: "short", day: "numeric" });
+}
+
 function formatClock(value: string) {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
@@ -377,7 +393,10 @@ export function InboxClient() {
                           setSelectedConversationId(conversation.id)
                         }
                       >
-                        <strong>{contact}</strong>
+                        <span className="inbox-conversation-topline">
+                          <strong>{contact}</strong>
+                          <time>{formatConversationTime(conversation.updatedAt)}</time>
+                        </span>
 
                         <span>
                           {latest?.text ||
@@ -385,8 +404,6 @@ export function InboxClient() {
                               ? "Attachment"
                               : "No message text")}
                         </span>
-
-                        <time>{formatTime(conversation.updatedAt)}</time>
                       </button>
                     );
                   })

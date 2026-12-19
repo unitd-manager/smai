@@ -104,7 +104,6 @@ export function InboxAutomationPanel({ accountId, provider, displayName }: Inbox
   const [mediaSelections, setMediaSelections] = useState<Record<string, string>>({});
   const [ruleFormOpen, setRuleFormOpen] = useState(false);
   const [showAllRules, setShowAllRules] = useState(false);
-  const [showAllEvents, setShowAllEvents] = useState(false);
   const [mediaResult, setMediaResult] = useState<{
     accountId: string;
     posts: InstagramPostChoice[];
@@ -262,7 +261,6 @@ export function InboxAutomationPanel({ accountId, provider, displayName }: Inbox
   const needsSetup = !webhookReady;
   const analytics = data.analytics;
   const visibleRules = showAllRules ? data.rules : data.rules.slice(0, 3);
-  const visibleEvents = showAllEvents ? data.recentEvents : data.recentEvents.slice(0, 5);
 
   return (
     <div className="inbox-automation">
@@ -471,8 +469,8 @@ export function InboxAutomationPanel({ accountId, provider, displayName }: Inbox
         <div className="inbox-automation-card-heading">
           <div><h3>Recent activity</h3><p>Recent comment and message automations.</p></div>
         </div>
-        {data.recentEvents.length ? <ol className="inbox-automation-events">
-          {visibleEvents.map((event) => (
+        {data.recentEvents.length ? <ol className="inbox-automation-events" aria-label="Recent automation activity">
+          {data.recentEvents.map((event) => (
             <li key={event.id} className={event.status === "FAILED" ? "is-error" : ""}>
               <div><strong>{event.eventType === "COMMENT" ? "Comment" : "Direct message"}</strong><span>{outcomeLabel(event)}</span></div>
               <time>{formattedDate(event.createdAt)}</time>
@@ -480,9 +478,6 @@ export function InboxAutomationPanel({ accountId, provider, displayName }: Inbox
             </li>
           ))}
         </ol> : <p className="inbox-automation-empty">No activity yet. New matching comments and messages will appear here.</p>}
-        {data.recentEvents.length > 5 && <button className="inbox-automation-show-more" type="button" onClick={() => setShowAllEvents((show) => !show)}>
-          {showAllEvents ? "Show less" : "Show more activity"}
-        </button>}
         <p className="inbox-automation-help">Conversation text is deleted after {data.conversationRetentionDays} days.</p>
       </section>
       </div>
