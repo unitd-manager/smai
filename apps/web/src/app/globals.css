@@ -20475,3 +20475,533 @@ html[data-theme-preset]:not([data-app-theme="dark"]) body:has(.inbox-page) .inbo
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) {
+  --inbox-surface: var(--studio-panel, #0c1729);
+  --inbox-surface-raised: var(--studio-panel-raised, #101d30);
+  --inbox-border: color-mix(in srgb, var(--foreground) 9%, transparent);
+  --inbox-border-subtle: color-mix(in srgb, var(--foreground) 6%, transparent);
+  --inbox-muted: var(--muted-foreground, #aab5c8);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .dashboard-content.inbox-page {
+  width: 100%;
+  max-width: none;
+  min-height: calc(100vh - 68px);
+  margin: 0;
+  padding: 32px clamp(18px, 3vw, 44px) 56px;
+  background: var(--background);
+  color: var(--foreground);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-page > * {
+  width: 100%;
+  max-width: 1480px;
+  margin-inline: auto;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-page {
+  gap: 20px;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-page-heading {
+  align-items: center;
+  margin: 0 auto 4px;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-page-heading h1 {
+  margin: 0 0 4px;
+  color: var(--foreground);
+  font-size: 30px;
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1.2;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-page-heading .dashboard-lead {
+  margin: 0;
+  color: var(--inbox-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-account-bar,
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-workspace,
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-empty {
+  border: 1px solid var(--inbox-border);
+  border-radius: 12px;
+  background: var(--inbox-surface);
+  color: var(--foreground);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-account-bar {
+  min-height: 76px;
+  padding: 16px 20px;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-account-select {
+  gap: 8px;
+  color: var(--inbox-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-account-select .compact-select-trigger {
+  border-color: var(--inbox-border);
+  background: var(--inbox-surface-raised);
+  color: var(--foreground);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-account-bar small {
+  color: var(--inbox-muted);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-tabs {
+  width: fit-content;
+  gap: 4px;
+  border: 1px solid var(--inbox-border);
+  border-radius: 10px;
+  padding: 4px;
+  background: var(--inbox-surface-raised);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .dashboard-content .inbox-tabs button {
+  min-height: 36px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 7px 14px;
+  color: var(--inbox-muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .dashboard-content .inbox-tabs button.is-selected {
+  border-color: var(--inbox-border);
+  background: var(--inbox-surface);
+  color: var(--foreground);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 20%);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-workspace {
+  min-height: 560px;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-conversation-list {
+  border-right-color: var(--inbox-border);
+  background: var(--inbox-surface);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-list-heading {
+  min-height: 52px;
+  border-bottom: 1px solid var(--inbox-border);
+  color: var(--foreground);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-list-heading > span {
+  color: var(--inbox-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-conversation {
+  gap: 4px;
+  border-top: 0;
+  border-bottom: 1px solid var(--inbox-border-subtle);
+  padding: 12px 8px;
+  color: var(--foreground);
+  transition: background-color 140ms ease-out;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-conversation:hover:not(.is-selected) {
+  background: color-mix(in srgb, var(--foreground) 4%, var(--inbox-surface));
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-conversation.is-selected {
+  background: color-mix(in srgb, var(--inbox-accent) 18%, var(--inbox-surface));
+  box-shadow: inset 3px 0 var(--inbox-accent);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-conversation strong {
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 500;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-conversation span,
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-conversation time {
+  color: var(--inbox-muted);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-conversation time {
+  font-size: 11px;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-thread,
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-thread > header,
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-reply-form {
+  background: var(--inbox-surface);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-thread > header {
+  border-bottom-color: var(--inbox-border);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-thread > header h2 {
+  color: var(--foreground);
+  font-weight: 500;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-thread > header p {
+  color: var(--inbox-muted);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-message-list {
+  background: var(--studio-bg, var(--background));
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-message {
+  border: 1px solid var(--inbox-border);
+  border-radius: 12px 12px 12px 4px;
+  background: var(--inbox-surface);
+  color: var(--foreground);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-message.is-own {
+  border-color: color-mix(in srgb, var(--inbox-accent) 24%, var(--inbox-surface));
+  border-radius: 12px 12px 4px 12px;
+  background: color-mix(in srgb, var(--inbox-accent) 16%, var(--inbox-surface));
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-message > strong,
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-message time,
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-reply-form small {
+  color: var(--inbox-muted);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-reply-form {
+  border-top-color: var(--inbox-border);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-reply-form textarea,
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-rule-form :is(input, textarea, select) {
+  border-color: var(--inbox-border);
+  border-radius: 9px;
+  background: var(--inbox-surface-raised);
+  color: var(--foreground);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-reply-form textarea::placeholder,
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-rule-form :is(input, textarea)::placeholder {
+  color: var(--inbox-muted);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-empty h2 {
+  color: var(--foreground);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-empty p,
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-no-conversations {
+  color: var(--inbox-muted);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation {
+  gap: 16px;
+  color: var(--foreground);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-status,
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-card {
+  min-width: 0;
+  border: 1px solid var(--inbox-border);
+  border-radius: 12px;
+  padding: 20px;
+  background: var(--inbox-surface);
+  color: var(--foreground);
+  box-shadow: none;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-status {
+  min-height: 108px;
+  padding: 24px;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-status h2 {
+  margin: 0 0 4px;
+  color: var(--foreground);
+  font-size: 20px;
+  font-weight: 500;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-status p:last-child,
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-card-heading p,
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-help,
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-caution {
+  color: var(--inbox-muted);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-kicker {
+  margin: 0 0 4px;
+  color: var(--inbox-muted);
+  font-size: 12px;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-state {
+  border-color: var(--inbox-border);
+  border-radius: 8px;
+  background: var(--inbox-surface-raised);
+  color: var(--inbox-muted);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-card-heading h3,
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-insights h4 {
+  margin: 0;
+  color: var(--foreground);
+  font-size: 16px;
+  font-weight: 500;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-card-heading p {
+  margin-top: 4px;
+  font-size: 13px;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-setup {
+  display: block;
+  padding: 0;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-setup-summary {
+  display: flex;
+  min-height: 68px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 20px;
+  cursor: pointer;
+  list-style: none;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-setup-summary::-webkit-details-marker {
+  display: none;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-setup-summary > span:first-child {
+  display: grid;
+  gap: 4px;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-setup-summary strong {
+  color: var(--foreground);
+  font-size: 14px;
+  font-weight: 500;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-setup-summary small,
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-callback dt,
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-toggle small,
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-rule-toggle small,
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-rule-form label > small {
+  color: var(--inbox-muted);
+  font-size: 12px;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-setup[open] .inbox-automation-setup-summary {
+  border-bottom: 1px solid var(--inbox-border);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-setup-body {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-setup-body .inbox-automation-card-heading {
+  align-items: center;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-readiness {
+  gap: 12px 20px;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-readiness div {
+  color: var(--foreground);
+  font-size: 13px;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-callback code,
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-help code {
+  color: var(--foreground);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-subscribe {
+  border-top: 1px solid var(--inbox-border);
+  padding-top: 16px;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-subscribe > span {
+  color: var(--inbox-muted);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-switches {
+  gap: 0;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-advanced {
+  border-top: 1px solid var(--inbox-border);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-advanced summary,
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-rule-details summary,
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-event-error summary,
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-rule-details a,
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-show-more {
+  color: var(--inbox-accent);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-advanced summary,
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-rule-details summary,
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-event-error summary {
+  cursor: pointer;
+  font-size: 12px;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-toggle {
+  align-items: center;
+  gap: 12px;
+  border-top-color: var(--inbox-border);
+  padding: 12px 0;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-toggle strong,
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-rule-toggle strong {
+  color: var(--foreground);
+  font-size: 14px;
+  font-weight: 500;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-rule-form {
+  gap: 16px;
+  border-top: 1px solid var(--inbox-border);
+  padding-top: 16px;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-rule-form label {
+  gap: 8px;
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 500;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-rules {
+  gap: 0;
+  border-top: 1px solid var(--inbox-border);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-rule {
+  align-items: start;
+  gap: 8px 16px;
+  border-top: 0;
+  border-bottom: 1px solid var(--inbox-border-subtle);
+  padding: 14px 0;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-rule-toggle {
+  grid-column: 1;
+  grid-row: 1;
+  gap: 10px;
+  padding: 0;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-rule-toggle small {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-rule-details {
+  grid-column: 1 / -1;
+  color: var(--inbox-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-rule-details p {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 0;
+  overflow-wrap: anywhere;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-rule-details p strong {
+  color: var(--inbox-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-delete {
+  grid-column: 2;
+  grid-row: 1;
+  border-radius: 6px;
+  color: var(--inbox-muted);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-delete:hover {
+  background: var(--inbox-surface-raised);
+  color: var(--foreground);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-show-more {
+  justify-self: start;
+  min-height: 36px;
+  border: 0;
+  padding: 6px 0;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-lower-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(320px, .9fr);
+  align-items: start;
+  gap: 16px;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-lower-grid > .inbox-automation-card {
+  height: 100%;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-metrics {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-metrics article {
+  gap: 6px;
+  border: 1px solid var(--inbox-border-subtle);
+  border-radius: 8px;
+  padding: 12px;
+  background: var(--inbox-surface-raised);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-metrics strong {
+  color: var(--foreground);
+  font-size: 24px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-metrics span,
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-insights p,
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-insights li,
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-events span,
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-events time,
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-events p,
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-event-error {
+  color: var(--inbox-muted);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-insights {
+  gap: 8px;
+  border-top: 1px solid var(--inbox-border);
+  padding-top: 16px;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-insights ul {
+  gap: 8px;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-events li {
+  gap: 6px;
+  border-top-color: var(--inbox-border-subtle);
+  padding: 12px 0;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-events strong {
+  color: var(--foreground);
+  font-weight: 500;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-event-error p {
+  overflow-wrap: anywhere;
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-events li.is-error span {
+  color: var(--danger, #ef6262);
+}
+html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-empty {
+  color: var(--inbox-muted);
+  line-height: 1.5;
+}
+@media (max-width: 960px) {
+  html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-lower-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .dashboard-content.inbox-page {
+    min-height: calc(100vh - 64px);
+    padding: 24px 16px 40px;
+  }
+  html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-account-bar {
+    align-items: stretch;
+  }
+  html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-workspace {
+    min-height: 0;
+  }
+  html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-conversation-list {
+    max-height: 280px;
+    border-right: 0;
+    border-bottom: 1px solid var(--inbox-border);
+  }
+  html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-thread > header {
+    align-items: flex-start;
+  }
+  html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-status,
+  html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-subscribe,
+  html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-card-heading,
+  html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-setup-summary {
+    align-items: flex-start;
+  }
+  html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 480px) {
+  html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-page-heading {
+    align-items: flex-start;
+  }
+  html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-page-heading .dashboard-lead {
+    max-width: 34ch;
+  }
+  html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-status,
+  html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-card {
+    padding: 16px;
+  }
+  html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-setup-summary {
+    padding: 14px 16px;
+  }
+  html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-setup-body {
+    padding: 16px;
+  }
+  html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-readiness,
+  html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-rule-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  html[data-theme-preset][data-app-theme="dark"] body:has(.inbox-page) .inbox-automation-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
