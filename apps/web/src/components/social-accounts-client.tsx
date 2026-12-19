@@ -265,7 +265,7 @@ export function SocialAccountsClient({ detailPlatform }: SocialAccountsClientPro
               <span className="social-provider-state">{connectedFacebookPages.length ? "Manage Pages" : "Connect Pages"}</span>
             </Link>
           ) : (
-            <article className={`social-provider-card${platform === "TikTok" ? " social-provider-card--tiktok" : ""}`} key={platform}>
+            <article className="social-provider-card" key={platform}>
               <PlatformIcon platform={platform} />
               <div>
                 <h2>{platform}</h2>
