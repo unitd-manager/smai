@@ -5,11 +5,7 @@ import Link from "next/link";
 import { PlatformIcon } from "@/components/platform-icon";
 import { apiRequest } from "@/lib/api";
 
-const platforms = [
-  "Instagram", "Facebook Pages", "YouTube", "TikTok", "X", "LinkedIn",
-  "Pinterest", "Threads", "Reddit", "Telegram", "Tumblr", "Google Business Profile",
-  "ShareChat", "Moj",
-];
+const platforms = ["Facebook", "Instagram", "LinkedIn", "Twitter", "YouTube", "TikTok"];
 
 type ConnectedAccount = {
   id: string;
@@ -97,79 +93,113 @@ export function SocialAccountsClient({ detailPlatform }: SocialAccountsClientPro
     const isFacebook = detailPlatform === "Facebook Pages";
     const providerConfigured = isFacebook ? facebookConfigured : instagramConfigured;
     const connectedAccounts = isFacebook ? connectedFacebookPages : connectedInstagram ? [connectedInstagram] : [];
+    const callbackUrl = (isFacebook ? facebookRedirectUri : instagramRedirectUri) ||
+      `Callback URL is not configured. Set ${isFacebook ? "FACEBOOK" : "INSTAGRAM"}_REDIRECT_URI_LOCAL when using a local HTTPS tunnel.`;
     return (
-      <section className="dashboard-content social-accounts-page">
-        <Link className="social-account-back" href="/dashboard/social-accounts">← All social accounts</Link>
+      <section className="dashboard-content social-accounts-page social-account-detail-page">
+        <Link className="social-account-back" href="/dashboard/social-accounts">Back to social accounts</Link>
         <div className="social-account-detail-heading">
           <PlatformIcon platform={detailPlatform} />
           <div>
-            <p className="eyebrow">ACCOUNT CONNECTION</p>
-            <h1>{isFacebook ? "Connect Facebook Pages" : "Connect Instagram"}</h1>
+            <p className="eyebrow">Account</p>
+            <h1>{isFacebook ? "Facebook Pages" : "Instagram"}</h1>
           </div>
         </div>
         <p className="dashboard-lead">{isFacebook
-          ? "Connect every Facebook Page your account manages to this workspace. Access is shared only with workspace members. Sign in securely with Facebook and approve Page-list access there. This setup only saves and displays Page connections; publishing and insights are not included."
-          : "Link one Instagram Professional account to this workspace. Everyone in the workspace, including your other browser tabs, shares this connection. Connect it once; you’ll sign in securely on Instagram and approve access there. United Technologies never asks for or stores your Instagram password."}</p>
+          ? "Manage the Pages connected to publishing."
+          : "Connect an Instagram Professional account."}</p>
         {error && <p className="form-error" role="alert">{error}</p>}
         {notice && <p className="form-success" role="status">{notice}</p>}
 
-        {loading ? (
-          <p className="loading-label">Checking {isFacebook ? "Facebook Pages" : "Instagram"} connection…</p>
-        ) : connectedAccounts.length ? (
-          <div className="social-account-detail-list">
-            {connectedAccounts.map((account) => (
-              <article className="social-account-detail-card" key={account.id}>
-                <p className="social-provider-status is-connected">{isFacebook ? "Connected Page" : "Workspace account"}: {account.displayName}</p>
-                <p>This connection is shared with other members of this workspace.</p>
-                {account.tokenExpiresAt && <p>Access may need renewal after {new Date(account.tokenExpiresAt).toLocaleDateString()}.</p>}
-                <div className="oauth-callback-help"><strong>Meta OAuth callback URL</strong><p>Register this exact URL in Meta before reconnecting:</p><code>{(isFacebook ? facebookRedirectUri : instagramRedirectUri) || `Local callback not configured. Set ${isFacebook ? "FACEBOOK" : "INSTAGRAM"}_REDIRECT_URI_LOCAL after starting an HTTPS tunnel.`}</code></div>
-                {!isFacebook && <button className="social-provider-action" type="button" disabled={busy} onClick={() => void connectAccount("instagram")}>
-                  {busy ? "Opening Instagram…" : "Reconnect to enable listening"}
-                </button>}
-                <button className="social-provider-action" type="button" disabled={busy} onClick={() => void disconnectAccount(account)}>
-                  {busy ? "Disconnecting…" : "Disconnect"}
-                </button>
-              </article>
-            ))}
-            {isFacebook && <button className="button button-gold" type="button" disabled={busy} onClick={() => void connectAccount("facebook")}>
-              {busy ? "Opening Facebook…" : "Connect or refresh Pages"}
-            </button>}
-          </div>
-        ) : (
-          <article className="social-account-detail-card">
-            <h2>{providerConfigured ? "Ready to connect" : `${isFacebook ? "Facebook" : "Instagram"} setup is not complete`}</h2>
-            {providerConfigured ? (
+        <div className="social-account-detail-layout">
+          <div className="social-account-detail-main">
+            {loading ? (
+              <p className="loading-label">Checking connection…</p>
+            ) : connectedAccounts.length ? (
               <>
-                <p>{isFacebook
-                  ? "Continue to Facebook to review and authorize every Page available to your account."
-                  : <>Select <strong>Continue to Instagram</strong> to open Instagram’s secure authorization page. Log in there with the Professional account you want to connect, then approve the requested permissions.</>}</p>
-                <div className="oauth-callback-help">
-                  <strong>Meta OAuth callback URL</strong>
-                  <p>Add this exact URL to your Meta app’s redirect URI allowlist:</p>
-                  <code>{(isFacebook ? facebookRedirectUri : instagramRedirectUri) || `Local callback not configured. Set ${isFacebook ? "FACEBOOK" : "INSTAGRAM"}_REDIRECT_URI_LOCAL after starting an HTTPS tunnel.`}</code>
+                <div className="social-account-detail-list">
+                  {connectedAccounts.map((account) => (
+                    <article className="social-account-detail-card" key={account.id}>
+                      <div className="social-account-identity">
+                        <span className="social-account-connection-dot" aria-hidden="true" />
+                        <div>
+                          <p className="social-account-connection-label">Connected</p>
+                          <h2>{account.displayName}</h2>
+                          {account.tokenExpiresAt && <p className="social-account-expiry">Access expires {new Date(account.tokenExpiresAt).toLocaleDateString()}.</p>}
+                        </div>
+                      </div>
+                      <div className="social-account-actions">
+                        {!isFacebook && <button className="button button-primary" type="button" disabled={busy || !providerConfigured} onClick={() => void connectAccount("instagram")}>
+                          {busy ? "Opening Instagram…" : "Reconnect to enable listening"}
+                        </button>}
+                        <button className="social-account-disconnect" type="button" disabled={busy} onClick={() => void disconnectAccount(account)}>
+                          {busy ? "Disconnecting…" : "Disconnect"}
+                        </button>
+                      </div>
+                    </article>
+                  ))}
                 </div>
-                <button className="button button-gold" type="button" disabled={busy} onClick={() => void connectAccount(isFacebook ? "facebook" : "instagram")}>
-                  {busy ? `Opening ${isFacebook ? "Facebook" : "Instagram"}…` : `Continue to ${isFacebook ? "Facebook" : "Instagram"}`}
-                </button>
+                {isFacebook && (
+                  <div className="social-account-add-pages">
+                    <button className="button button-primary" type="button" disabled={busy || !providerConfigured} onClick={() => void connectAccount("facebook")}>
+                      {busy ? "Opening Facebook…" : "Add or reconnect Pages"}
+                    </button>
+                    <p>Reconnect to enable listening, or add more Pages in the same sign-in.</p>
+                  </div>
+                )}
               </>
             ) : (
-              <p>The workspace owner must first configure the Meta app ID, app secret, the matching OAuth callback URL, and token encryption key on the API server. Never enter a Facebook or Instagram password into this tool.</p>
+              <article className="social-account-detail-card social-account-empty-card">
+                <div>
+                  <p className="social-account-connection-label">{providerConfigured ? "Not connected" : "Setup required"}</p>
+                  <h2>{providerConfigured ? `Connect ${isFacebook ? "a Facebook Page" : "Instagram"}` : "Connection setup is incomplete"}</h2>
+                  {!providerConfigured && <p>Ask your workspace admin to finish the Meta app setup.</p>}
+                </div>
+                {providerConfigured && <button className="button button-primary" type="button" disabled={busy} onClick={() => void connectAccount(isFacebook ? "facebook" : "instagram")}>
+                  {busy ? `Opening ${isFacebook ? "Facebook" : "Instagram"}…` : `Connect ${isFacebook ? "Facebook Pages" : "Instagram"}`}
+                </button>}
+              </article>
             )}
-            {!isFacebook && <ol className="social-account-steps">
-              <li>Use an Instagram Professional account (Business or Creator).</li>
-              <li>If the Meta app is in Development mode, add this Instagram account as a tester and accept the invitation.</li>
-              <li>Approve comment and insights access to use Listening for post comments, views, and reach.</li>
-              <li>Reconnect an existing account if it was connected before Listening permissions were added.</li>
-            </ol>}
-          </article>
-        )}
+            <details className="social-account-technical-details">
+              <summary>{providerConfigured ? "Advanced setup" : "Setup requirements"}</summary>
+              <div>
+                <p>Register this callback URL in your Meta app:</p>
+                <code>{callbackUrl}</code>
+                {!providerConfigured && <p>Configure the Meta app credentials and social-token encryption key on the API server.</p>}
+                {!isFacebook && <p>Instagram accounts must be Professional accounts. In Development mode, add the account as a tester and approve the requested permissions.</p>}
+              </div>
+            </details>
+          </div>
 
-        {!isFacebook && <div className="social-account-capabilities">
-          <h2>What you can publish</h2>
-          <p>Publish image posts, carousels, and Reels to a connected Instagram Professional account. Instagram must be able to fetch each image or video from this API over public HTTPS.</p>
-          {!mediaPublishingConfigured && <p className="demo-banner" role="alert">Instagram publishing is blocked: {mediaPublishingMessage || "Checking whether the API media URL is reachable."}</p>}
-          <p>Other listed channels are not connected for live publishing yet.</p>
-        </div>}
+          <aside className="social-account-capabilities" aria-labelledby="social-account-capabilities-title">
+            <div className="social-account-capabilities-heading">
+              <div>
+                <p className="eyebrow">Publishing</p>
+                <h2 id="social-account-capabilities-title">Formats</h2>
+              </div>
+            </div>
+            <ul className="social-account-capability-list">
+              {isFacebook ? (
+                <>
+                  <li><span>Text posts</span><strong>Available</strong></li>
+                  <li><span>Image posts</span><strong>Up to 10 images</strong></li>
+                  <li><span>Video posts</span><strong>Not available</strong></li>
+                </>
+              ) : (
+                <>
+                  <li><span>Photo posts</span><strong>Available</strong></li>
+                  <li><span>Carousels</span><strong>Available</strong></li>
+                  <li><span>Reels</span><strong>Available</strong></li>
+                </>
+              )}
+            </ul>
+            <p className="social-account-capability-note">Media must be available at a public HTTPS URL.</p>
+            {!mediaPublishingConfigured && <p className="social-account-capability-warning" role="alert">
+              {isFacebook ? "Image publishing needs media hosting setup: " : "Publishing needs media hosting setup: "}
+              {mediaPublishingMessage || "The API media URL could not be verified."}
+            </p>}
+          </aside>
+        </div>
       </section>
     );
   }
@@ -206,9 +236,8 @@ export function SocialAccountsClient({ detailPlatform }: SocialAccountsClientPro
 
   return (
     <section className="dashboard-content social-accounts-page">
-      <p className="eyebrow">YOUR STUDIO · PUBLISH</p>
       <h1>Social Accounts</h1>
-      <p className="dashboard-lead">Connect and manage the channels for this workspace.</p>
+      <p className="dashboard-lead">Connect or manage a channel.</p>
       {error && <p className="form-error" role="alert">{error}</p>}
       {notice && <p className="form-success" role="status">{notice}</p>}
       <div className="social-provider-grid">
@@ -222,25 +251,24 @@ export function SocialAccountsClient({ detailPlatform }: SocialAccountsClientPro
                   ? <p className="social-provider-status is-connected">Connected as {connectedInstagram.displayName}</p>
                   : <p className="social-provider-status">{loading ? "Checking connection…" : "Not connected"}</p>}
               </div>
-              <span className="social-provider-state">Open setup →</span>
+              <span className="social-provider-state">{connectedInstagram ? "Manage account" : "Connect account"}</span>
             </Link>
-          ) : platform === "Facebook Pages" ? (
+          ) : platform === "Facebook" ? (
             <Link className="social-provider-card social-provider-card-link" href="/dashboard/social-accounts/facebook" key={platform}>
               <PlatformIcon platform={platform} />
               <div>
                 <h2>{platform}</h2>
                 {connectedFacebookPages.length
-                  ? <p className="social-provider-status is-connected">{connectedFacebookPages.length} Page{connectedFacebookPages.length === 1 ? "" : "s"} connected</p>
+                  ? <p className="social-provider-status is-connected">Connected as {connectedFacebookPages.map((account) => account.displayName).join(", ")}</p>
                   : <p className="social-provider-status">{loading ? "Checking connection…" : "Not connected"}</p>}
               </div>
-              <span className="social-provider-state">Open setup →</span>
+              <span className="social-provider-state">{connectedFacebookPages.length ? "Manage Pages" : "Connect Pages"}</span>
             </Link>
           ) : (
-            <article className="social-provider-card" key={platform}>
+            <article className={`social-provider-card${platform === "TikTok" ? " social-provider-card--tiktok" : ""}`} key={platform}>
               <PlatformIcon platform={platform} />
               <div>
                 <h2>{platform}</h2>
-                <p className="social-provider-status">Integration coming soon</p>
               </div>
               <span className="social-provider-state">Coming soon</span>
             </article>
@@ -249,7 +277,7 @@ export function SocialAccountsClient({ detailPlatform }: SocialAccountsClientPro
       </div>
       {!instagramConfigured && <p className="demo-banner" role="note">To enable Instagram, set the Meta app ID and secret, OAuth callback URL, and token encryption key in the API environment. Use a public HTTPS API URL for live image publishing.</p>}
       {instagramConfigured && !mediaPublishingConfigured && <p className="demo-banner" role="alert">Instagram is connected, but publishing is blocked: {mediaPublishingMessage || "The API media URL is not reachable."}</p>}
-      {instagramConfigured && mediaPublishingConfigured && <p className="demo-banner" role="note">{mediaPublishingMessage} Facebook Page text and image publishing is available after connecting a Page with the required Meta permissions. Facebook Page insights are not enabled.</p>}
+      {instagramConfigured && mediaPublishingConfigured && <p className="demo-banner" role="note">Facebook Pages support text and image posts. Page insights are not available yet.</p>}
     </section>
   );
 }

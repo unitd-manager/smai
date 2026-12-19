@@ -21062,3 +21062,492 @@ html[data-theme-preset] body:has(.inbox-page) .inbox-automation-insights ul::-we
   border-radius: 8px;
   background: color-mix(in srgb, var(--foreground) 28%, transparent);
 }
+
+html[data-theme-preset] body .app-shell .dashboard-content.social-account-detail-page {
+  width: 100%;
+  max-width: none;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.social-account-detail-page h1::after {
+  content: none !important;
+}
+.social-account-detail-page .social-account-back {
+  margin-bottom: 16px;
+  color: var(--workspace-muted, var(--studio-muted, var(--muted-foreground)));
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.social-account-detail-page .social-account-back:hover {
+  color: var(--foreground);
+  text-decoration: underline;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.social-account-detail-page .social-account-detail-heading {
+  display: flex;
+  gap: 12px;
+  margin: 0 0 8px;
+}
+.social-account-detail-page .social-account-detail-heading .social-provider-mark {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+}
+.social-account-detail-page .social-account-detail-heading .social-provider-mark svg {
+  width: 24px;
+  height: 24px;
+}
+.social-account-detail-page .social-account-detail-heading .eyebrow {
+  margin: 0 0 4px;
+  color: var(--workspace-muted, var(--studio-muted, var(--muted-foreground)));
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.social-account-detail-page .social-account-detail-heading h1 {
+  display: block !important;
+  margin: 0;
+  color: var(--workspace-text, var(--foreground)) !important;
+  font-size: 28px !important;
+  font-weight: 500 !important;
+  line-height: 1.2;
+}
+.social-account-detail-page > .dashboard-lead {
+  max-width: 70ch;
+  margin: 0;
+  color: var(--workspace-muted, var(--studio-muted, var(--muted-foreground)));
+  font-size: 14px;
+  line-height: 1.5;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.social-account-detail-page .social-account-detail-layout {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
+  align-items: start;
+  gap: 24px;
+  margin-top: 24px;
+}
+.social-account-detail-main {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 12px;
+}
+.social-account-detail-page .social-account-detail-list {
+  display: grid;
+  max-width: none;
+  gap: 8px;
+  margin: 0;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.social-account-detail-page .social-account-detail-card {
+  display: flex;
+  width: 100%;
+  max-width: none !important;
+  min-width: 0;
+  min-height: 88px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 !important;
+  border: 1px solid var(--workspace-border, var(--studio-line)) !important;
+  border-radius: 12px;
+  padding: 16px !important;
+  background: var(--workspace-surface, var(--studio-panel)) !important;
+  color: var(--workspace-text, var(--foreground)) !important;
+  box-shadow: none !important;
+}
+.social-account-identity {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+}
+.social-account-connection-dot {
+  width: 9px;
+  height: 9px;
+  flex: 0 0 9px;
+  border-radius: 50%;
+  background: var(--success);
+}
+.social-account-connection-label {
+  margin: 0;
+  color: var(--workspace-muted, var(--studio-muted, var(--muted-foreground)));
+  font-size: 12px;
+  line-height: 16px;
+}
+.social-account-detail-page .social-account-detail-card h2 {
+  margin: 2px 0 0;
+  color: var(--workspace-text, var(--foreground)) !important;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.social-account-expiry {
+  margin: 4px 0 0;
+  color: var(--workspace-muted, var(--studio-muted, var(--muted-foreground)));
+  font-size: 12px;
+}
+.social-account-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.social-account-detail-page .button-primary {
+  min-height: 40px;
+  border: 1px solid transparent !important;
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: var(--accent-600, #6254dc) !important;
+  background-image: none !important;
+  color: var(--action-primary-text, #ffffff) !important;
+  box-shadow: none !important;
+  font-size: 13px;
+  font-weight: 500;
+  transition: background-color 140ms ease-out;
+}
+.social-account-detail-page .button-primary:hover:not(:disabled) {
+  background: var(--accent-700, #5143c3) !important;
+  transform: none;
+}
+.social-account-disconnect {
+  min-height: 40px;
+  border: 1px solid var(--workspace-border, var(--studio-line));
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: transparent;
+  color: var(--workspace-text, var(--foreground));
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  transition: background-color 140ms ease-out, border-color 140ms ease-out;
+}
+.social-account-disconnect:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--foreground) 18%, transparent);
+  background: var(--workspace-surface-soft, var(--studio-panel-raised));
+}
+.social-account-disconnect:disabled { cursor: wait; opacity: .6; }
+.social-account-empty-card {
+  align-items: center;
+}
+.social-account-empty-card > div {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+.social-account-empty-card .social-account-connection-label {
+  color: var(--workspace-muted, var(--studio-muted, var(--muted-foreground)));
+}
+.social-account-empty-card > div > p:last-child {
+  margin: 0;
+  color: var(--workspace-muted, var(--studio-muted, var(--muted-foreground)));
+  font-size: 13px;
+  line-height: 1.5;
+}
+.social-account-add-pages {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border-top: 1px solid var(--workspace-border, var(--studio-line));
+  padding-top: 12px;
+}
+.social-account-add-pages p {
+  margin: 0;
+  color: var(--workspace-muted, var(--studio-muted, var(--muted-foreground)));
+  font-size: 12px;
+  line-height: 1.45;
+}
+.social-account-technical-details {
+  border-top: 1px solid var(--workspace-border, var(--studio-line));
+  padding-top: 10px;
+}
+.social-account-technical-details summary {
+  width: fit-content;
+  color: var(--workspace-muted, var(--studio-muted, var(--muted-foreground)));
+  cursor: pointer;
+  font-size: 12px;
+}
+.social-account-technical-details > div {
+  display: grid;
+  gap: 8px;
+  padding: 12px 0 4px;
+}
+.social-account-technical-details p {
+  margin: 0;
+  color: var(--workspace-muted, var(--studio-muted, var(--muted-foreground)));
+  font-size: 12px;
+  line-height: 1.5;
+}
+.social-account-technical-details code {
+  color: var(--workspace-text, var(--foreground));
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.social-account-detail-page .social-account-capabilities {
+  width: 100%;
+  max-width: none !important;
+  min-width: 0;
+  margin: 0 !important;
+  border: 1px solid var(--workspace-border, var(--studio-line)) !important;
+  border-radius: 12px;
+  padding: 20px !important;
+  background: var(--workspace-surface, var(--studio-panel)) !important;
+  color: var(--workspace-text, var(--foreground)) !important;
+  box-shadow: none !important;
+}
+.social-account-capabilities-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+.social-account-detail-page .social-account-capabilities-heading .eyebrow {
+  margin: 0;
+  color: var(--workspace-muted, var(--studio-muted, var(--muted-foreground)));
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.social-account-detail-page .social-account-capabilities h2 {
+  margin: 4px 0 0;
+  color: var(--workspace-text, var(--foreground)) !important;
+  font-size: 18px;
+  font-weight: 500;
+}
+.social-account-capability-status {
+  flex: 0 0 auto;
+  border: 1px solid color-mix(in srgb, var(--accent-500) 22%, var(--workspace-border, var(--studio-line)));
+  border-radius: 6px;
+  padding: 4px 8px;
+  background: color-mix(in srgb, var(--accent-500) 8%, var(--workspace-surface, var(--studio-panel)));
+  color: var(--accent-700);
+  font-size: 11px;
+  line-height: 16px;
+}
+.social-account-detail-page .social-account-capability-list {
+  display: grid;
+  gap: 0;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+.social-account-detail-page .social-account-capability-list > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-width: 0;
+  align-items: baseline;
+  column-gap: 16px;
+  border-top: 1px solid var(--workspace-border, var(--studio-line));
+  padding: 9px 0;
+  color: var(--workspace-text, var(--foreground));
+  font-size: 13px;
+}
+.social-account-detail-page .social-account-capability-list > li strong {
+  color: var(--workspace-muted, var(--studio-muted, var(--muted-foreground)));
+  font-size: 12px;
+  font-weight: 500;
+  text-align: right;
+}
+.social-account-detail-page .social-account-capability-note {
+  margin: 0;
+  color: var(--workspace-muted, var(--studio-muted, var(--muted-foreground)));
+  font-size: 12px;
+  line-height: 1.5;
+}
+.social-account-detail-page .social-account-capability-warning {
+  margin: 12px 0 0;
+  border-left: 2px solid var(--accent-500);
+  padding: 8px 10px;
+  background: color-mix(in srgb, var(--accent-500) 7%, var(--workspace-surface, var(--studio-panel)));
+  color: var(--workspace-text, var(--foreground));
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+html[data-theme-preset] body .app-shell .dashboard-content.social-accounts-page:not(.social-account-detail-page) .social-provider-card {
+  border-color: var(--workspace-border, var(--studio-line)) !important;
+  border-radius: 12px;
+  background: var(--workspace-surface, var(--studio-panel)) !important;
+  box-shadow: none !important;
+  transition: background-color 140ms ease-out, border-color 140ms ease-out;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.social-accounts-page:not(.social-account-detail-page) .social-provider-card:hover {
+  transform: none;
+  border-color: color-mix(in srgb, var(--accent-500) 25%, var(--workspace-border, var(--studio-line))) !important;
+  background: var(--workspace-surface-soft, var(--studio-panel-raised)) !important;
+  box-shadow: none !important;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.social-accounts-page:not(.social-account-detail-page) .social-provider-card-link .social-provider-state {
+  min-width: 0;
+  min-height: 36px;
+  border-color: var(--workspace-border, var(--studio-line));
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: var(--workspace-surface-soft, var(--studio-panel-raised));
+  color: var(--workspace-text, var(--foreground));
+  font-size: 12px;
+  font-weight: 500;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.social-accounts-page:not(.social-account-detail-page) .social-provider-card p {
+  overflow-wrap: anywhere;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.social-accounts-page:not(.social-account-detail-page) > .dashboard-lead {
+  margin-top: 4px;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.social-accounts-page:not(.social-account-detail-page) .social-provider-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin: 24px 0;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.social-accounts-page:not(.social-account-detail-page) .social-provider-grid > .social-provider-card {
+  display: grid;
+  min-height: 112px;
+  grid-template-columns: 48px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 16px;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.social-accounts-page:not(.social-account-detail-page) .social-provider-grid > .social-provider-card > .social-provider-mark {
+  width: 48px;
+  height: 48px;
+  grid-row: 1 / span 2;
+  border-color: transparent;
+  border-radius: 12px;
+  box-shadow: none;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.social-accounts-page:not(.social-account-detail-page) .social-provider-mark--instagram {
+  border: 0;
+  background: linear-gradient(140deg, #7047d8 0%, #c52e9e 38%, #f24c5a 68%, #ff9d3d 100%) !important;
+  color: #fff !important;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.social-accounts-page:not(.social-account-detail-page) .social-provider-mark--facebook {
+  border: 0;
+  background: #0866ff !important;
+  color: #fff !important;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.social-accounts-page:not(.social-account-detail-page) .social-provider-mark--linkedin {
+  border: 0;
+  background: #0a66c2 !important;
+  color: #fff !important;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.social-accounts-page:not(.social-account-detail-page) .social-provider-mark--twitter {
+  border: 0;
+  background: #fff !important;
+  color: #1d9bf0 !important;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.social-accounts-page:not(.social-account-detail-page) .social-provider-mark--youtube {
+  border: 0;
+  background: #fff !important;
+  color: #f00 !important;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.social-accounts-page:not(.social-account-detail-page) .social-provider-mark--tiktok {
+  border: 0;
+  background: #000 !important;
+  color: #fff !important;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.social-accounts-page:not(.social-account-detail-page) .social-provider-mark svg {
+  width: 30px;
+  height: 30px;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.social-accounts-page:not(.social-account-detail-page) .social-provider-grid > .social-provider-card > div {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: end;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.social-accounts-page:not(.social-account-detail-page) .social-provider-grid > .social-provider-card > .social-provider-state {
+  min-width: 0;
+  min-height: 28px;
+  grid-column: 2;
+  grid-row: 2;
+  justify-self: start;
+  border-color: var(--workspace-border, var(--studio-line));
+  border-radius: 6px;
+  padding: 4px 8px;
+  background: transparent;
+  color: var(--workspace-muted, var(--studio-muted, var(--muted-foreground)));
+  font-size: 11px;
+  font-weight: 500;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.social-accounts-page:not(.social-account-detail-page) .social-provider-grid > .social-provider-card-link > .social-provider-state {
+  border-color: color-mix(in srgb, var(--accent-500) 24%, var(--workspace-border, var(--studio-line)));
+  color: var(--workspace-text, var(--foreground));
+}
+html[data-theme-preset] body .app-shell .dashboard-content.social-accounts-page:not(.social-account-detail-page) .social-provider-grid > .social-provider-card:hover {
+  transform: none;
+  border-color: color-mix(in srgb, var(--accent-500) 35%, var(--workspace-border, var(--studio-line))) !important;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.social-accounts-page:not(.social-account-detail-page) .social-provider-card--tiktok {
+  border: 1px solid #34343b !important;
+  border-top: 2px solid #25f4ee !important;
+  background: #17171b !important;
+  color: #f5f5f6 !important;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.social-accounts-page:not(.social-account-detail-page) .social-provider-card--tiktok h2 {
+  color: #f5f5f6 !important;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.social-accounts-page:not(.social-account-detail-page) .social-provider-card--tiktok .social-provider-state {
+  border-color: #44444c !important;
+  background: #242429 !important;
+  color: #d7d7dc !important;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.social-accounts-page:not(.social-account-detail-page) .social-provider-card--tiktok .social-provider-mark--tiktok {
+  border: 1px solid #3e3e46 !important;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.social-accounts-page:not(.social-account-detail-page) .social-provider-grid > .social-provider-card-link:focus-visible {
+  outline: 2px solid var(--accent-500);
+  outline-offset: 3px;
+}
+html[data-theme-mode="dark"] .social-account-capability-status {
+  color: var(--accent-300);
+}
+
+@media (max-width: 900px) {
+  .social-account-detail-page .social-account-detail-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .social-account-detail-page .social-account-detail-card,
+  .social-account-empty-card {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .social-account-actions,
+  .social-account-add-pages {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .social-account-add-pages {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .social-account-actions > button,
+  .social-account-empty-card > .button-primary,
+  .social-account-add-pages > .button-primary {
+    width: 100%;
+    justify-content: center;
+  }
+}
+@media (max-width: 900px) {
+  html[data-theme-preset] body .app-shell .dashboard-content.social-accounts-page:not(.social-account-detail-page) .social-provider-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 560px) {
+  html[data-theme-preset] body .app-shell .dashboard-content.social-accounts-page:not(.social-account-detail-page) .social-provider-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  html[data-theme-preset] body .app-shell .dashboard-content.social-accounts-page:not(.social-account-detail-page) .social-provider-grid > .social-provider-card,
+  html[data-theme-preset] body .app-shell .dashboard-content.social-accounts-page:not(.social-account-detail-page) .social-provider-grid > .social-provider-card:nth-child(5) {
+    width: 100%;
+    grid-column: auto;
+  }
+}
