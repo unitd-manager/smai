@@ -752,6 +752,30 @@ html[data-app-theme="dark"] .calendar-filters select { border-color: var(--navy-
 .analytics-recent-panel article span:not(.analytics-recent-index) { color: var(--navy-600); font-size: 10px; }
 .analytics-recent-panel time, .analytics-date-unavailable { color: var(--navy-600); font-size: 10px; text-align: right; }
 .analytics-recent-panel .analytics-section-heading > a { flex: 0 0 auto; margin: 0; }
+.analytics-evidence-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 16px; margin-top: 16px; }
+.analytics-evidence-panel { display: flex; min-width: 0; flex-direction: column; }
+.analytics-evidence-state { margin: 16px 0 4px !important; }
+.analytics-format-list { display: grid; gap: 0; margin-top: 12px; }
+.analytics-format-row { display: grid; gap: 5px; border-top: 1px solid var(--ivory-200); padding: 12px 0; }
+.analytics-format-row > strong, .analytics-competitor-observation > strong { color: var(--navy-800); font-size: 12px; font-weight: 600; }
+.analytics-format-row > span, .analytics-competitor-observation > p, .analytics-evidence-note { margin: 0; color: var(--navy-600); font-size: 11px; line-height: 1.6; }
+.analytics-competitor-observation { display: grid; gap: 6px; margin-top: 12px; }
+.analytics-competitor-observation > a { color: var(--accent-700); font-size: 10px; font-weight: 600; }
+.analytics-evidence-note { margin-top: 10px; }
+.analytics-competitor-posts { display: grid; max-height: 240px; overflow-y: auto; overscroll-behavior: contain; gap: 0; margin-top: 12px; padding-right: 4px; }
+.analytics-competitor-posts-title { margin-bottom: 4px; color: var(--navy-800); font-size: 12px; font-weight: 600; }
+.analytics-competitor-posts > article { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; border-top: 1px solid var(--ivory-200); padding: 10px 0; }
+.analytics-competitor-posts > article > div { display: grid; min-width: 0; gap: 3px; }
+.analytics-competitor-posts > article strong { overflow: hidden; color: var(--navy-800); font-size: 11px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.analytics-competitor-posts > article span, .analytics-competitor-posts > article p { margin: 0; color: var(--navy-600); font-size: 10px; line-height: 1.5; }
+.analytics-competitor-posts > article a { grid-column: 2; grid-row: 1 / span 2; color: var(--accent-700); font-size: 10px; font-weight: 600; white-space: nowrap; }
+html[data-app-theme="dark"] .analytics-competitor-posts-title,
+html[data-app-theme="dark"] .analytics-competitor-posts > article strong { color: var(--ivory-100); }
+html[data-app-theme="dark"] .analytics-competitor-posts > article span,
+html[data-app-theme="dark"] .analytics-competitor-posts > article p { color: var(--navy-200); }
+html[data-app-theme="dark"] .analytics-competitor-posts > article a { color: var(--accent-300); }
+html[data-app-theme="dark"] .analytics-competitor-observation > a { color: var(--accent-300); }
+html[data-app-theme="dark"] .analytics-competitor-posts > article { border-color: var(--navy-600); }
 html[data-app-theme="dark"] .analytics-summary-grid > article,
 html[data-app-theme="dark"] .analytics-panel { border-color: var(--navy-600); background: var(--navy-800); box-shadow: none; }
 html[data-app-theme="dark"] .analytics-summary-grid > article > span:first-child,
@@ -763,13 +787,18 @@ html[data-app-theme="dark"] .analytics-platform-row > div:first-child > span,
 html[data-app-theme="dark"] .analytics-status-legend li,
 html[data-app-theme="dark"] .analytics-recent-panel article span:not(.analytics-recent-index),
 html[data-app-theme="dark"] .analytics-recent-panel time,
-html[data-app-theme="dark"] .analytics-date-unavailable { color: var(--navy-200); }
+html[data-app-theme="dark"] .analytics-date-unavailable,
+html[data-app-theme="dark"] .analytics-format-row > span,
+html[data-app-theme="dark"] .analytics-competitor-observation > p,
+html[data-app-theme="dark"] .analytics-evidence-note { color: var(--navy-200); }
 html[data-app-theme="dark"] .analytics-summary-grid > article > strong,
 html[data-app-theme="dark"] .analytics-panel h2,
 html[data-app-theme="dark"] .analytics-platform-row strong,
 html[data-app-theme="dark"] .analytics-status-legend strong,
 html[data-app-theme="dark"] .analytics-recent-panel strong,
-html[data-app-theme="dark"] .analytics-activity-empty strong { color: var(--ivory-100); }
+html[data-app-theme="dark"] .analytics-activity-empty strong,
+html[data-app-theme="dark"] .analytics-format-row > strong,
+html[data-app-theme="dark"] .analytics-competitor-observation > strong { color: var(--ivory-100); }
 html[data-app-theme="dark"] .analytics-panel > div > .card-kicker { color: var(--accent-300); }
 html[data-app-theme="dark"] .analytics-period-switch,
 html[data-app-theme="dark"] .analytics-period-switch { border-color: var(--navy-600); background: var(--navy-950); color: var(--ivory-100); }
@@ -788,6 +817,7 @@ html[data-app-theme="dark"] .analytics-empty-chart { border-color: var(--navy-60
   .analytics-page-heading { align-items: flex-start; }
   .analytics-manage-link { margin-top: 3px; }
   .analytics-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+  .analytics-evidence-grid { grid-template-columns: minmax(0, 1fr); }
   .analytics-summary-grid > article, .analytics-panel { padding: 15px; }
   .analytics-panels { grid-template-columns: minmax(0, 1fr); }
   .analytics-activity-panel { padding: 16px 13px 12px; }
@@ -2443,6 +2473,8 @@ html[data-app-theme="dark"] .country-picker-options p { color: var(--navy-200); 
 .instagram-autopilot-campaign textarea { width: 100%; border: 1px solid var(--ivory-300); border-radius: 8px; padding: 10px; background: var(--ivory-50); color: var(--navy-800); font: inherit; font-weight: 400; resize: vertical; }
 .instagram-autopilot-campaign small { color: var(--navy-600); font-size: 11px; font-weight: 400; }
 .instagram-autopilot-source { display: grid; gap: 12px; min-width: 0; margin: 0; border: 0; padding: 0; }
+.instagram-autopilot-competitor-mix { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: start; gap: 10px; color: var(--navy-700); font-size: 12px; line-height: 1.5; }
+.instagram-autopilot-competitor-mix input { width: 16px; height: 16px; min-height: 16px; margin: 1px 0 0; accent-color: var(--accent-600); }
 .instagram-autopilot-video-settings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .instagram-autopilot-video-settings > label { display: grid; align-content: start; gap: 6px; min-width: 0; color: var(--navy-700); font-size: 12px; font-weight: 650; }
 .instagram-autopilot-source > p { margin: 0; color: var(--navy-600); font-size: 12px; line-height: 1.5; }
@@ -13503,6 +13535,14 @@ html[data-theme-mode="light"] body .app-shell .workspace-dashboard.dashboard-red
 ) { background: var(--studio-panel, var(--ivory-50)) !important; }
 
 /* Keep Campaigns panels neutral in light mode; selected controls retain their accent. */
+html[data-theme-mode="light"] body .app-shell .dashboard-content.campaign-page {
+  --studio-panel: var(--workspace-surface);
+  --studio-panel-raised: var(--workspace-surface);
+  --studio-line: var(--workspace-border);
+  --studio-text: var(--workspace-text);
+  --studio-muted: var(--workspace-muted);
+  color: var(--workspace-text);
+}
 html[data-theme-mode="light"] body .app-shell .dashboard-content.campaign-page :is(
   .campaign-moments,
   .campaign-moment-card,

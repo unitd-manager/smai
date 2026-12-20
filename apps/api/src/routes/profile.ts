@@ -61,6 +61,7 @@ const autopilotAutomationSchema = z.object({
   enabled: z.boolean(),
   weekday: z.number().int().min(0).max(6).default(defaultInstagramAutopilotScheduleSettings.weekday),
   time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).default(defaultInstagramAutopilotScheduleSettings.time),
+  useCompetitorFormatMix: z.boolean().default(defaultInstagramAutopilotScheduleSettings.useCompetitorFormatMix),
   days: z.number().int().min(1).max(30).default(defaultInstagramAutopilotSettings.days),
   campaignGoal: z.string().trim().max(500).default(""),
   videoSettings: autopilotVideoSettingsSchema.default(defaultAutopilotVideoSettings),
@@ -394,6 +395,7 @@ router.put("/instagram-autopilot/settings", requireWorkspaceRole("OWNER"), requi
           automationCreationMode: settings.automationCreationMode,
           automationTemplateIds: settings.automationTemplateIds,
           automationVideoSettings: settings.automationVideoSettings,
+          useCompetitorFormatMix: settings.useCompetitorFormatMix,
         },
       },
       update: {
@@ -412,6 +414,7 @@ router.put("/instagram-autopilot/settings", requireWorkspaceRole("OWNER"), requi
           automationCreationMode: settings.automationCreationMode,
           automationTemplateIds: settings.automationTemplateIds,
           automationVideoSettings: settings.automationVideoSettings,
+          useCompetitorFormatMix: settings.useCompetitorFormatMix,
         },
       },
     });
@@ -432,6 +435,7 @@ router.put("/instagram-autopilot/settings", requireWorkspaceRole("OWNER"), requi
           automationCreationMode: settings.automationCreationMode,
           batchVideoType: settings.videoSettings.videoType,
           automationVideoType: settings.automationVideoSettings.videoType,
+          useCompetitorFormatMix: settings.useCompetitorFormatMix,
         },
       },
     });

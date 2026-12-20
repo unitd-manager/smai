@@ -26,7 +26,7 @@ const request: CampaignStrategyRequest = {
     bannedWords: [],
     colors: [],
   },
-  contentAudit: { existingDrafts: [], availableAssets: [], analyticsAvailable: false },
+  contentAudit: { existingDrafts: [], availableAssets: [], analyticsAvailable: false, performanceByPlatform: [] },
   marketingBrainInsights: [],
   competitorInsights: [],
   history: [],

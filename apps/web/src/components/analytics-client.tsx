@@ -27,9 +27,81 @@ type InstagramInsightPost = {
   insights: Record<string, number | null>;
 };
 
+type CompetitorPost = {
+  platform: string;
+  url: string;
+  format: string;
+  metrics: {
+    views?: number;
+    likes?: number;
+  };
+};
+
+type CompetitorAnalysis = {
+  summary?: string;
+  content?: {
+    patterns?: string[];
+  };
+  actionPlan?: {
+    doDifferently?: string[];
+  };
+  opportunities?: Array<{
+    title?: string;
+    evidence?: string;
+    action?: string;
+  }>;
+};
+
+type CompetitorSnapshot = {
+  observedAt: string;
+  observations: { posts: CompetitorPost[] };
+  analysisJson: CompetitorAnalysis | null;
+};
+
+type CompetitorProfile = {
+  id: string;
+  name: string;
+  snapshots: CompetitorSnapshot[];
+};
+
+type FormatPerformance = {
+  format: string;
+  posts: number;
+  viewsTotal: number;
+  viewsCount: number;
+  likesTotal: number;
+  likesCount: number;
+};
+
+function specificInsight(value: string | undefined) {
+  const text = value?.trim();
+  if (!text || text.length < 20) return null;
+  if (/\b(saved sample|insufficient evidence|not enough evidence|unavailable|no data)\b/i.test(text)) {
+    return null;
+  }
+  return text;
+}
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 const periodOptions = [7, 30, 90] as const;
 type Period = (typeof periodOptions)[number];
+
+function instagramFormatLabel(mediaType: string) {
+  switch (mediaType.toLocaleUpperCase()) {
+    case "IMAGE":
+      return "Photo";
+    case "VIDEO":
+      return "Video";
+    case "CAROUSEL_ALBUM":
+      return "Carousel";
+    default:
+      return mediaType.toLocaleLowerCase().replaceAll("_", " ");
+  }
+}
+
+function average(total: number, count: number) {
+  return count ? Math.round(total / count).toLocaleString() : "Unavailable";
+}
 
 function formatDay(date: Date, options?: Intl.DateTimeFormatOptions) {
   return new Intl.DateTimeFormat("en", {
@@ -189,6 +261,9 @@ export function AnalyticsClient() {
 
   const [instagramError, setInstagramError] = useState("");
   const [instagramLoading, setInstagramLoading] = useState(true);
+  const [competitors, setCompetitors] = useState<CompetitorProfile[] | null>(null);
+  const [competitorError, setCompetitorError] = useState("");
+  const [competitorLoading, setCompetitorLoading] = useState(true);
 
   const loadAnalytics = useCallback(async () => {
     setLoading(true);
@@ -252,6 +327,34 @@ export function AnalyticsClient() {
       })
       .finally(() => {
         if (active) setInstagramLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    apiRequest<{ competitors: CompetitorProfile[] }>("/api/competitors")
+      .then((response) => {
+        if (active) {
+          setCompetitors(response.competitors);
+          setCompetitorError("");
+        }
+      })
+      .catch((requestError: unknown) => {
+        if (active) {
+          setCompetitorError(
+            requestError instanceof Error
+              ? requestError.message
+              : "Competitor research is unavailable."
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setCompetitorLoading(false);
       });
 
     return () => {
@@ -459,6 +562,150 @@ export function AnalyticsClient() {
     };
   }, [instagramPosts]);
 
+  const instagramFormats = useMemo(() => {
+    const groups = new Map<string, FormatPerformance>();
+
+    for (const post of instagramPosts ?? []) {
+      const format = instagramFormatLabel(post.mediaType);
+      const current = groups.get(format) ?? {
+        format,
+        posts: 0,
+        viewsTotal: 0,
+        viewsCount: 0,
+        likesTotal: 0,
+        likesCount: 0,
+      };
+      current.posts += 1;
+      const views = post.insights.views;
+      if (typeof views === "number") {
+        current.viewsTotal += views;
+        current.viewsCount += 1;
+      }
+      if (typeof post.likes === "number") {
+        current.likesTotal += post.likes;
+        current.likesCount += 1;
+      }
+      groups.set(format, current);
+    }
+
+    return [...groups.values()].sort(
+      (left, right) =>
+        (right.viewsCount ? right.viewsTotal / right.viewsCount : -1) -
+          (left.viewsCount ? left.viewsTotal / left.viewsCount : -1) ||
+        (right.likesCount ? right.likesTotal / right.likesCount : -1) -
+          (left.likesCount ? left.likesTotal / left.likesCount : -1)
+    );
+  }, [instagramPosts]);
+
+  const competitorEvidence = useMemo(() => {
+    const analyses = (competitors ?? [])
+      .flatMap((competitor) =>
+        competitor.snapshots
+          .filter((snapshot) => snapshot.analysisJson)
+          .map((snapshot) => ({ competitor, snapshot }))
+      )
+      .sort(
+        (left, right) =>
+          Date.parse(right.snapshot.observedAt) -
+          Date.parse(left.snapshot.observedAt)
+      );
+
+    const uniquePosts = new Map<string, { competitorId: string; competitorName: string; post: CompetitorPost }>();
+    for (const competitor of competitors ?? []) {
+      const snapshots = [...competitor.snapshots].sort((left, right) =>
+        left.observedAt.localeCompare(right.observedAt)
+      );
+      for (const snapshot of snapshots) {
+        for (const post of snapshot.observations.posts) {
+          uniquePosts.set(`${post.platform}:${post.url}`, { competitorId: competitor.id, competitorName: competitor.name, post });
+        }
+      }
+    }
+
+    const groups = new Map<string, FormatPerformance>();
+    for (const { post } of uniquePosts.values()) {
+      const format = `${post.platform} · ${post.format.trim() || "Unspecified format"}`;
+      const current = groups.get(format) ?? {
+        format,
+        posts: 0,
+        viewsTotal: 0,
+        viewsCount: 0,
+        likesTotal: 0,
+        likesCount: 0,
+      };
+      current.posts += 1;
+      if (typeof post.metrics.views === "number") {
+        current.viewsTotal += post.metrics.views;
+        current.viewsCount += 1;
+      }
+      if (typeof post.metrics.likes === "number") {
+        current.likesTotal += post.metrics.likes;
+        current.likesCount += 1;
+      }
+      groups.set(format, current);
+    }
+
+    const latestAnalysis = analyses
+      .map(({ competitor, snapshot }) => {
+        const analysis = snapshot.analysisJson;
+        const pattern = analysis?.content?.patterns
+          ?.map(specificInsight)
+          .find((value): value is string => value !== null);
+        const gap = analysis?.actionPlan?.doDifferently
+          ?.map(specificInsight)
+          .find((value): value is string => value !== null);
+        const opportunity = analysis?.opportunities?.find((item) =>
+          specificInsight(item.evidence) !== null
+        );
+        const supportingPost = [...uniquePosts.values()].find(({ competitorId, post }) =>
+          competitorId === competitor.id &&
+          (typeof post.metrics.views === "number" || typeof post.metrics.likes === "number") &&
+          /^https?:\/\//i.test(post.url)
+        );
+        return {
+          competitor,
+          pattern,
+          gap,
+          sourcePost: supportingPost?.post ?? null,
+          opportunity: opportunity
+            ? {
+                title: specificInsight(opportunity.title),
+                evidence: specificInsight(opportunity.evidence),
+                action: specificInsight(opportunity.action),
+              }
+            : null,
+        };
+      })
+      .find((item) => item.sourcePost && (item.pattern || item.gap || item.opportunity));
+
+    const topPosts = [...uniquePosts.values()]
+      .filter(({ post }) =>
+        typeof post.metrics.views === "number" || typeof post.metrics.likes === "number"
+      )
+      .sort((left, right) =>
+        (right.post.metrics.views ?? -1) - (left.post.metrics.views ?? -1) ||
+        (right.post.metrics.likes ?? -1) - (left.post.metrics.likes ?? -1)
+      )
+      .slice(0, 4);
+
+    return {
+      latestAnalysis: latestAnalysis ?? null,
+      formats: [...groups.values()]
+        .filter((item) => item.viewsCount > 0 || item.likesCount > 0)
+        .sort(
+          (left, right) =>
+            (right.viewsCount ? right.viewsTotal / right.viewsCount : -1) -
+              (left.viewsCount ? left.viewsTotal / left.viewsCount : -1) ||
+            (right.likesCount ? right.likesTotal / right.likesCount : -1) -
+              (left.likesCount ? left.likesTotal / left.likesCount : -1)
+        )
+        .slice(0, 3),
+      profileCount: (competitors ?? []).length,
+      postCount: uniquePosts.size,
+      topPosts,
+    };
+  }, [competitors]);
+
   const maxPlatformCount = Math.max(
     1,
     ...summary.byPlatform.map(([, count]) => count)
@@ -472,7 +719,7 @@ export function AnalyticsClient() {
         <div>
           <h1>Analytics</h1>
           <p className="dashboard-lead">
-            Confirmed publishing activity and recent Instagram results.
+            Publishing activity, Instagram post performance, and competitor evidence.
           </p>
         </div>
 
@@ -823,6 +1070,168 @@ export function AnalyticsClient() {
               )}
             </section>
 
+          </div>
+
+          <div className="analytics-evidence-grid">
+            <section
+              className="analytics-panel analytics-evidence-panel"
+              aria-labelledby="analytics-format-title"
+            >
+              <div className="analytics-section-heading">
+                <div>
+                  <h2 id="analytics-format-title">Your post performance by format</h2>
+                  <p className="analytics-chart-caption">
+                    Recent Instagram media · averages use only posts with that metric
+                  </p>
+                </div>
+              </div>
+              {instagramError ? (
+                <p className="analytics-evidence-state" role="alert">
+                  Instagram format performance could not be loaded: {instagramError}
+                </p>
+              ) : instagramLoading ? (
+                <p className="analytics-evidence-state" role="status">
+                  Loading Instagram post performance…
+                </p>
+              ) : instagramFormats.length ? (
+                <div className="analytics-format-list">
+                  {instagramFormats.map((item) => (
+                    <article className="analytics-format-row" key={item.format}>
+                      <strong>{item.format}</strong>
+                      <span>
+                        {item.posts} {item.posts === 1 ? "post" : "posts"} · avg{" "}
+                        {average(item.viewsTotal, item.viewsCount)} views ({item.viewsCount} measured) · avg{" "}
+                        {average(item.likesTotal, item.likesCount)} likes ({item.likesCount} measured)
+                      </span>
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <p className="analytics-evidence-state">
+                  No recent Instagram media with measurable views or likes is available for format analysis.
+                </p>
+              )}
+            </section>
+
+            <section
+              className="analytics-panel analytics-evidence-panel"
+              aria-labelledby="analytics-competitor-title"
+            >
+              <div className="analytics-section-heading">
+                <div>
+                  <h2 id="analytics-competitor-title">Competitor patterns</h2>
+                  <p className="analytics-chart-caption">
+                    Public post metrics and evidence-backed strategy
+                  </p>
+                </div>
+              </div>
+              {competitorError ? (
+                <p className="analytics-evidence-state" role="alert">
+                  Competitor research could not be loaded: {competitorError}
+                </p>
+              ) : competitorLoading ? (
+                <p className="analytics-evidence-state" role="status">
+                  Loading competitor evidence…
+                </p>
+              ) : !competitorEvidence.profileCount ? (
+                <p className="analytics-evidence-state">
+                  No competitor profiles are saved yet. Add profiles to compare public content and strategy.
+                </p>
+              ) : (
+                <>
+                  {competitorEvidence.latestAnalysis ? (
+                    <article className="analytics-competitor-observation">
+                      <strong>{competitorEvidence.latestAnalysis.competitor.name}</strong>
+                      {competitorEvidence.latestAnalysis.sourcePost && (
+                        <>
+                          <p>
+                            Source: {competitorEvidence.latestAnalysis.sourcePost.platform} ·{" "}
+                            {competitorEvidence.latestAnalysis.sourcePost.format} ·{" "}
+                            {typeof competitorEvidence.latestAnalysis.sourcePost.metrics.views === "number"
+                              ? `${competitorEvidence.latestAnalysis.sourcePost.metrics.views.toLocaleString()} views`
+                              : `${competitorEvidence.latestAnalysis.sourcePost.metrics.likes?.toLocaleString() ?? "Measured"} likes`}
+                          </p>
+                          <a href={competitorEvidence.latestAnalysis.sourcePost.url} target="_blank" rel="noreferrer">
+                            View supporting post
+                          </a>
+                        </>
+                      )}
+                    {competitorEvidence.latestAnalysis.pattern && (
+                        <p>
+                          Observed pattern:{" "}
+                        {competitorEvidence.latestAnalysis.pattern}
+                        </p>
+                      )}
+                    {competitorEvidence.latestAnalysis.gap && (
+                        <p>
+                          Possible gap to test:{" "}
+                        {competitorEvidence.latestAnalysis.gap}
+                        </p>
+                      )}
+                    {competitorEvidence.latestAnalysis.opportunity?.evidence && (
+                      <p>
+                        Evidence: {competitorEvidence.latestAnalysis.opportunity.evidence}
+                        {competitorEvidence.latestAnalysis.opportunity.action
+                          ? ` Next test: ${competitorEvidence.latestAnalysis.opportunity.action}`
+                          : ""}
+                      </p>
+                    )}
+                    </article>
+                  ) : (
+                    <p className="analytics-evidence-state">
+                      {competitorEvidence.postCount
+                        ? "Public posts are saved, but no evidence-linked strategy finding is available yet."
+                        : "Profiles are saved, but no public post evidence has been collected yet."}
+                    </p>
+                  )}
+                  {competitorEvidence.formats.length > 0 && (
+                    <div className="analytics-format-list" aria-label="Competitor post formats">
+                      {competitorEvidence.formats.map((item) => (
+                        <article className="analytics-format-row" key={item.format}>
+                          <strong>{item.format}</strong>
+                          <span>
+                            {item.posts} {item.posts === 1 ? "post" : "posts"} · avg{" "}
+                            {average(item.viewsTotal, item.viewsCount)} views ({item.viewsCount} measured) · avg{" "}
+                            {average(item.likesTotal, item.likesCount)} likes ({item.likesCount} measured)
+                          </span>
+                        </article>
+                      ))}
+                    </div>
+                  )}
+                  {competitorEvidence.topPosts.length > 0 && (
+                    <div className="analytics-competitor-posts" aria-label="Top measured competitor posts">
+                      <strong className="analytics-competitor-posts-title">Top measured posts</strong>
+                      {competitorEvidence.topPosts.map(({ competitorName, post }) => (
+                        <article key={`${post.platform}:${post.url}`}>
+                          <div>
+                            <strong>{competitorName}</strong>
+                            <span>{post.platform} · {post.format}</span>
+                          </div>
+                          <p>
+                            {typeof post.metrics.views === "number"
+                              ? `${post.metrics.views.toLocaleString()} views`
+                              : "Views unavailable"}
+                            {" · "}
+                            {typeof post.metrics.likes === "number"
+                              ? `${post.metrics.likes.toLocaleString()} likes`
+                              : "Likes unavailable"}
+                          </p>
+                          {/^https?:\/\//i.test(post.url) && (
+                            <a href={post.url} target="_blank" rel="noreferrer">
+                              View source
+                            </a>
+                          )}
+                        </article>
+                      ))}
+                    </div>
+                  )}
+                  <p className="analytics-evidence-note">
+                    Averages use captured public posts only. These samples indicate correlation, not causation.
+                  </p>
+                </>
+              )}
+              <Link href="/dashboard/competitors">Open competitor intelligence</Link>
+            </section>
           </div>
         </>
       )}

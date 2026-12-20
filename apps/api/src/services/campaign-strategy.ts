@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { cloudflareAiConfigured, env } from "../env.js";
 import { CloudflareAiError, cloudflareChatCompletion } from "./cloudflare-ai.js";
+import type { CompetitorFormatSummary } from "./competitor-post-performance.js";
 
 export const campaignObjectives = [
   "Brand Awareness",
@@ -160,9 +161,19 @@ export type CampaignStrategyRequest = {
     existingDrafts: Array<{ title: string; format: string; createdAt: string }>;
     availableAssets: Array<{ fileName: string; mimeType: string }>;
     analyticsAvailable: boolean;
+    performanceByPlatform: Array<{
+      platform: string;
+      samplePosts: number;
+      averages: Record<string, number>;
+    }>;
   };
   marketingBrainInsights: Array<{ title: string; explanation: string }>;
-  competitorInsights: Array<{ competitorName: string; summary: string; opportunities: string[] }>;
+  competitorInsights: Array<{
+    competitorName: string;
+    summary: string;
+    opportunities: string[];
+    observedPerformance: CompetitorFormatSummary[];
+  }>;
   history: Array<{ name: string; objective: string; status: string }>;
   brandStrategy?: {
     version: number;
@@ -221,9 +232,9 @@ Rules:
 - The primary success metric and target are fixed by the user: ${request.primaryKpi.metric} = ${request.primaryKpi.target}. Do not replace or invent a numeric target. Add supporting measurable metrics and explain how to track them.
 - Do not invent customer facts, demographics, offers, testimonials, product claims, competitor findings, market statistics, trends, search volumes, or historical performance. When evidence is absent, mark it as a hypothesis or assumption and recommend validation.
 - No live keyword, search-volume, or trend research service is connected. Saved competitorInsights may contain public observations; use only those saved observations as evidence and do not imply live research was run.
-- Existing content and media are listed in contentAudit. Suggest reuse where relevant; do not claim performance without analytics.
+- Existing content and media are listed in contentAudit. Use performanceByPlatform only as measured historical evidence, noting sample counts; do not claim performance without analytics.
 - Apply the supplied active Marketing Brain insights where relevant; do not turn recommendations into proven performance claims.
-- Apply supplied competitor insights only as evidence-limited strategic hypotheses. Do not copy competitor wording, creative assets, claims, or branding; generate differentiated original work.
+- Apply supplied competitor insights and observedPerformance only as evidence-limited strategic hypotheses. Use measured format averages as clues for tests, not proof of cause. Do not copy competitor wording, creative assets, claims, or branding; generate differentiated original work.
 - ${request.brandStrategy ? `Align campaign choices with approved brand strategy version ${request.brandStrategy.version}, especially its pillar shares, funnel mix, voice, and visual direction. The campaign goal and selected platforms still take priority.` : "No approved brand-wide content strategy was supplied; use only the campaign brief and confirmed brand profile."}
 - If no analyzed competitor evidence is supplied, do not invent competitive strengths, weaknesses, or activity.
 - Do not recommend or invent discounts, offers, prices, scarcity, guarantees, or incentives. Set the offer recommendation to "No offer recommended; focus on the supplied products, services, and experience." Keep confirmationRequired=true and use a non-promotional safeguard.

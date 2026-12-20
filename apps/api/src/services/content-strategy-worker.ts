@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../db.js";
 import { getUpcomingSeasonalMoments } from "../data/seasonal-calendar.js";
 import { generateContentStrategy, type StrategyGenerationInput } from "./content-strategy.js";
+import { summarizeCompetitorPostPerformance } from "./competitor-post-performance.js";
 
 function strings(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item.trim().length > 0) : [];
@@ -126,7 +127,7 @@ export async function loadStrategyInput(workspaceId: string, brandId: string, ca
         snapshots: {
           orderBy: { observedAt: "desc" },
           take: 1,
-          select: { observedAt: true, analysisJson: true },
+          select: { observedAt: true, analysisJson: true, observations: true },
         },
       },
     }),
@@ -200,6 +201,7 @@ export async function loadStrategyInput(workspaceId: string, brandId: string, ca
       contentPatterns: strings(content.patterns).slice(0, 5),
       contentGaps: strings(content.repetitionAndGaps).slice(0, 4),
       lessons,
+      observedPerformance: summarizeCompetitorPostPerformance(latest.observations),
     }];
   });
   return {
@@ -210,8 +212,8 @@ export async function loadStrategyInput(workspaceId: string, brandId: string, ca
       cadencePerWeek: input.cadencePerWeek,
       recentContent: input.recentContent,
       performance: input.performance,
-      competitorEvidence: input.competitorEvidence.map(({ name, summary, opportunities, observedFormats, contentPatterns, contentGaps, lessons }) => ({
-        name, summary, opportunities, observedFormats, contentPatterns, contentGaps, lessons,
+      competitorEvidence: input.competitorEvidence.map(({ name, summary, opportunities, observedFormats, contentPatterns, contentGaps, lessons, observedPerformance }) => ({
+        name, summary, opportunities, observedFormats, contentPatterns, contentGaps, lessons, observedPerformance,
       })),
       seasonalMoments: input.seasonalMoments,
     }),

@@ -26,6 +26,7 @@ type AutopilotStatus = {
       automationVideoSettings: AutopilotVideoSettings;
       weekday: number;
       time: string;
+      useCompetitorFormatMix: boolean;
     };
   };
   latestRun: {
@@ -168,6 +169,7 @@ export function InstagramAutopilotClient() {
   const [templates, setTemplates] = useState<TemplateChoice[]>([]);
   const [templateLoadError, setTemplateLoadError] = useState("");
   const [automationEnabled, setAutomationEnabled] = useState(false);
+  const [useCompetitorFormatMix, setUseCompetitorFormatMix] = useState(true);
   const [automationCreationMode, setAutomationCreationMode] = useState<"ai" | "template">("ai");
   const [automationTemplateIds, setAutomationTemplateIds] = useState<Partial<Record<FormatId, string>>>({});
   const [videoSettings, setVideoSettings] = useState<AutopilotVideoSettings>(defaultVideoSettings);
@@ -234,6 +236,7 @@ export function InstagramAutopilotClient() {
       setAutomationTemplateIds(status.brand.automationSettings.automationTemplateIds);
       setVideoSettings((current) => ({ ...status.brand.automationSettings.videoSettings, voiceName: status.brand.automationSettings.videoSettings.voiceName || current.voiceName }));
       setAutomationVideoSettings((current) => ({ ...status.brand.automationSettings.automationVideoSettings, voiceName: status.brand.automationSettings.automationVideoSettings.voiceName || current.voiceName }));
+      setUseCompetitorFormatMix(status.brand.automationSettings.useCompetitorFormatMix);
       setWeekday(status.brand.automationSettings.weekday);
       setScheduleTime(status.brand.automationSettings.time);
       setAutomationEnabled(status.brand.instagramAutopilotEnabled);
@@ -326,6 +329,7 @@ export function InstagramAutopilotClient() {
           automationCreationMode,
           automationTemplateIds,
           automationVideoSettings,
+          useCompetitorFormatMix,
         }),
       });
       const nextRunLabel = response.nextRunAt && status?.brand.timezone
@@ -562,7 +566,15 @@ export function InstagramAutopilotClient() {
           </fieldset>
           <fieldset className="instagram-autopilot-source">
             <legend>Weekly batch mix</legend>
-            <p>This recipe is separate from manual generation. Each weekly run creates exactly these quantities, then emails the batch for approval. Choose 1–30 posts in total.</p>
+            <p>This recipe is separate from manual generation and remains the fallback. In AI mode, measured competitor results can rebalance static posts and carousels without changing the batch size; template or video mixes keep this recipe. Every batch is emailed for approval.</p>
+            <label className="instagram-autopilot-competitor-mix">
+              <input
+                type="checkbox"
+                checked={useCompetitorFormatMix}
+                onChange={(event) => setUseCompetitorFormatMix(event.target.checked)}
+              />
+              <span>Choose the weekly post and carousel mix from measured Instagram competitor results when a format has at least three posts with metrics</span>
+            </label>
             <div className="instagram-autopilot-format-grid">
               {formatOptions.map((format) => (
                 <label key={format.id}>

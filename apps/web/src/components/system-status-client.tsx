@@ -46,7 +46,7 @@ export function SystemStatusClient() {
           <span className="section-page-icon"><Activity size={25} aria-hidden="true" /></span>
           <div><p className="eyebrow">WORKSPACE ADMIN</p><h1>System Status</h1></div>
         </div>
-        <p className="dashboard-lead">Review service readiness, local video tools and account connection expiry.</p>
+        <p className="dashboard-lead">Review workspace service readiness and local video tools.</p>
         <button type="button" className="button button-gold" onClick={() => void checkStatus()} disabled={loading}>
           <RefreshCw size={16} aria-hidden="true" />{loading ? "Checking…" : "Run checks"}
         </button>

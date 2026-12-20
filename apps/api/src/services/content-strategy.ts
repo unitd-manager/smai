@@ -119,6 +119,15 @@ export type StrategyGenerationInput = {
     contentPatterns: string[];
     contentGaps: string[];
     lessons: string[];
+    observedPerformance: Array<{
+      platform: string;
+      format: string;
+      samplePosts: number;
+      views: number | null;
+      viewsSamplePosts: number;
+      likes: number | null;
+      likesSamplePosts: number;
+    }>;
   }>;
   seasonalMoments: Array<{ name: string; date: string; region: string[]; source: string }>;
 };
@@ -231,7 +240,7 @@ Rules:
 - Make the weekly plan varied: use at least ${Math.min(input.cadencePerWeek, 3)} distinct formats, at least two pillars when cadence permits, and a distinct topic and creative treatment for every slot. Do not repeat the last strategy version's format sequence or topics.
 - Balance static, sequential, and motion/story treatments where they fit the selected platforms and brand. Do not force an unsuitable format just to meet variety.
 - Use recentContent and previousStrategyPosts to avoid repeating recent topics, formats, and creative approaches. Bring forward a proven brand pillar only with a fresh angle.
-- Use competitor observations as evidence about observed formats, patterns, gaps, and opportunities. Turn them into original experiments for this brand; never copy competitor wording, creative, or claims, and do not infer that a format caused its engagement.
+- Use competitor observations and observedPerformance as evidence about formats, sample sizes, and public views/likes. Use these as directional evidence for original experiments; never copy competitor wording, creative, or claims, and do not infer that a format caused its engagement.
 - Seasonal opportunities must be selected only from the supplied seasonalMoments, with the exact supplied name/date. Return [] when none are relevant.
 - Do not invent facts, demographics, market size, search trends, performance metrics, results, customer stories, prices, offers, or guarantees. Treat unsupported conclusions as assumptions and state data gaps. If performance.available is false, say performance history is unavailable and recommend baseline measurement; do not claim optimization or improvement.
 - Never recommend a medical outcome or regulated claim without supplied evidence. Include relevant restricted categories and honor banned words and brand voice rules.

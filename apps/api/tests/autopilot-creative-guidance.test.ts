@@ -1,12 +1,21 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createDesignDocument, renderDesignPageSvg } from "@united-technologies/shared/design-document";
-import { buildAutopilotCompetitorGuidance, buildAutopilotMarketingBrainGuidance, buildAutopilotStrategyGuidance, getAutopilotRunProgress, getAutopilotWeeklyRunSettings, readAutopilotScheduleSettings } from "../src/services/instagram-autopilot.js";
+import { buildAutopilotCompetitorFormatMix, buildAutopilotCompetitorGuidance, buildAutopilotMarketingBrainGuidance, buildAutopilotStrategyGuidance, getAutopilotRunProgress, getAutopilotWeeklyRunSettings, readAutopilotScheduleSettings } from "../src/services/instagram-autopilot.js";
 import { starterTemplates } from "../src/services/template-library.js";
 
 test("competitor guidance summarizes strategy signals without using post copy", () => {
   const guidance = buildAutopilotCompetitorGuidance([{
     observedAt: new Date("2026-11-27T00:00:00.000Z"),
+    observations: {
+      posts: [{
+        platform: "Instagram",
+        url: "https://example.com/public-post",
+        format: "Reel",
+        caption: "Competitor-only wording must not enter the prompt",
+        metrics: { views: 1200, likes: 48 },
+      }],
+    },
     analysis: {
       content: { formats: ["Short-form video"], patterns: ["Show a problem, then a practical demonstration"] },
       actionPlan: { formatsToPrioritize: ["Short-form video"], topicsToOwn: ["Care tips"], audienceNeeds: ["Clear setup instructions"] },
@@ -18,7 +27,9 @@ test("competitor guidance summarizes strategy signals without using post copy", 
   assert.match(guidance, /Short-form video/);
   assert.match(guidance, /Clear setup instructions/);
   assert.match(guidance, /2026-11-27/);
+  assert.match(guidance, /Instagram Reel: average 1,200 views across 1 measured post/);
   assert.match(guidance, /Do not copy competitor wording/);
+  assert.doesNotMatch(guidance, /Competitor-only wording/);
 });
 
 test("autopilot competitor guidance is empty when there are no analyzed signals", () => {
@@ -27,6 +38,66 @@ test("autopilot competitor guidance is empty when there are no analyzed signals"
     observedAt: new Date(),
     analysis: { content: {}, actionPlan: {}, audience: {}, creative: {} },
   }]), "");
+});
+
+test("weekly Autopilot adjusts only its static format mix when competitor samples are sufficient", () => {
+  const settings = getAutopilotWeeklyRunSettings(readAutopilotScheduleSettings({}));
+  const observations = [{
+    posts: [
+      ...[100, 120, 110].map((views, index) => ({
+        platform: "Instagram",
+        url: `https://example.com/image-${index}`,
+        format: "Image",
+        metrics: { views, likes: 10 },
+      })),
+      ...[300, 320, 310].map((views, index) => ({
+        platform: "Instagram",
+        url: `https://example.com/carousel-${index}`,
+        format: "Carousel",
+        metrics: { views, likes: 20 },
+      })),
+    ],
+  }];
+  const selected = buildAutopilotCompetitorFormatMix(settings, observations);
+
+  assert.equal(selected?.length, Object.values(settings.counts).reduce((sum, count) => sum + count, 0));
+  assert.ok(selected?.includes("post"));
+  assert.ok(selected?.includes("carousel"));
+  assert.ok((selected?.filter((format) => format === "carousel").length ?? 0) >
+    (selected?.filter((format) => format === "post").length ?? 0));
+});
+
+test("weekly Autopilot falls back when competitor metrics are too sparse or templates are selected", () => {
+  const settings = getAutopilotWeeklyRunSettings(readAutopilotScheduleSettings({}));
+  const sparse = [{
+    posts: [1, 2].map((index) => ({
+      platform: "Instagram",
+      url: `https://example.com/${index}`,
+      format: "Image",
+      metrics: { views: 100 },
+    })),
+  }];
+  assert.equal(buildAutopilotCompetitorFormatMix(settings, sparse), null);
+  assert.equal(buildAutopilotCompetitorFormatMix({ ...settings, creationMode: "template" }, sparse), null);
+});
+
+test("Autopilot progress uses the competitor-selected formats persisted with the run", () => {
+  const settings = {
+    ...getAutopilotWeeklyRunSettings(readAutopilotScheduleSettings({})),
+    counts: { post: 1, carousel: 1, poster: 0, brochure: 0, flyer: 0, "video-product-demo": 0, "video-avatar": 0, "linkedin-banner": 0, "facebook-cover": 0 },
+  };
+  const progress = getAutopilotRunProgress({
+    status: "GENERATING",
+    contentIds: {
+      "0": "generated-1",
+      __settings: settings,
+      __selectedFormats: ["carousel", "post"],
+    },
+    videoJobIds: {},
+  });
+
+  assert.deepEqual(progress.items.map((item) => item.format), ["carousel", "post"]);
+  assert.equal(progress.total, 2);
 });
 
 test("Autopilot applies Marketing Brain recommendations without promising outcomes", () => {
@@ -67,6 +138,7 @@ test("weekly settings preserve template choices and default older settings to AI
   assert.deepEqual(configured.automationTemplateIds, {});
   const defaults = readAutopilotScheduleSettings({});
   assert.equal(defaults.creationMode, "ai");
+  assert.equal(defaults.useCompetitorFormatMix, true);
   assert.equal(defaults.weekday, 2);
   assert.equal(defaults.time, "09:00");
 });

@@ -6,6 +6,7 @@ import { prisma } from "../db.js";
 import type { PrismaClient as TenantPrismaClient } from "../generated/tenant/index.js";
 import { requireAuth, requireCompleteBrandProfile, requireWritableWorkspace, requireWorkspace } from "../middleware/auth.js";
 import { campaignObjectives, campaignStrategySchema, generateCampaignStrategy } from "../services/campaign-strategy.js";
+import { summarizeCompetitorPostPerformance } from "../services/competitor-post-performance.js";
 
 const router = Router();
 const campaignInputSchema = z.object({
@@ -328,7 +329,7 @@ router.post("/", requireWritableWorkspace, async (req, res, next) => {
       return;
     }
 
-    const [existingDrafts, availableAssets, analyticsCount, connectedAccounts, existingPlans, marketingBrainInsights, competitors] = await Promise.all([
+    const [existingDrafts, availableAssets, analyticsSnapshots, connectedAccounts, existingPlans, marketingBrainInsights, competitors] = await Promise.all([
       prisma.generatedContent.findMany({
         where: { workspaceId: req.workspace!.id, brandId: brand.id },
         orderBy: { createdAt: "desc" },
@@ -341,7 +342,18 @@ router.post("/", requireWritableWorkspace, async (req, res, next) => {
         take: 30,
         select: { fileName: true, mimeType: true },
       }),
-      prisma.analyticsSnapshot.count({ where: { workspaceId: req.workspace!.id, post: { brandId: brand.id } } }),
+      prisma.analyticsSnapshot.findMany({
+        where: { workspaceId: req.workspace!.id, post: { brandId: brand.id } },
+        orderBy: { capturedAt: "desc" },
+        take: 100,
+        select: {
+          postId: true,
+          accountId: true,
+          capturedAt: true,
+          metrics: true,
+          post: { select: { targets: { select: { platform: true, socialAccountId: true } } } },
+        },
+      }),
       prisma.socialAccount.findMany({
         where: { workspaceId: req.workspace!.id, status: "CONNECTED", provider: { in: ["instagram", "facebook"] } },
         select: { provider: true, displayName: true },
@@ -367,21 +379,81 @@ router.post("/", requireWritableWorkspace, async (req, res, next) => {
           snapshots: {
             orderBy: { observedAt: "desc" },
             take: 8,
-            select: { analysisJson: true },
+            select: { analysisJson: true, observations: true },
           },
         },
       }),
     ]);
+    const metricAliases: Record<string, string[]> = {
+      views: ["views", "Views"],
+      reach: ["reach", "Reach"],
+      impressions: ["impressions", "Impressions"],
+      likes: ["likes", "Likes"],
+      comments: ["comments", "Comments"],
+      shares: ["shares", "Shares"],
+      saves: ["saves", "saved", "Saved"],
+    };
+    const performanceByPlatform = new Map<string, {
+      samplePosts: number;
+      totals: Record<string, number>;
+      counts: Record<string, number>;
+    }>();
+    const seenAnalyticsPosts = new Set<string>();
+    for (const snapshot of analyticsSnapshots) {
+      if (!snapshot.postId || seenAnalyticsPosts.has(snapshot.postId)) continue;
+      seenAnalyticsPosts.add(snapshot.postId);
+      const metrics = snapshot.metrics;
+      if (!isJsonObject(metrics)) continue;
+      const available = Object.fromEntries(Object.entries(metricAliases).flatMap(([metric, aliases]) => {
+        const value = aliases
+          .map((alias) => metrics[alias])
+          .find((candidate): candidate is number => typeof candidate === "number" && Number.isFinite(candidate));
+        return value === undefined ? [] : [[metric, value]];
+      }));
+      const matchedTargets = snapshot.accountId
+        ? snapshot.post?.targets.filter((target) => target.socialAccountId === snapshot.accountId) ?? []
+        : snapshot.post?.targets ?? [];
+      for (const platform of new Set(matchedTargets.map((target) => target.platform))) {
+        const current = performanceByPlatform.get(platform) ?? { samplePosts: 0, totals: {}, counts: {} };
+        current.samplePosts += 1;
+        for (const [metric, value] of Object.entries(available)) {
+          current.totals[metric] = (current.totals[metric] ?? 0) + value;
+          current.counts[metric] = (current.counts[metric] ?? 0) + 1;
+        }
+        performanceByPlatform.set(platform, current);
+      }
+    }
+    const ownPerformanceByPlatform = [...performanceByPlatform.entries()].map(([platform, data]) => ({
+      platform,
+      samplePosts: data.samplePosts,
+      averages: Object.fromEntries(Object.entries(data.counts).map(([metric, count]) => [
+        metric,
+        Math.round(data.totals[metric]! / count),
+      ])),
+    }));
     const competitorInsights = competitors.flatMap((competitor) => {
       const analysis = competitor.snapshots
         .map((snapshot) => snapshot.analysisJson)
         .find((value) => isJsonObject(value) && typeof value.summary === "string");
-      if (!isJsonObject(analysis) || typeof analysis.summary !== "string") return [];
-      const opportunityValues: unknown = analysis.opportunities;
-      const opportunities = Array.isArray(opportunityValues)
-        ? opportunityValues.flatMap((value) => isJsonObject(value) && typeof value.title === "string" ? [value.title] : []).slice(0, 5)
+      const opportunitiesValue: unknown = isJsonObject(analysis) ? analysis.opportunities : null;
+      const opportunities = Array.isArray(opportunitiesValue)
+        ? opportunitiesValue.flatMap((value) => isJsonObject(value) && typeof value.title === "string" ? [value.title] : []).slice(0, 5)
         : [];
-      return [{ competitorName: competitor.name, summary: analysis.summary, opportunities }];
+      const observedPosts = competitor.snapshots.flatMap((snapshot) =>
+        isJsonObject(snapshot.observations) && Array.isArray(snapshot.observations.posts)
+          ? snapshot.observations.posts
+          : []
+      );
+      const observedPerformance = summarizeCompetitorPostPerformance({ posts: observedPosts });
+      if ((!isJsonObject(analysis) || typeof analysis.summary !== "string") && !observedPerformance.length) return [];
+      return [{
+        competitorName: competitor.name,
+        summary: isJsonObject(analysis) && typeof analysis.summary === "string"
+          ? analysis.summary
+          : "Captured public post metrics are available; no written strategy analysis is saved.",
+        opportunities,
+        observedPerformance,
+      }];
     });
 
     const histories = existingPlans.flatMap((plan) => {
@@ -429,7 +501,8 @@ router.post("/", requireWritableWorkspace, async (req, res, next) => {
           };
         }),
         availableAssets,
-        analyticsAvailable: analyticsCount > 0,
+        analyticsAvailable: analyticsSnapshots.length > 0,
+        performanceByPlatform: ownPerformanceByPlatform,
       },
       marketingBrainInsights,
       competitorInsights,
@@ -499,7 +572,7 @@ router.post("/", requireWritableWorkspace, async (req, res, next) => {
         ],
       },
       connectedAccounts: connectedAccounts.map((account) => ({ platform: account.provider, displayName: account.displayName })),
-      analyticsAvailable: analyticsCount > 0,
+      analyticsAvailable: analyticsSnapshots.length > 0,
     };
     const plan = await prisma.contentPlan.create({
       data: {

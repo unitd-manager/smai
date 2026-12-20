@@ -6,6 +6,7 @@ import { canWriteWorkspace, isCreatorWorkspaceExempt } from "./workspace-access.
 import { isInstagramMediaHostingConfigured } from "./instagram.js";
 import { createInstagramAutopilotSchedule, getNextWeeklyAutopilotRunAt } from "./instagram-autopilot-schedule.js";
 import { sendAutopilotApprovalEmail } from "./approval-email.js";
+import { summarizeCompetitorPostPerformance } from "./competitor-post-performance.js";
 
 export const autopilotFormatOptions = ["post", "carousel", "poster", "brochure", "flyer", "video-product-demo", "video-avatar", "linkedin-banner", "facebook-cover"] as const;
 type AutopilotFormat = typeof autopilotFormatOptions[number];
@@ -16,6 +17,7 @@ export type AutopilotSettings = {
   creationMode: "ai" | "template";
   templateIds: Partial<Record<AutopilotFormat, string>>;
   videoSettings: AutopilotVideoSettings;
+  useCompetitorFormatMix?: boolean;
 };
 export type AutopilotVideoSettings = {
   videoType: "product-motion" | "realistic-avatar" | "animated-avatar";
@@ -32,6 +34,7 @@ export type AutopilotScheduleSettings = AutopilotSettings & {
   automationCreationMode: "ai" | "template";
   automationTemplateIds: Partial<Record<AutopilotFormat, string>>;
   automationVideoSettings: AutopilotVideoSettings;
+  useCompetitorFormatMix: boolean;
 };
 export const defaultAutopilotVideoSettings: AutopilotVideoSettings = {
   videoType: "product-motion",
@@ -50,6 +53,7 @@ export const defaultInstagramAutopilotSettings: AutopilotSettings = {
   creationMode: "ai",
   templateIds: {},
   videoSettings: defaultAutopilotVideoSettings,
+  useCompetitorFormatMix: false,
 };
 export const defaultInstagramAutopilotScheduleSettings: AutopilotScheduleSettings = {
   ...defaultInstagramAutopilotSettings,
@@ -59,6 +63,7 @@ export const defaultInstagramAutopilotScheduleSettings: AutopilotScheduleSetting
   automationCreationMode: "ai",
   automationTemplateIds: {},
   automationVideoSettings: defaultAutopilotVideoSettings,
+  useCompetitorFormatMix: true,
 };
 const retryIntervalMs = 15 * 60 * 1000;
 const renderPollIntervalMs = 30 * 1000;
@@ -110,6 +115,7 @@ function readSettings(value: Prisma.JsonValue | null | undefined): AutopilotSett
     creationMode: raw.creationMode === "template" ? "template" : "ai",
     templateIds: readTemplateIds(raw.templateIds),
     videoSettings: readAutopilotVideoSettings(raw.videoSettings),
+    useCompetitorFormatMix: raw.useCompetitorFormatMix === true,
   };
 }
 
@@ -176,6 +182,7 @@ export function readAutopilotScheduleSettings(value: Prisma.JsonValue | null | u
     automationVideoSettings: readAutopilotVideoSettings(value.automationVideoSettings === undefined ? value.videoSettings : value.automationVideoSettings),
     weekday: typeof value.weekday === "number" && Number.isInteger(value.weekday) && value.weekday >= 0 && value.weekday <= 6 ? value.weekday : defaults.weekday,
     time: typeof value.time === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(value.time) ? value.time : defaults.time,
+    useCompetitorFormatMix: typeof value.useCompetitorFormatMix === "boolean" ? value.useCompetitorFormatMix : defaults.useCompetitorFormatMix,
   };
 }
 
@@ -187,6 +194,7 @@ export function getAutopilotWeeklyRunSettings(settings: AutopilotScheduleSetting
     creationMode: settings.automationCreationMode,
     templateIds: settings.automationTemplateIds,
     videoSettings: settings.automationVideoSettings,
+    useCompetitorFormatMix: settings.useCompetitorFormatMix,
   };
 }
 
@@ -198,7 +206,16 @@ function stringsFrom(value: unknown) {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item.trim().length > 1) : [];
 }
 
-export function buildAutopilotCompetitorGuidance(analyses: Array<{ analysis: unknown; observedAt: Date }>) {
+function combinedCompetitorObservations(observations: unknown[]) {
+  return {
+    posts: observations.flatMap((observation) => {
+      const posts = record(observation).posts;
+      return Array.isArray(posts) ? posts : [];
+    }),
+  };
+}
+
+export function buildAutopilotCompetitorGuidance(analyses: Array<{ analysis: unknown; observedAt: Date; observations?: unknown }>) {
   const analysisRecords = analyses.map(({ analysis }) => record(analysis));
   const content = analysisRecords.map((analysis) => record(analysis.content));
   const actionPlans = analysisRecords.map((analysis) => record(analysis.actionPlan));
@@ -215,14 +232,88 @@ export function buildAutopilotCompetitorGuidance(analyses: Array<{ analysis: unk
     ...creative.flatMap((item) => stringsFrom(item.differentiationIdeas)),
   ].map((item) => item.trim().slice(0, 220));
   const uniqueTakeaways = [...new Set(takeaways)].slice(0, 8);
-  if (!uniqueTakeaways.length) return "";
+  const performance = summarizeCompetitorPostPerformance(
+    combinedCompetitorObservations(analyses.map(({ observations }) => observations))
+  )
+    .slice(0, 8)
+    .map((item) => [
+      `${item.platform} ${item.format}:`,
+      item.views === null ? "" : `average ${item.views.toLocaleString()} views across ${item.viewsSamplePosts} measured post${item.viewsSamplePosts === 1 ? "" : "s"}`,
+      item.likes === null ? "" : `average ${item.likes.toLocaleString()} likes across ${item.likesSamplePosts} measured post${item.likesSamplePosts === 1 ? "" : "s"}`,
+    ].filter(Boolean).join(" "));
+  if (!uniqueTakeaways.length && !performance.length) return "";
   const dates = analyses.map(({ observedAt }) => observedAt).filter((date) => Number.isFinite(date.getTime()));
   const newest = dates.sort((left, right) => right.getTime() - left.getTime())[0];
   return [
     newest ? `Latest saved public competitor analysis: ${newest.toISOString().slice(0, 10)}.` : "",
-    `Use these high-level strategic signals as inspiration, not source material: ${uniqueTakeaways.join(" | ")}.`,
+    performance.length ? `Measured public post performance by format (directional evidence, not proof of cause): ${performance.join(" | ")}.` : "",
+    uniqueTakeaways.length ? `Use these high-level strategic signals as inspiration, not source material: ${uniqueTakeaways.join(" | ")}.` : "",
     "Create original concepts grounded in this brand's verified products, audience, tone, and offers. Do not copy competitor wording, named campaigns, logos, distinctive visuals, or specific post concepts; do not imply competitor claims are facts about this brand.",
   ].filter(Boolean).join(" ");
+}
+
+export function buildAutopilotCompetitorFormatMix(
+  settings: AutopilotSettings,
+  observations: unknown[],
+): AutopilotFormat[] | null {
+  if (!settings.useCompetitorFormatMix || settings.creationMode === "template" ||
+    settings.counts["video-product-demo"] > 0 || settings.counts["video-avatar"] > 0) return null;
+
+  const grouped = new Map<"post" | "carousel", { viewsTotal: number; viewsCount: number; likesTotal: number; likesCount: number }>();
+  for (const item of summarizeCompetitorPostPerformance(combinedCompetitorObservations(observations))) {
+    if (!item.platform.toLowerCase().includes("instagram")) continue;
+    const observedFormat = item.format.toLowerCase();
+    const format: "post" | "carousel" | null = /carousel/.test(observedFormat)
+      ? "carousel"
+      : /image|photo|static|single post/.test(observedFormat)
+        ? "post"
+        : null;
+    if (!format) continue;
+
+    const current = grouped.get(format) ?? { viewsTotal: 0, viewsCount: 0, likesTotal: 0, likesCount: 0 };
+    if (item.views !== null) {
+      current.viewsTotal += item.views * item.viewsSamplePosts;
+      current.viewsCount += item.viewsSamplePosts;
+    }
+    if (item.likes !== null) {
+      current.likesTotal += item.likes * item.likesSamplePosts;
+      current.likesCount += item.likesSamplePosts;
+    }
+    grouped.set(format, current);
+  }
+
+  const rankByViews = [...grouped.values()].some((item) => item.viewsCount >= 3);
+  const candidates = [...grouped.entries()]
+    .map(([format, item]) => ({
+      format,
+      samples: rankByViews ? item.viewsCount : item.likesCount,
+      score: rankByViews
+        ? item.viewsCount ? item.viewsTotal / item.viewsCount : null
+        : item.likesCount ? item.likesTotal / item.likesCount : null,
+    }))
+    .filter((item): item is { format: "post" | "carousel"; samples: number; score: number } =>
+      item.samples >= 3 && item.score !== null
+    )
+    .sort((left, right) => right.score! - left.score!)
+    .slice(0, 2);
+  if (!candidates.length) return null;
+
+  const total = getAutopilotPostCount(settings);
+  const scoreTotal = candidates.reduce((sum, item) => sum + (item.score || 1), 0);
+  const assigned = candidates.map(() => 0);
+  const formats: AutopilotFormat[] = [];
+  for (let index = 0; index < total; index += 1) {
+    const best = candidates.reduce((bestIndex, candidate, candidateIndex) => {
+      const target = ((index + 1) * (candidate.score || 1)) / scoreTotal;
+      const deficit = target - assigned[candidateIndex]!;
+      const bestTarget = ((index + 1) * (candidates[bestIndex]!.score || 1)) / scoreTotal;
+      const bestDeficit = bestTarget - assigned[bestIndex]!;
+      return deficit > bestDeficit ? candidateIndex : bestIndex;
+    }, 0);
+    assigned[best]! += 1;
+    formats.push(candidates[best]!.format);
+  }
+  return formats;
 }
 
 export function buildAutopilotMarketingBrainGuidance(recommendations: Array<{ title: string; explanation: string }>) {
@@ -251,18 +342,13 @@ export function buildAutopilotStrategyGuidance(strategy: unknown, index: number)
   return parts.length ? `Follow this approved brand strategy slot where it fits the requested format: ${parts.join(" · ")}.` : "";
 }
 
-async function getAutopilotCompetitorGuidance(workspaceId: string, brandId: string) {
-  const snapshots = await prisma.competitorSnapshot.findMany({
+async function getAutopilotCompetitorSnapshots(workspaceId: string, brandId: string) {
+  return prisma.competitorSnapshot.findMany({
     where: { workspaceId, brandId },
     orderBy: { observedAt: "desc" },
     take: 30,
-    select: { analysisJson: true, observedAt: true },
+    select: { analysisJson: true, observedAt: true, observations: true },
   });
-  return buildAutopilotCompetitorGuidance(
-    snapshots.flatMap((snapshot) => snapshot.analysisJson
-      ? [{ analysis: snapshot.analysisJson, observedAt: snapshot.observedAt }]
-      : []).slice(0, 8),
-  );
 }
 
 async function getAutopilotMarketingBrainGuidance(workspaceId: string, brandId: string) {
@@ -304,12 +390,28 @@ function selectedFormats(settings: AutopilotSettings) {
   return formats;
 }
 
+function savedRunFormats(value: Prisma.JsonValue | null, settings: AutopilotSettings): AutopilotFormat[] | null {
+  const saved = record(value).__selectedFormats;
+  if (Array.isArray(saved) && saved.length === getAutopilotPostCount(settings) &&
+    saved.every((format): format is AutopilotFormat =>
+      typeof format === "string" && autopilotFormatOptions.includes(format as AutopilotFormat)
+    )) {
+    return saved;
+  }
+  return null;
+}
+
+function selectedRunFormats(value: Prisma.JsonValue | null, settings: AutopilotSettings) {
+  return savedRunFormats(value, settings) ?? selectedFormats(settings);
+}
+
 export function getAutopilotRunProgress(run: {
   status: string;
   contentIds: Prisma.JsonValue | null;
   videoJobIds: Prisma.JsonValue | null;
 }) {
-  const formats = selectedFormats(readSettings(run.contentIds));
+  const settings = readSettings(run.contentIds);
+  const formats = selectedRunFormats(run.contentIds, settings);
   const contentIds = stringMap(run.contentIds);
   const videoJobIds = stringMap(run.videoJobIds);
   const nextUnfinished = formats.findIndex((_, index) => !contentIds[String(index)]);
@@ -334,8 +436,12 @@ export function getAutopilotRunProgress(run: {
   };
 }
 
-function contentIdsWithSettings(contentIds: Record<string, string>, settings: AutopilotSettings): Prisma.InputJsonObject {
-  return { ...contentIds, __settings: settings as unknown as Prisma.InputJsonObject };
+function contentIdsWithSettings(contentIds: Record<string, string>, settings: AutopilotSettings, formats?: AutopilotFormat[]): Prisma.InputJsonObject {
+  return {
+    ...contentIds,
+    __settings: settings as unknown as Prisma.InputJsonObject,
+    ...(formats ? { __selectedFormats: formats } : {}),
+  };
 }
 
 function approvalPostIds(value: Prisma.JsonValue | null | undefined) {
@@ -574,15 +680,31 @@ async function prepareAssets(run: {
   brand: BrandContext;
 }, userId: string) {
   const settings = readSettings(run.contentIds);
-  const formats = selectedFormats(settings);
-  if (formats.length === 0) throw new Error("Choose at least one post format for this Autopilot run.");
-  const [competitorGuidance, marketingBrainGuidance, approvedStrategy] = await Promise.all([
-    getAutopilotCompetitorGuidance(run.brand.workspaceId, run.brand.id),
+  const [competitorSnapshots, marketingBrainGuidance, approvedStrategy] = await Promise.all([
+    getAutopilotCompetitorSnapshots(run.brand.workspaceId, run.brand.id),
     getAutopilotMarketingBrainGuidance(run.brand.workspaceId, run.brand.id),
     getAutopilotApprovedStrategy(run.brand.workspaceId, run.brand.id),
   ]);
   const contentIds = stringMap(run.contentIds);
+  const savedFormats = savedRunFormats(run.contentIds, settings);
+  const hasGeneratedContent = Object.keys(contentIds).length > 0;
+  const observations = competitorSnapshots.map((snapshot) => snapshot.observations);
+  const formats = savedFormats ??
+    (hasGeneratedContent ? null : buildAutopilotCompetitorFormatMix(settings, observations)) ??
+    selectedFormats(settings);
+  if (formats.length === 0) throw new Error("Choose at least one post format for this Autopilot run.");
+  const competitorGuidance = buildAutopilotCompetitorGuidance(
+    competitorSnapshots.flatMap((snapshot) => snapshot.analysisJson
+      ? [{ analysis: snapshot.analysisJson, observedAt: snapshot.observedAt, observations: snapshot.observations }]
+      : []).slice(0, 8),
+  );
   const videoJobIds = stringMap(run.videoJobIds);
+  if (!savedFormats) {
+    await prisma.instagramAutopilotRun.update({
+      where: { id: run.id },
+      data: { contentIds: contentIdsWithSettings(contentIds, settings, formats) },
+    });
+  }
   for (const [index, format] of formats.entries()) {
     const key = String(index);
     if (!contentIds[key]) {
@@ -610,14 +732,14 @@ async function prepareAssets(run: {
       }
       await prisma.instagramAutopilotRun.update({
         where: { id: run.id },
-        data: { contentIds: contentIdsWithSettings(contentIds, settings), videoJobIds: videoJobIds as Prisma.InputJsonObject, status: "GENERATING", lockedAt: new Date() },
+        data: { contentIds: contentIdsWithSettings(contentIds, settings, formats), videoJobIds: videoJobIds as Prisma.InputJsonObject, status: "GENERATING", lockedAt: new Date() },
       });
     }
   }
   await prisma.instagramAutopilotRun.update({
     where: { id: run.id },
     data: {
-      contentIds: contentIdsWithSettings(contentIds, settings),
+      contentIds: contentIdsWithSettings(contentIds, settings, formats),
       videoJobIds: videoJobIds as Prisma.InputJsonObject,
       status: "WAITING_FOR_RENDER",
       nextAttemptAt: new Date(Date.now() + renderPollIntervalMs),
@@ -638,7 +760,7 @@ async function finalizeRun(run: {
   brand: BrandContext;
 }, userId: string) {
   const settings = readSettings(run.contentIds);
-  const formats = selectedFormats(settings);
+  const formats = selectedRunFormats(run.contentIds, settings);
   const contentIds = stringMap(run.contentIds);
   const videoJobIds = stringMap(run.videoJobIds);
   const missingContent = Array.from({ length: formats.length }, (_, index) => String(index)).some((key) => !contentIds[key]);
