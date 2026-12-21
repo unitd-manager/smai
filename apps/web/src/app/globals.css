@@ -10740,7 +10740,7 @@ html[data-theme-mode] body .app-shell .designs-page .design-preview-unavailable 
 .design-source-brief { display: grid; gap: 6px; margin: 10px 0; border-radius: 9px; padding: 12px; background: var(--studio-panel, #111d31); }
 .design-source-brief strong { font-size: 12px; }
 .design-source-brief p { margin: 0; color: var(--muted-foreground, #aab5c8); font-size: 12px; line-height: 1.55; white-space: pre-wrap; }
-.listening-page { display: grid; gap: 18px; }
+.listening-page { display: grid; align-content: start; gap: 16px; }
 .listening-heading, .listening-posts-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; }
 .listening-heading h1, .listening-posts-heading h2 { margin: 0 0 6px; }
 .listening-heading .dashboard-lead, .listening-posts-heading p { margin: 0; color: var(--muted-foreground, #aab5c8); }
@@ -10775,7 +10775,7 @@ html[data-theme-mode] body .app-shell .designs-page .design-preview-unavailable 
 .listening-empty h2, .listening-empty h3 { margin: 0 0 8px; }
 .listening-empty p { margin: 0 0 12px; color: var(--muted-foreground, #aab5c8); }
 @media (max-width: 700px) { .listening-heading, .listening-posts-heading, .listening-toolbar { align-items: stretch; flex-direction: column; } .listening-updated { text-align: left; } .listening-stats { grid-template-columns: 1fr; } .listening-toolbar select { width: 100%; } }
-.inbox-page { display: grid; gap: 16px; }
+.inbox-page { display: grid; align-content: start; gap: 16px; }
 .inbox-page-heading { display: flex; align-items: center; flex-direction: row; justify-content: space-between; gap: 20px; }
 .inbox-page-context { margin: 0 0 8px; color: var(--muted-foreground, #aab5c8); font-size: 12px; }
 .inbox-refresh-button { flex: 0 0 auto; margin-top: 0; margin-bottom: 0; transform: none; }
@@ -11233,6 +11233,9 @@ html[data-theme-preset] body .app-shell .dashboard-content :is(.dashboard-lead, 
 }
 html[data-theme-preset] body .app-shell .dashboard-content :is(.section-page-header, .settings-page-heading, .inbox-page-heading, .listening-heading) {
   margin-bottom: 24px;
+}
+html[data-theme-preset] body .app-shell .dashboard-content.listening-page > .listening-heading {
+  margin-bottom: 0;
 }
 html[data-theme-preset] body .app-shell .dashboard-content :is(
   .dashboard-stat-grid, .analytics-summary-grid, .competitor-overview-grid,

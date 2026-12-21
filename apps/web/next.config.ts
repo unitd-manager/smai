@@ -3,6 +3,7 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   distDir: process.env.NEXT_TEST_MODE === "true" ? ".next-playwright" : ".next",
+  images: { unoptimized: true },
   devIndicators: false,
   experimental: {
     agentUpgrade: "security",
