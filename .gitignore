@@ -1,8 +1,11 @@
 node_modules/
 apps/api/src/generated/
 .next/
+.next-playwright/
 dist/
 coverage/
+test-results/
+playwright-report/
 apps/api/assets/rendered/
 apps/api/assets/video-work/
 apps/api/assets/voices/
@@ -10,6 +13,7 @@ apps/api/uploads/
 .env
 .env.*
 !.env.example
+!.env.test.example
 apps/web/.git/
 apps/web/package-lock.json
 *.tsbuildinfo

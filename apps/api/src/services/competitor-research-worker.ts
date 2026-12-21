@@ -140,7 +140,7 @@ async function verifiedDiscover(workspaceId: string, brand: DiscoveryBrand) {
     }
     const competitor = await prisma.competitor.create({ data: {
       workspaceId, brandId: brand.id, name: name.slice(0, 191), category: "direct", industry: industry || null,
-      websiteUrl: candidate.url, location: location || null, overview: report.description || candidate.description || null,
+      websiteUrl: candidate.url, location: location || null, overview: report.description || null,
       products: products || null, socialProfiles: social as Prisma.InputJsonValue, keywords: industry ? [industry] : [],
       notes: "Discovered from Tavily public search and verified against the business homepage. Social URLs are public indexed candidates unless linked by the official site.",
       snapshots: { create: { workspaceId, brandId: brand.id, observedAt: new Date(), sources: [

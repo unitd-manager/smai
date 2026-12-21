@@ -335,7 +335,7 @@ router.post("/discover", searchLimiter, async (req, res, next) => {
           industry: industry || null,
           websiteUrl: candidate.url,
           location: location || null,
-          overview: report.description || candidate.description || `Official website for ${name}.`,
+          overview: report.description || `Official website for ${name}.`,
           products: productTerms || "",
           socialProfiles: report.socialProfiles,
           keywords: industry ? [industry] : [],

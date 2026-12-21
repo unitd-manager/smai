@@ -12,7 +12,6 @@ export type CompetitorWebsiteResult = {
   title: string;
   url: string;
   domain: string;
-  description: string;
 };
 
 export class CompetitorWebSearchError extends Error {
@@ -59,7 +58,6 @@ export function normalizeCompetitorWebsiteResults(input: unknown): CompetitorWeb
       title: result.title?.trim().slice(0, 180) || domain,
       url: url.toString(),
       domain,
-      description: result.content?.trim().slice(0, 2000) ?? "",
     });
     if (results.length === 20) break;
   }

@@ -6,6 +6,7 @@ process.env.DATABASE_URL = "mysql://test:test@127.0.0.1:3306/smai_test";
 process.env.CENTRAL_DATABASE_URL = process.env.DATABASE_URL;
 process.env.TENANT_DATABASE_ADMIN_URL = process.env.DATABASE_URL;
 process.env.TENANT_DATABASE_TARGET = "local";
+process.env.TENANT_DB_PREFIX = "smai_test_tenant_";
 process.env.JWT_ACCESS_SECRET = "a".repeat(32);
 process.env.JWT_REFRESH_SECRET = "b".repeat(32);
 process.env.SOCIAL_TOKEN_ENCRYPTION_KEY = "c".repeat(64);

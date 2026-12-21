@@ -78,7 +78,7 @@ test("Facebook code exchange encrypts every Page token and follows safe Page cur
   }
 });
 
-test("Instagram OAuth URL requests only publishing permissions and carries signed server state", () => {
+test("Instagram OAuth URL requests permissions for supported features and carries signed server state", () => {
   const authorizationUrl = new URL(instagram.makeInstagramAuthorizationUrl("oauth-state"));
   assert.equal(authorizationUrl.origin, "https://www.instagram.com");
   assert.equal(authorizationUrl.pathname, "/oauth/authorize");
@@ -87,7 +87,7 @@ test("Instagram OAuth URL requests only publishing permissions and carries signe
   assert.equal(authorizationUrl.searchParams.get("response_type"), "code");
   assert.equal(
     authorizationUrl.searchParams.get("scope"),
-    "instagram_business_basic,instagram_business_content_publish",
+    "instagram_business_basic,instagram_business_content_publish,instagram_business_manage_comments,instagram_business_manage_insights,instagram_business_manage_messages",
   );
   assert.equal(authorizationUrl.searchParams.get("state"), "oauth-state");
 });

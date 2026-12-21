@@ -148,7 +148,7 @@ test("a selected template with no supported layout uses a stable editorial layou
   assert.equal(document.metadata?.layout, "editorial");
 });
 
-test("flyer and brochure documents lay out the requested three and six panels", () => {
+test("flyer and brochure documents render the requested three and six sections", () => {
   const sections = ["Our story", "What we do", "Who we help", "How it works", "Why choose us", "Get in touch"];
   const flyer = createDesignDocument({
     id: "flyer-test",
@@ -165,10 +165,12 @@ test("flyer and brochure documents lay out the requested three and six panels", 
     content: { brandName: "Example Studio", sections },
   });
   assert.equal(flyer.pages[0]?.width, 2550);
-  assert.equal(flyer.pages[0]?.layers.filter((layer) => layer.type === "group").length, 3);
-  assert.equal(brochure.pages[0]?.layers.filter((layer) => layer.type === "group").length, 6);
+  assert.equal(flyer.pages[0]?.layers.filter((layer) => layer.id.startsWith("flyer-detail-")).length, 3);
+  assert.equal(brochure.pages.length, 2);
+  assert.equal(brochure.pages[0]?.layers.filter((layer) => layer.id.startsWith("outside-") && layer.id.endsWith("-panel")).length, 3);
+  assert.equal(brochure.pages[1]?.layers.filter((layer) => layer.id.startsWith("inside-section-") && layer.id.endsWith("-title")).length, 3);
   const flyerSvg = decodeURIComponent(renderDesignPageSvg(flyer));
-  const brochureSvg = decodeURIComponent(renderDesignPageSvg(brochure));
+  const brochureSvg = [0, 1].map((page) => decodeURIComponent(renderDesignPageSvg(brochure, page))).join(" ");
   for (const section of sections.slice(0, 3)) assert.ok(flyerSvg.includes(section));
   for (const section of sections) assert.ok(brochureSvg.includes(section));
 });

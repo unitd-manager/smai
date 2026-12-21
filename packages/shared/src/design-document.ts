@@ -735,6 +735,9 @@ export function createDesignDocument(input: {
       const split = value.split(/:\s*/, 2);
       return { heading: (split[0] || "").trim().slice(0, 58), body: (split[1] || "").trim().slice(0, 220) };
     };
+    const back = getSection(sections[5]!);
+    const flap = getSection(sections[4]!);
+    const coverSection = getSection(sections[3]!);
     const outsideLayers: DesignLayer[] = [
       { id: "outside-back-panel", type: "shape", shape: "rectangle", x: 0, y: 0, width: panelWidth, height, fill: palette[2] ?? "#F5F3EE" },
       { id: "outside-fold-panel", type: "shape", shape: "rectangle", x: panelWidth, y: 0, width: panelWidth, height, fill: "#FFFFFF" },
@@ -744,11 +747,10 @@ export function createDesignDocument(input: {
       { id: "brochure-brand", type: "text", x: panelWidth * 2 + panelWidth * 0.09, y: height * 0.12, width: panelWidth * 0.8, height: height * 0.045, text: brandName.toLocaleUpperCase(), fontFamily: brandBodyFont, fontSize: 36, fontWeight: 750, color: frontPanelTextColor, letterSpacing: 3 },
       { id: "brochure-title", type: "text", x: panelWidth * 2 + panelWidth * 0.09, y: height * 0.29, width: panelWidth * 0.8, height: height * 0.27, text: title, fontFamily: brandHeadingFont ?? "Inter, sans-serif", fontSize: 100, fontWeight: 760, color: frontPanelTextColor, lineHeight: 1.08 },
       { id: "brochure-support", type: "text", x: panelWidth * 2 + panelWidth * 0.09, y: height * 0.61, width: panelWidth * 0.8, height: height * 0.13, text: summary.slice(0, 150), fontFamily: brandBodyFont, fontSize: 34, fontWeight: 450, color: frontPanelTextColor, lineHeight: 1.35 },
+      { id: "brochure-cover-section", type: "text", x: panelWidth * 2 + panelWidth * 0.09, y: height * 0.755, width: panelWidth * 0.8, height: height * 0.04, text: coverSection.heading || "How it works", fontFamily: brandBodyFont, fontSize: 28, fontWeight: 550, color: frontPanelTextColor },
       { id: "brochure-cover-accent", type: "shape", shape: "rectangle", x: panelWidth * 2 + panelWidth * 0.09, y: height * 0.81, width: panelWidth * 0.16, height: 9, fill: palette[1] ?? "#B69A6A" },
       { id: "brochure-cta", type: "text", x: panelWidth * 2 + panelWidth * 0.09, y: height * 0.86, width: panelWidth * 0.8, height: height * 0.055, text: input.content?.posterText?.callToAction ?? "LEARN MORE", fontFamily: brandBodyFont, fontSize: 30, fontWeight: 750, color: frontPanelTextColor },
     ];
-    const back = getSection(sections[5]!);
-    const flap = getSection(sections[4]!);
     outsideLayers.push(
       { id: "brochure-back-brand", type: "text", x: panelWidth * 0.1, y: height * 0.1, width: panelWidth * 0.8, height: height * 0.045, text: brandName.toLocaleUpperCase(), fontFamily: brandBodyFont, fontSize: 28, fontWeight: 750, color: lightPanelTextColor, letterSpacing: 2 },
       { id: "brochure-back-heading", type: "text", x: panelWidth * 0.1, y: height * 0.25, width: panelWidth * 0.8, height: height * 0.14, text: back.heading || "Get in touch", fontFamily: brandHeadingFont ?? "Inter, sans-serif", fontSize: 58, fontWeight: 750, color: lightPanelTextColor },

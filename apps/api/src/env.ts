@@ -4,8 +4,10 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { brand } from "@united-technologies/shared/brand";
 import { normalizeMysqlHost } from "./services/mysql-host.js";
+import { assertTestDatabaseTargets } from "./test-database-safety.js";
 
-const localEnv = loadDotenv({ path: resolve(dirname(fileURLToPath(import.meta.url)), "../.env") });
+const envFile = process.env.NODE_ENV === "test" ? "../.env.test" : "../.env";
+const localEnv = loadDotenv({ path: resolve(dirname(fileURLToPath(import.meta.url)), envFile) });
 for (const [key, value] of Object.entries(localEnv.parsed ?? {})) {
   if (process.env[key] === "") process.env[key] = value;
 }
@@ -179,6 +181,14 @@ if (env.NODE_ENV === "production") {
     if (databaseUrl && !isLoopbackHost(databaseHost(databaseUrl))) {
       throw new Error("Development and test central/provisioner database URLs must resolve to localhost.");
     }
+  }
+  if (env.NODE_ENV === "test") {
+    assertTestDatabaseTargets({
+      databaseUrl: env.DATABASE_URL,
+      centralDatabaseUrl: env.CENTRAL_DATABASE_URL ?? env.DATABASE_URL,
+      tenantDatabaseAdminUrl: env.TENANT_DATABASE_ADMIN_URL ?? env.DATABASE_URL,
+      tenantDatabasePrefix: env.TENANT_DB_PREFIX,
+    });
   }
   if (env.MEDIA_STORAGE_PROVIDER === "s3" && (!env.S3_BUCKET || !env.S3_REGION)) {
     throw new Error("MEDIA_STORAGE_PROVIDER=s3 requires S3_BUCKET and S3_REGION.");

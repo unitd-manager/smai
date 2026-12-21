@@ -121,7 +121,7 @@ Requirements: Node.js 20 or newer, npm, and MySQL 8 or a compatible XAMPP MariaD
    [BitConverter]::ToString($bytes).Replace('-', '').ToLowerInvariant()
    ```
 
-   Add Instagram Login to the Meta app and request `instagram_business_basic` and `instagram_business_content_publish`. Use an Instagram Professional (Business or Creator) account and grant your Meta app user/tester access while the app is in Development mode. Use Meta's App Review and Advanced Access for accounts outside the app's roles. Never commit or share the app secret or encryption key.
+   Add Instagram Login to the Meta app and request `instagram_business_basic`, `instagram_business_content_publish`, `instagram_business_manage_comments`, `instagram_business_manage_insights`, and `instagram_business_manage_messages`. The app uses these for account/media access, publishing, post comments and insights, and Inbox messaging. Use an Instagram Professional (Business or Creator) account and grant your Meta app user/tester access while the app is in Development mode. Use Meta's App Review and Advanced Access for accounts outside the app's roles. Never commit or share the app secret or encryption key.
 
 5. To connect Facebook Pages during local testing, configure the same Meta app with Facebook Login and register this exact callback URL:
 
@@ -244,6 +244,18 @@ Requirements: Node.js 20 or newer, npm, and MySQL 8 or a compatible XAMPP MariaD
 The public pricing page does not invent subscription rates: it explains that rates are not yet published and that billing is still in development. Configured super-admins can manually activate a customer plan after confirming payment, but this does not process or verify payment. The Contact page likewise does not link to the placeholder support address.
 
 Expired app sessions attempt one shared refresh request before protected API calls are retried; if the session cannot be refreshed, the user is returned to sign-in. Appearance preferences are stored per user, with an optional owner-managed workspace default. Midnight blue and violet is the default dark palette; users can select other palettes or customize colors. The dashboard uses shared semantic theme tokens, inline tool search, and supports light, dark, or system color mode.
+
+## Local automated testing
+
+The repository includes three separate test entry points:
+
+- `npm test` runs the existing API `node:test` suite. Its API pretest hook splits schemas and generates Prisma clients; it does not apply database migrations.
+- `npm run test:api:vitest` runs the new Vitest unit tests. Test mode loads only `apps/api/.env.test`, never `apps/api/.env`; absent test settings use loopback-only, test-named database URLs. The test process refuses non-loopback DB hosts, central/admin DB names other than `smai_test` or the `smai_test_` prefix, and tenant prefixes other than `smai_test_tenant_`.
+- `npm run test:e2e` runs the Chromium Playwright suite with one worker, screenshots/traces on failure, API and browser diagnostics, and an HTML report at `playwright-report/index.html`. It starts an isolated local Next.js frontend on port 3100 with a separate `.next-playwright` build directory; the starter login/signup/onboarding tests mock API responses and do not write to MySQL or call external providers. `npm run test:e2e:report` opens the report.
+
+Playwright is restricted to `http://localhost`, `http://127.0.0.1`, or IPv6 loopback through `PLAYWRIGHT_BASE_URL`. Do not point it at a deployed host. To prepare test-only API settings, copy `apps\api\.env.test.example` to `apps\api\.env.test` (without overwriting an existing file) and use credentials restricted to the test databases. Do not copy production credentials. The example uses `smai_test_central` and the `smai_test_tenant_` shard prefix; create and verify these local databases explicitly before adding DB-backed tests. No test command creates databases, runs migrations, seeds accounts, or resets data automatically.
+
+DB-backed CRUD, migrations, tenant isolation against real records, and full publishing workflows were not run during this setup. No `apps/api/.env.test` was created and the test database was not contacted, so those areas remain unverified. Frontend API calls in the initial browser tests are intentionally mocked and must not be reported as live integrations.
 
 ## Implemented screens and runtime behavior
 

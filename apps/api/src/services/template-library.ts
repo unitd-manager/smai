@@ -12,10 +12,11 @@ const formatGroups = [
   { format: "facebook-cover", category: "Facebook covers", names: ["Brand introduction", "Community invitation", "Seasonal campaign", "New location", "Customer appreciation", "Product collection"] },
   { format: "business-card", category: "Business cards", names: ["Professional profile", "Studio identity", "Contact essentials", "Modern minimal", "Creative studio", "Service specialist"] },
   { format: "festival-greeting", category: "Indian festival greetings", names: ["Festive wishes", "Community celebration", "Seasonal message", "Gather together", "Light and joy", "A note of gratitude"] },
+  { format: "offer-sale", category: "Offers and sales", names: ["Seasonal offer", "Limited-time promotion", "New customer offer", "Bundle announcement", "Member appreciation"] },
 ] as const;
 
 const layouts = ["editorial", "split", "bold", "collage", "framed", "magazine", "type-led", "triptych", "spotlight", "grid", "sparkle", "radiant"] as const;
-const variantTreatments = ["Editorial", "Split", "Bold", "Collage", "Framed", "Magazine", "Type-led", "Triptych", "Spotlight", "Grid"] as const;
+const variantTreatments = ["Editorial", "Split", "Bold", "Collage", "Framed", "Magazine", "Type-led", "Triptych", "Spotlight", "Grid", "Sparkle", "Radiant"] as const;
 const palettes = [
   ["#24364B", "#B69A6A", "#F5F3EE"],
   ["#303A46", "#73869A", "#F2F4F5"],
@@ -29,10 +30,10 @@ const palettes = [
 const slotNames = ["headline", "body", "image", "logo", "callToAction", "brandColors"] as const;
 
 export const starterTemplates = formatGroups.flatMap((group, formatIndex) =>
-  group.names.flatMap((name, conceptIndex) =>
-    variantTreatments.map((treatment, treatmentIndex) => {
-      const variant = conceptIndex * variantTreatments.length + treatmentIndex;
-      const layout = layouts[treatmentIndex]!;
+  group.names.flatMap((name, conceptIndex) => {
+    const treatments = group.format === "offer-sale" ? variantTreatments : variantTreatments.slice(0, 10);
+    return treatments.map((treatment, treatmentIndex) => {
+      const variant = conceptIndex * treatments.length + treatmentIndex;
       const palette = palettes[(formatIndex + Math.floor(variant / 2)) % palettes.length]!;
       return {
         id: `starter-${group.format}-${variant + 1}`,
@@ -42,13 +43,13 @@ export const starterTemplates = formatGroups.flatMap((group, formatIndex) =>
         category: group.category,
         templateJson: {
           category: group.category,
-          layout,
+          layout: layouts[treatmentIndex]!,
           slots: [...slotNames],
           palette: [...palette],
           variant,
           treatment,
         },
       };
-    }),
-  ),
+    });
+  }),
 );

@@ -125,6 +125,32 @@ function fillAnalysisShape(template: unknown, value: unknown, arrayField = ""): 
   return value;
 }
 
+function validateAnalysisInput(template: unknown, value: unknown, path = "analysis") {
+  if (Array.isArray(template)) {
+    if (!Array.isArray(value)) return;
+    for (const [index, item] of value.entries()) {
+      validateAnalysisInput(template[0], item, `${path}[${index}]`);
+    }
+    return;
+  }
+  if (template === null || typeof template !== "object" || value === null || typeof value !== "object" || Array.isArray(value)) {
+    return;
+  }
+  const allowedFields = new Set(Object.keys(template));
+  const source = value as Record<string, unknown>;
+  for (const key of Object.keys(source)) {
+    if (!allowedFields.has(key)) throw new Error(`Unsupported competitor analysis field: ${path}.${key}.`);
+  }
+  for (const [key, fieldTemplate] of Object.entries(template)) {
+    const fieldValue = source[key];
+    if (typeof fieldTemplate === "number" && typeof fieldValue === "number" &&
+      (!Number.isInteger(fieldValue) || fieldValue < 1 || fieldValue > 5)) {
+      throw new Error(`Competitor analysis score ${path}.${key} must be an integer from 1 to 5.`);
+    }
+    validateAnalysisInput(fieldTemplate, fieldValue, `${path}.${key}`);
+  }
+}
+
 function fillMissingText(value: unknown): unknown {
   if (typeof value === "string") return value.trim().length >= 2 ? value : "Not enough public evidence to assess.";
   if (Array.isArray(value)) return value.map(fillMissingText);
@@ -270,7 +296,9 @@ ${correction ? `\nThe prior response failed validation: ${correction.slice(0, 90
 
 export function parseCompetitorAnalysis(response: string, expectedPostCount = 0) {
   const cleaned = response.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
-  const parsed = insightSchema.parse(fillMissingText(fillAnalysisShape(insightShape, JSON.parse(cleaned))));
+  const input: unknown = JSON.parse(cleaned);
+  validateAnalysisInput(insightShape, input);
+  const parsed = insightSchema.parse(fillMissingText(fillAnalysisShape(insightShape, input)));
   if (expectedPostCount > 0 && parsed.content.reverseEngineering.length < expectedPostCount) {
     throw new Error(`Post review was incomplete: expected ${expectedPostCount} entries for the supplied posts, received ${parsed.content.reverseEngineering.length}.`);
   }

@@ -6,7 +6,6 @@ export async function compactImagePreviewUrl(
   contextId = "unknown",
 ): Promise<string | null> {
   if (!previewUrl || previewUrl.length > maxSourceLength) return null;
-  if (previewUrl.startsWith("data:image/svg+xml")) return previewUrl;
   if (previewUrl.length <= 100_000) return previewUrl;
   const commaIndex = previewUrl.indexOf(",");
   if (!previewUrl.startsWith("data:image/") || commaIndex < 0) return null;
@@ -17,7 +16,7 @@ export async function compactImagePreviewUrl(
       ? Buffer.from(payload, "base64")
       : Buffer.from(decodeURIComponent(payload), "utf8");
     const thumbnail = await sharp(image, { limitInputPixels: 25_000_000 })
-      .resize({ width: 1600, height: 1600, fit: "inside" })
+      .resize({ width: 480, height: 480, fit: "inside" })
       .webp({ quality: 92 })
       .toBuffer();
     return `data:image/webp;base64,${thumbnail.toString("base64")}`;
