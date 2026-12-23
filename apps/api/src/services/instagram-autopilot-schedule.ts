@@ -56,15 +56,33 @@ function localDateTimeToDate(date: { year: number; month: number; day: number },
 export function createInstagramAutopilotSchedule(now: Date, timezone: string, postCount = 13, days = 7) {
   const cursor = localDateParts(now, timezone);
   const day = Date.UTC(cursor.year, cursor.month - 1, cursor.day);
+  const postingDates: Date[] = [];
+  for (let offset = 1; offset <= days; offset += 1) {
+    const date = new Date(day + offset * 24 * 60 * 60 * 1000);
+    if (date.getUTCDay() !== 0 && date.getUTCDay() !== 6) postingDates.push(date);
+  }
+  if (postingDates.length === 0) {
+    for (let offset = days + 1; offset <= days + 7; offset += 1) {
+      const date = new Date(day + offset * 24 * 60 * 60 * 1000);
+      if (date.getUTCDay() !== 0 && date.getUTCDay() !== 6) {
+        postingDates.push(date);
+        break;
+      }
+    }
+  }
+
   const slots: Date[] = [];
-  for (let index = 0; index < postCount; index += 1) {
-    const dayIndex = Math.min(days - 1, Math.floor(index * days / postCount));
-    const dayDate = new Date(day + (dayIndex + 1) * 24 * 60 * 60 * 1000);
+  let remainingPosts = postCount;
+  for (let dayIndex = 0; dayIndex < postingDates.length && remainingPosts > 0; dayIndex += 1) {
+    const dayDate = postingDates[dayIndex]!;
     const date = { year: dayDate.getUTCFullYear(), month: dayDate.getUTCMonth() + 1, day: dayDate.getUTCDate() };
-    const postsThisDay = Math.ceil(postCount / days);
-    const withinDay = index % postsThisDay;
-    const hour = postsThisDay === 1 ? 10 : Math.round(10 + (withinDay * 10) / (postsThisDay - 1));
-    slots.push(localDateTimeToDate(date, hour, 0, timezone));
+    const postsToday = Math.ceil(remainingPosts / (postingDates.length - dayIndex));
+    const lastHour = postsToday === 2 ? 15 : 16;
+    for (let slotIndex = 0; slotIndex < postsToday && remainingPosts > 0; slotIndex += 1) {
+      const hour = postsToday === 1 ? 10 : Math.round(10 + (slotIndex * (lastHour - 10)) / (postsToday - 1));
+      slots.push(localDateTimeToDate(date, hour, 0, timezone));
+      remainingPosts -= 1;
+    }
   }
   return slots;
 }

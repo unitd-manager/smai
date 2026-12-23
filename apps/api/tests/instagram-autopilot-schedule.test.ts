@@ -28,3 +28,16 @@ test("keeps local publishing hours in a non-DST timezone", () => {
   assert.equal(slots[1]?.toISOString(), "2026-05-11T07:30:00.000Z");
   assert.equal(slots[2]?.toISOString(), "2026-05-11T10:30:00.000Z");
 });
+
+test("keeps the configured batch window and skips weekend posting dates", () => {
+  const slots = createInstagramAutopilotSchedule(new Date("2026-03-05T15:00:00.000Z"), "America/New_York", 3, 4);
+  const localSlots = slots.map((slot) => new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(slot));
+
+  assert.deepEqual(localSlots, ["Fri 10:00", "Fri 15:00", "Mon 10:00"]);
+});
