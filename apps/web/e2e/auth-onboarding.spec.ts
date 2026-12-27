@@ -84,7 +84,7 @@ async function mockOnboardingApi(page: Page, dashboardGate?: Promise<void>) {
       await fulfillJson(route, { userSettings: null, workspaceSettings: null });
       return;
     }
-    await fulfillJson(route, {});
+    await fulfillJson(route, { error: `No onboarding API fixture for ${request.method()} ${url.pathname}.` }, 501);
   });
 }
 

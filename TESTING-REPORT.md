@@ -11,12 +11,23 @@
 - Changed files: `apps/api/src/services/instagram-autopilot-schedule.ts`, `apps/api/tests/instagram-autopilot-schedule.test.ts`, and this report.
 - Validation used `npm run test --workspace=@united-technologies/api --ignore-scripts` to bypass the Prisma-generation lifecycle hook. No production service, database, migrations, or seeds were accessed.
 
+## Follow-up — 2026-12-25: Blocked endpoint resolution and API coverage
+
+- **Endpoint inventory:** 149 declared handlers: 145 router handlers across 27 route modules, plus `GET /health`, `GET /health/ready`, `GET /api/workspaces`, and `GET /api/dashboard` in `app.ts`.
+- **Direct HTTP coverage:** all 149 unique method/path handlers received actual HTTP requests against an ephemeral local Express listener; 283 requests were made, including authenticated-owner probes and negative auth/tenant controls.
+- **Final per-handler results:** 149 PASS, 0 BLOCKED, 0 FAIL. The original 10 configuration blocks were resolved with test-only settings and synthetic responses. Four additional feature gates became reachable as write permissions were exercised (S3 upload presigning, Facebook/Instagram OAuth connect, and Magic Hour generation); these were also verified. Per-handler statuses and scenarios are in [api-http-endpoint-test-report.md](./apps/api/test-results/api-http-endpoint-test-report.md).
+- **Authentication and isolation:** protected routes were checked without a token; owner/write routes were exercised with a signed test user. Invalid-token rejection, viewer write denial, and foreign-workspace membership denial were verified over HTTP using in-memory Prisma/tenant mocks.
+- **Mock-only configuration:** Super Admin/JWT, Meta app and webhook, social-token encryption, Facebook/Instagram OAuth, Tavily, Magic Hour, and S3 credentials are synthetic and scoped to the HTTP test process. Tavily and Magic Hour calls return fixtures; upload signing targets `127.0.0.1`; all other outbound `fetch` calls are blocked. No `.env` or environment file was changed.
+- **Database and production safety:** Prisma and tenant services were replaced before importing Express. No database connection, production access, migration, seed, or database write occurred.
+- **Remaining unverified behavior:** real database persistence/transactions and cross-tenant isolation, actual Meta/Tavily/Magic Hour services and OAuth exchanges, S3 upload completion or retrieval, provider-backed website verification, rate-limit exhaustion, and concurrency/load behavior remain unverified.
+- **Confirmed application bugs found in this run:** none. No application implementation changed; the test harness now configures and asserts the previously blocked scenarios instead of treating a missing integration setting as a pass.
+
 ## Results
 
 | Category | Result |
 |---|---|
 | Frontend | Partial: 2 Chromium E2E tests passed. Login/signup/onboarding interactions ran against mocked API responses; other pages and features were not covered. |
-| Backend APIs | Pass for the existing API unit suite: 209/209 tests passed after resolving the Autopilot scheduling defect. No live HTTP/API integration suite was run. |
+| Backend APIs | 209/209 node tests and 288/288 Vitest tests pass; 149/149 handlers exercised over HTTP: 149 PASS, 0 BLOCKED, 0 FAIL. Persistence is not verified. |
 | Database | Not run: no test database was configured or contacted; no migrations or seeds were run. |
 | Integration workflows | Partial: mocked signup → onboarding → logo upload → Brand Kit save passed. No database state was verified. |
 | Authentication | Partial: mocked login rejection and signup UI flow passed. Live authentication and persisted accounts were not tested. |
@@ -27,10 +38,12 @@
 
 | Suite | Executed | Passed | Failed | Skipped |
 |---|---:|---:|---:|---:|
-| Existing API `node:test` suite (latest full rerun) | 209 | 209 | 0 | 0 |
-| API Vitest safety tests (previous run; not rerun during API triage) | 3 | 3 | 0 | 0 |
+| Existing API `node:test` suite (2026-12-25 full rerun) | 209 | 209 | 0 | 0 |
+| API Vitest safety and HTTP tests (2026-12-25 full rerun) | 288 | 288 | 0 | 0 |
 | Playwright Chromium E2E (previous run; not rerun during API triage) | 2 | 2 | 0 | 0 |
-| **Combined recorded results** | **214** | **214** | **0** | **0** |
+| **Combined recorded results** | **499** | **499** | **0** | **0** |
+
+The API-specific total is 497 tests (209 node tests + 288 Vitest tests). The combined figure also includes the 2 previously run Playwright E2E tests.
 
 Database and performance checks were blocked/not run; they are not included in the skipped-test count.
 
@@ -55,7 +68,7 @@ The original 12 failures were reproduced in focused runs. Ten were fixed or corr
 
 ## Other validation findings
 
-- Both API and web TypeScript checks passed. API lint passed. Targeted lint on the new Playwright/API test files passed. After the schedule fix, the API typecheck and lint passed again, and the complete 209-test API suite passed.
+- API typecheck and lint passed. After resolving the configuration-gated scenarios, API node tests passed 209/209 and the full Vitest suite passed 288/288, including 149 unique HTTP handlers.
 - Full web lint still exits non-zero on three existing unescaped-apostrophe errors in [workspace-shell.tsx](./apps/web/src/components/workspace-shell.tsx#L745) and [workspace-shell.tsx](./apps/web/src/components/workspace-shell.tsx#L752); it also reports 43 warnings. These application issues were not changed.
 - Playwright generated the HTML report at `playwright-report/index.html`. Its two workflows are mocked and must not be interpreted as live API/database integration.
 - WAMP MySQL services were reported stopped, although a local `mysqld` process was observed listening on port 3306. Neither that process nor any database was contacted. `apps/api/.env.test` is absent, so its target and privileges are unverified.
@@ -68,5 +81,103 @@ The original 12 failures were reproduced in focused runs. Ten were fixed or corr
 - `npm run test:e2e`
 - `npm run test:e2e:report`
 - Existing API suite (the command used for these counts): `npm run test --workspace=@united-technologies/api --ignore-scripts`. This bypasses the `pretest` Prisma-generation hook; a normal API test run invokes that hook, so stop a running API first on Windows.
+- Database-free HTTP handler suite: `npm run test:api:vitest`. It uses an ephemeral listener, in-memory Prisma/tenant mocks, fake integration credentials, provider fixtures, and blocks all other outbound `fetch` requests. Detailed handler outcomes: [api-http-endpoint-test-report.md](./apps/api/test-results/api-http-endpoint-test-report.md).
 
 Before any DB-backed test, copy `apps/api/.env.test.example` to `apps/api/.env.test`, use only a dedicated local test account and `smai_test_*` databases/`smai_test_tenant_` shards, verify those targets, and confirm local MySQL is ready. No migration, seed, reset, production connection, or live social/AI provider call was made.
+
+## Follow-up — 2026-12-25: Browser workflow testing
+
+- **Full Playwright result:** 18 Chromium tests passed, 0 failed, 0 skipped. Tests ran with one worker against the local Next.js server. The test server's API target is forced to `127.0.0.1:3101`; every browser API request is handled by stateful fixtures, and non-local browser requests are blocked. No Express server, database, production host, AI provider, email provider, or social platform was contacted.
+- **Coverage:** 18 end-to-end test cases exercised 21 distinct route URLs across login, signup, onboarding, dashboard, content creation, templates, content library, content plans, media library, calendar, approvals, publishing posts, social-account management, team, competitor intelligence, campaigns, Marketing Brain, Inbox, Listening, Analytics, and Video Studio.
+- **Interactions verified:** invalid and successful authentication UI flows; signup and onboarding/Brand Kit save; AI content generation with mock design previews and saving as a Content Set and Posts draft; template preview/edit into Create; content edit; first-week plan generation and approval-queue handoff; local media import; calendar view/date-range changes; approval action; social-account disconnect; team invite backup link without email; competitor creation with website-research mock; campaign brief validation and schedule-step editing; Marketing Brain strategy request; Inbox reply; Listening comment filter; Analytics reporting-period selection; and description-based video generation with a Magic Hour mock.
+- **Report files:** Playwright's HTML report is at `playwright-report/index.html`. The final run passed without failure screenshots; no `test-failed-*.png` files remain. Earlier targeted runs exposed only test fixture/locator issues (ambiguous headings/status text, a missing website-research mock, transient status assertion, and treating the custom duration control as a native `<select>`); those were corrected and the complete suite passed. No confirmed product bug was found or changed in this frontend phase.
+- **Campaign scope limitation:** the campaign wizard was validated through schedule settings, including invalid/valid brief entry and duration selection. The final campaign submission and generated assets were intentionally not run; those actions would initiate campaign writes/generation beyond this fixture-only UI workflow.
+- **External-service/image/video scope:** image/design previews and Magic Hour generation are simulated by fixtures. The test verifies the browser request payload and resulting UI state, not provider image quality, real provider response, or saved database state. Social OAuth, real publishing, email delivery, Inbox automation, and real uploaded-media retrieval were not exercised.
+- **Uncovered frontend areas:** agency/client management, the saved-design editor, Content Set reopen/edit/delete, settings changes, Inbox automation rules, social-account OAuth connection, approval rejection/comment variants, and end-to-end campaign submission remain untested. No responsive-device matrix, concurrency, or performance/load test was run.
+
+### Final verification counts
+
+| Suite | Executed | Passed | Failed | Skipped |
+|---|---:|---:|---:|---:|
+| Playwright Chromium E2E | 18 | 18 | 0 | 0 |
+| API `node:test` (with Prisma lifecycle hooks disabled) | 209 | 209 | 0 | 0 |
+| API Vitest, including HTTP handler tests | 288 | 288 | 0 | 0 |
+| **Combined final test cases** | **515** | **515** | **0** | **0** |
+
+The API Vitest suite had one 5-second timeout in `/api/system/status` when first run concurrently with the other validation commands; an isolated rerun passed all 288 tests. No test was skipped.
+
+| Category | Result |
+|---|---|
+| Frontend | Pass for the 18 mock-backed Chromium E2E cases; not a full audit of every route or responsive state. |
+| Backend APIs | Pass: 149/149 handlers previously exercised over HTTP; current API Node and Vitest suites pass 209/209 and 288/288. |
+| Database | Not run in this phase; no database was contacted and no migrations or seeds were run. |
+| Integration workflows | Pass for the listed browser/API fixture workflows; live Express persistence and external integrations remain unverified. |
+| Authentication | Pass for mocked browser form validation/login/signup/onboarding; persisted authentication was not tested. |
+| Tenant isolation | Not verified from the browser; database-backed cross-workspace isolation was not run. |
+| Performance | Not run. |
+
+### Validation notes
+
+- `npm run typecheck` passed for both API and web workspaces.
+- API lint passed. At that browser-test validation point, root lint reported three `react/no-unescaped-entities` errors in [workspace-shell.tsx](./apps/web/src/components/workspace-shell.tsx#L745) and [workspace-shell.tsx](./apps/web/src/components/workspace-shell.tsx#L752), plus 43 warnings; these were subsequently fixed in the follow-up below.
+- Changes for this phase are limited to the fail-closed Playwright fixtures, deterministic mock API data, and browser workflow tests. No production application logic, database configuration, or environment secrets were changed.
+
+## Follow-up — 2026-12-25: ESLint JSX escaping
+
+- **Errors found:** three `react/no-unescaped-entities` errors in `apps/web/src/components/workspace-shell.tsx`: the apostrophe in “couldn't” at line 745, and the apostrophes in “We're” and “it's” at line 752.
+- **Fix:** escaped those three JSX apostrophes as `&apos;`. Browser-rendered wording is unchanged; no UI, state, handler, navigation, or business behavior changed.
+- **Warnings:** all 43 existing warnings remain; none were modified.
+
+| Verification command | Result |
+|---|---|
+| `npm run lint` | Pass; 0 errors, 43 warnings |
+| `npm run typecheck` | Pass for API and web |
+| `npm run test:e2e` | Pass; 18/18 |
+| `npm run test --workspace=@united-technologies/api --ignore-scripts` | Pass; 209/209 |
+| `npm run test:api:vitest` | Pass; 288/288 |
+| `git diff --check` | Pass |
+
+Only `apps/web/src/components/workspace-shell.tsx` was changed for this lint fix; prior uncommitted worktree changes were preserved.
+
+## Follow-up — 2026-12-26: Browser-to-Express integration
+
+- **Architecture exercised:** Playwright Chromium → local Next.js API proxy at `127.0.0.1:3100` → actual Express app at `127.0.0.1:3101`. The API server binds only to IPv4 loopback; Playwright blocks non-local browser requests and uses one worker.
+- **Integration workflows:** 4 browser tests made actual HTTP requests through the proxy. They verified login cookies and workspace data; anonymous `401`, invalid content `400`, and viewer write `403`; AI-generated content (`201`) and Posts draft save (`201`) using synthetic provider output; saved content/design/version/media-reference records in in-memory Prisma; calendar and approvals responses/navigation; media upload (`201`), list retrieval and stored image retrieval; campaign list/summary and invalid campaign validation (`400`).
+- **Other browser coverage:** The complete suite ran 22 tests: the 4 Express integration tests above plus 18 existing UI tests that use fixture-backed API responses. The latter are not counted as Express integrations.
+- **Harness issues resolved:** Missing `instagramAutopilotRuns` in the brand fixture caused the Autopilot status route to return `500`; missing ContentVersion, media-object, media-reference and stream behavior caused generated content/media requests to fail in the in-memory adapter. These were test-double gaps, not confirmed application defects. The approvals workflow renders the Publishing hub with a Team approvals tab, not a “Post Approvals” heading; the assertion now checks the actual UI state. No production business logic or UI was changed for these findings.
+- **Safety:** The dedicated launcher replaces Prisma and tenant persistence with in-memory adapters before importing Express and overrides database target variables with test-only `smai_test_*` localhost URLs. No Prisma client connects to MySQL; no migrations or seeds ran. AI text and external provider responses are synthetic; artwork deliberately returns a synthetic `503` to verify the app's fallback. Unexpected outbound requests are denied and counted. No `.env` file was modified, and no production or social provider was contacted.
+- **Database state verification:** Integration assertions inspect the in-memory generated-content, version, design, post, media-object, reference and upload records, including listing and retrieving the uploaded test image through Express. This does not verify real Prisma/MySQL persistence or transactions.
+
+### Final verification for this phase
+
+| Command / suite | Result |
+|---|---|
+| `npm run test:e2e` | Pass: 22/22 Chromium tests (4 through actual Express; 18 fixture-backed UI tests) |
+| `npm run test --workspace=@united-technologies/api --ignore-scripts` | Pass: 209/209 |
+| `npm run test:api:vitest` | Pass: 288/288, including 149-handler HTTP coverage |
+| `npm run typecheck` | Pass: API and web |
+| `npm run lint` | Pass: 0 errors; 43 existing warnings |
+| `git diff --check` | Pass |
+| **Combined executed test cases** | **519 passed, 0 failed, 0 skipped** |
+
+No application bug was confirmed. Expected negative-response cases (`400`, `401`, `403`) passed their assertions. The E2E servers stopped after the run; only closed-connection `TIME_WAIT` entries remained on the dedicated ports.
+
+### Remaining limits
+
+- Only the four workflows listed above were tested from the browser against Express; the other 18 browser cases remain fixture-backed. This is not a full browser-level exercise of all 149 handlers.
+- MySQL/Prisma-backed state, migrations, transaction rollback, true cross-workspace database isolation, real S3 upload completion, social OAuth/publishing, real AI output, email, concurrency and load/performance were not tested.
+- The full API HTTP handler report remains [api-http-endpoint-test-report.md](./apps/api/test-results/api-http-endpoint-test-report.md); its in-memory HTTP results do not establish real database persistence.
+
+### Integration harness files
+
+- `playwright.config.ts`
+- `apps/api/package.json`
+- `apps/api/src/db.ts`
+- `apps/api/src/services/tenant-db.ts`
+- `apps/api/src/services/object-storage.ts`
+- `apps/api/src/test-support/e2e-mocks.ts`
+- `apps/api/tests/e2e-api-server.ts`
+- `apps/api/tests/vitest/http-endpoints.test.ts` (keeps the API Vitest harness ephemeral and separate from the Playwright server)
+- `apps/web/e2e/express-integration.spec.ts`
+- `apps/web/e2e/fixtures.ts`
+- `TESTING-REPORT.md`

@@ -4,7 +4,11 @@ import type { PrismaClient as TenantPrismaClient } from "./generated/tenant/inde
 import { tenantDatabaseContext } from "./database-context.js";
 import { env } from "./env.js";
 
-export const centralPrisma = new CentralPrismaClient({
+const e2eDatabase = process.env.SMAI_E2E_API_SERVER === "1"
+  ? await import("./test-support/e2e-mocks.js")
+  : null;
+
+export const centralPrisma = e2eDatabase?.centralPrisma ?? new CentralPrismaClient({
   datasources: { db: { url: env.CENTRAL_DATABASE_URL } },
 });
 
@@ -33,7 +37,7 @@ type TenantOnlyModels = Pick<
   "inboxAutomationConfig" | "inboxAutomationRule" | "inboxAutomationEvent" | "site"
 >;
 
-export const prisma = new Proxy({} as LegacyPrismaClient & TenantOnlyModels, {
+const standardPrisma = new Proxy({} as LegacyPrismaClient & TenantOnlyModels, {
   get(_target, property) {
     if (typeof property !== "string") return undefined;
     const contextClient = tenantDatabaseContext.getStore()?.client;
@@ -49,3 +53,5 @@ export const prisma = new Proxy({} as LegacyPrismaClient & TenantOnlyModels, {
     return typeof value === "function" ? value.bind(client) : value;
   },
 });
+
+export const prisma = e2eDatabase?.prisma ?? standardPrisma;

@@ -449,6 +449,7 @@ export async function runWithTenantContext<T>(
   siteId: string | null = null,
   brandId?: string | null,
 ): Promise<T> {
+  if (process.env.SMAI_E2E_API_SERVER === "1") return await callback();
   const lease = await acquireClient(workspaceId);
   try {
     return await runWithTenantDatabaseContext({
@@ -465,6 +466,7 @@ export async function runWithTenantContext<T>(
 }
 
 export async function forEachReadyTenant(callback: (workspaceId: string) => Promise<unknown>) {
+  if (process.env.SMAI_E2E_API_SERVER === "1") return;
   const tenants = await centralPrisma.tenantDatabase.findMany({
     where: { status: "READY" },
     orderBy: { createdAt: "asc" },
@@ -476,6 +478,7 @@ export async function forEachReadyTenant(callback: (workspaceId: string) => Prom
 }
 
 export async function runForEachReadyTenant(workerName: string, callback: () => Promise<unknown>) {
+  if (process.env.SMAI_E2E_API_SERVER === "1") return;
   if (activeTenantWorkers.has(workerName)) return;
   activeTenantWorkers.add(workerName);
   try {
@@ -498,6 +501,10 @@ export async function attachTenantContext(
   siteId: string | null = null,
   brandId?: string | null,
 ) {
+  if (process.env.SMAI_E2E_API_SERVER === "1") {
+    next();
+    return;
+  }
   const lease = await acquireClient(workspaceId);
   let released = false;
   const release = () => {

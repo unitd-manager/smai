@@ -742,14 +742,14 @@ export function WorkspaceShell({
           <section className="dashboard-content" aria-live="polite">
             {activeWorkspace.tenantStatus === "MISSING" ? (
               <div className="notice notice-error" role="alert">
-                <span>We couldn't finish setting up your workspace. Reload to try again, or contact support if the issue continues.</span>
+                <span>We couldn&apos;t finish setting up your workspace. Reload to try again, or contact support if the issue continues.</span>
                 <button type="button" onClick={() => window.location.reload()}>Reload</button>
               </div>
             ) : (
               <>
                 <h1>Getting your workspace ready</h1>
                 <p className="dashboard-lead" role="status">
-                  We're finishing your setup in the background. This page will update automatically when it's ready.
+                  We&apos;re finishing your setup in the background. This page will update automatically when it&apos;s ready.
                 </p>
               </>
             )}

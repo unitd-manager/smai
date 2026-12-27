@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "tsx --test tests/*.test.ts",
     "test:vitest": "vitest run --config vitest.config.ts",
+    "test:e2e:api-server": "tsx tests/e2e-api-server.ts",
     "test:vitest:watch": "vitest --config vitest.config.ts",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "node prisma/migrate-local.mjs central",

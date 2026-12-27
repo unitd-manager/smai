@@ -1,4 +1,4 @@
-import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client, type GetObjectCommandOutput } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
@@ -9,6 +9,9 @@ import { fromLocalStorageKey, readLocalStoredObject } from "./local-media-storag
 
 const s3ObjectPrefix = "s3://";
 let client: S3Client | null = null;
+const e2eStorage = process.env.SMAI_E2E_API_SERVER === "1"
+  ? (await import("../test-support/e2e-mocks.js")).e2eStorage
+  : null;
 
 function storageConfiguration() {
   if (!env.S3_BUCKET) {
@@ -40,6 +43,7 @@ function getClient() {
 }
 
 export function isObjectStorageConfigured() {
+  if (e2eStorage) return true;
   return env.MEDIA_STORAGE_PROVIDER !== "local" && Boolean(env.S3_BUCKET && env.S3_REGION);
 }
 
@@ -95,6 +99,7 @@ export async function readObjectPrefix(key: string) {
 }
 
 export async function hashStoredObject(key: string) {
+  if (e2eStorage) return e2eStorage.hashStoredObject(key);
   const object = await getStoredObject(key);
   if (!object.Body) throw new Error("The uploaded object has no readable content.");
   const hash = createHash("sha256");
@@ -116,6 +121,7 @@ export async function hashStoredObject(key: string) {
 }
 
 export async function readStoredBytes(storageKey: string, fileData: Uint8Array | null) {
+  if (e2eStorage) return e2eStorage.readStoredBytes(storageKey, fileData);
   const key = fromObjectStorageKey(storageKey);
   if (key) {
     const object = await getStoredObject(key);
@@ -133,6 +139,10 @@ export async function putStoredObject(
   mimeType: string,
   metadata?: Record<string, string>,
 ) {
+  if (e2eStorage) {
+    e2eStorage.putStoredObject(key, body);
+    return;
+  }
   const { client: s3, bucket } = getClient();
   await s3.send(new PutObjectCommand({
     Bucket: bucket,
@@ -162,11 +172,35 @@ export async function putStoredFile(
 }
 
 export async function getStoredObject(key: string, range?: string) {
+  if (e2eStorage) {
+    const fullBytes = e2eStorage.readStoredBytes(toObjectStorageKey(key), null);
+    if (!fullBytes) return { Body: undefined, $metadata: { httpStatusCode: 404 } } as GetObjectCommandOutput;
+    const rangeMatch = range ? /^bytes=(\d*)-(\d*)$/.exec(range) : null;
+    const start = rangeMatch?.[1] ? Number(rangeMatch[1]) : 0;
+    const end = rangeMatch?.[2] ? Number(rangeMatch[2]) : fullBytes.length - 1;
+    const bytes = rangeMatch ? fullBytes.subarray(start, end + 1) : fullBytes;
+    const body = Readable.from(bytes) as Readable & {
+      transformToWebStream: () => ReadableStream<Uint8Array>;
+      transformToByteArray: () => Promise<Uint8Array>;
+    };
+    body.transformToWebStream = () => Readable.toWeb(Readable.from(bytes)) as ReadableStream<Uint8Array>;
+    body.transformToByteArray = async () => Uint8Array.from(bytes);
+    return {
+      Body: body as GetObjectCommandOutput["Body"],
+      ContentLength: bytes.length,
+      ...(rangeMatch ? { ContentRange: `bytes ${start}-${start + bytes.length - 1}/${fullBytes.length}` } : {}),
+      $metadata: { httpStatusCode: rangeMatch ? 206 : 200 },
+    } as GetObjectCommandOutput;
+  }
   const { client: s3, bucket } = getClient();
   return s3.send(new GetObjectCommand({ Bucket: bucket, Key: key, ...(range ? { Range: range } : {}) }));
 }
 
 export async function deleteStoredObject(key: string) {
+  if (e2eStorage) {
+    e2eStorage.deleteStoredObject(key);
+    return;
+  }
   const { client: s3, bucket } = getClient();
   await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
 }
