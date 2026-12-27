@@ -382,6 +382,7 @@ async function process(job: Job) {
     const audio = await getMagicHourAudioProject(str(input, "magicHourAudioProjectId"), slot);
     const status = String(audio.status ?? "").toLowerCase();
     if (status === "error" || status === "failed") throw new Error(typeof audio.error === "string" ? audio.error : "Magic Hour voice generation failed.");
+    if (status === "canceled" || status === "cancelled") throw new Error("Voice generation was canceled.");
     if (status !== "complete" && status !== "completed") {
       await setStage(job.id, input, "Generating voice", 8);
       return;
